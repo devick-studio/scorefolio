@@ -85,6 +85,103 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     const initial=await current();
     const show=async next=>win.evaluate(page=>{window.snapshot=page; editor.show(page);},next);
 
+    await t.test('파트 도장을 한 번 클릭해 연속 배치하고 악보 근처에서도 연결한다',async()=>{
+      await show({...initial,id:'part-placement'});
+      await score.waitFor();
+      await viewport.press('p');
+      assert.equal(await button('파트 도장').getAttribute('aria-pressed'),'true');
+      await button('B').click();
+      await click(110,170);
+      await click(85,235);
+      await click(60,260);
+      const stamps=(await current()).items.slice(1);
+      assert.deepEqual(stamps.map(({kind,text,stampStyle,notation,parentId,color})=>({kind,text,stampStyle,notation,parentId,color})),
+        ['sample','sample',null].map(parentId=>({kind:'part',text:'B',stampStyle:'outline',notation:'letters',parentId,color:'#1e3a8a'})));
+      assert.equal(stamps[2].size,18);
+      assert.ok(Math.abs(stamps[2].x-60)<2);
+      assert.equal(await button('파트 도장').getAttribute('aria-pressed'),'true');
+      await win.keyboard.press('Control+z');
+      assert.deepEqual((await current()).items.slice(1),stamps.slice(0,2));
+    });
+
+    await t.test('파트 표기와 모양을 따로 고르고 선택한 도장의 글자·크기·색·모양을 수정한다',async()=>{
+      await show({...initial,id:'part-editing'});
+      await score.waitFor();
+      await button('파트 도장').click();
+      await win.locator('[data-notation="sections"]').click();
+      await button('V 벌스').click();
+      await button('채움').click();
+      await click(500,170);
+      const placed=(await current()).items.at(-1);
+      assert.deepEqual([placed.text,placed.stampStyle,placed.notation],['V','filled','sections']);
+      const stamp=win.locator(`.score-editor__art [data-id="${placed.id}"]`);
+      await stamp.waitFor();
+      await button('선택').click();
+      const partText=win.getByRole('textbox',{name:'도장 글자',exact:true});
+      await stamp.dblclick();
+      assert.equal(await field.isVisible(),false);
+      assert.equal(await partText.evaluate(node=>document.activeElement===node),true);
+      await partText.fill('1234567890123');
+      await partText.press('Enter');
+      assert.deepEqual((await current()).items.at(-1),placed);
+      await partText.dispatchEvent('compositionstart');
+      await partText.fill('ㅎ');
+      assert.deepEqual((await win.evaluate(()=>editor.flush())).items.at(-1),placed);
+      assert.equal(await win.evaluate(()=>draftPages.length),0);
+      await partText.dispatchEvent('compositionend');
+      assert.equal(await win.evaluate(()=>draftPages.at(-1)?.items.at(-1)?.text),'ㅎ');
+      await partText.fill(' V1 ');
+      assert.equal(await win.evaluate(()=>draftPages.at(-1)?.items.at(-1)?.text),'V1');
+      assert.deepEqual((await current()).items.at(-1),placed);
+      const flushed=await win.evaluate(()=>editor.flush());
+      assert.equal(flushed.items.at(-1).text,'V1');
+      await partText.press('Tab');
+      await button('실행 취소').click();
+      assert.deepEqual((await current()).items.at(-1),placed);
+      await button('다시 실행').click();
+      await button('글자만').click();
+      await button('진한 빨강').click();
+      const partSize=win.getByRole('spinbutton',{name:'크기',exact:true});
+      await partSize.fill('24');
+      await partSize.press('Tab');
+      const edited=(await current()).items.at(-1);
+      assert.deepEqual(edited,{...placed,text:'V1',stampStyle:'plain',color:'#991b1b',size:24});
+      await button('복사').click();
+      await button('붙여넣기').click();
+      const copy=(await current()).items.at(-1);
+      assert.notEqual(copy.id,edited.id);
+      assert.deepEqual(copy,{...edited,id:copy.id,x:edited.x+9,y:edited.y+9});
+      await button('실행 취소').click();
+      assert.deepEqual((await current()).items.at(-1),edited);
+      await stamp.waitFor();
+      const b=await stamp.boundingBox();
+      await beginDrag(edited.x+16,edited.y+12,edited.x+36,edited.y+42);
+      assert.equal(await stamp.locator(':scope > g').getAttribute('transform').then(value=>value?.startsWith('translate(')),true);
+      assert.deepEqual((await current()).items.at(-1),edited);
+      await win.mouse.up();
+      const moved=(await current()).items.at(-1);
+      assert.ok(Math.abs(moved.x-edited.x-20)<2,`${moved.x-edited.x} × ${moved.y-edited.y}`);
+      assert.ok(Math.abs(moved.y-edited.y-30)<2);
+      assert.ok((await stamp.boundingBox()).x>b.x);
+      await button('파트 도장').click();
+      assert.equal(await partText.inputValue(),'V');
+      assert.equal(await button('채움').getAttribute('aria-pressed'),'true');
+    });
+
+    await t.test('도장 옵션을 연 상태에서 다른 마킹을 클릭해도 마킹 위치와 이력을 유지한다',async()=>{
+      const part={id:'part',kind:'part',text:'B',stampStyle:'outline',notation:'letters',x:490,y:220,parentId:null};
+      const mask={id:'mask',kind:'mask',x:500,y:420,w:65,h:37,parentId:null};
+      const items=[...initial.items,part,mask];
+      await show({...initial,id:'part-selection',items});
+      await canvas.locator('[data-id="part"]').click();
+      assert.equal(await win.getByRole('textbox',{name:'도장 글자'}).isVisible(),true);
+      await canvas.locator('[data-id="mask"]').click();
+      assert.deepEqual((await current()).items,items);
+      assert.equal(await button('실행 취소').isDisabled(),true);
+    });
+
+    await show(null);
+
     await t.test('Shift로 악보의 변 핸들을 드래그하면 이미지의 해당 변을 자른다',async()=>{
       await show({...initial,id:'shift-crop'});
       await score.waitFor();

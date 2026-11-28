@@ -153,6 +153,22 @@
 .score-editor input[type=color] { width: 31px; padding: 3px; cursor: pointer; }
 .score-editor input[type=checkbox] { accent-color: var(--edit-accent); margin: 0; }
 .score-editor select { max-width: 110px; }
+.score-editor__part {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 9px;
+  row-gap: 5px;
+}
+.score-editor .score-editor__part .score-editor__cluster { margin: 0; padding: 0; border: 0; }
+.score-editor__part button { white-space: nowrap; }
+.score-editor__part small { font-size: 11px; font-weight: 400; }
+.score-editor__part input { width: 88px; padding: 3px 5px; }
+.score-editor .score-editor__part [data-stamp-style] { display: grid; place-items: center; width: 34px; padding: 0; }
+.score-editor__part-sample { display: grid; place-items: center; box-sizing: border-box; width: 18px; height: 18px; line-height: 1; }
+.score-editor__part [data-stamp-style=outline] .score-editor__part-sample { border: 1px solid currentColor; }
+.score-editor__part [data-stamp-style=filled] .score-editor__part-sample { background: var(--edit-ink); color: var(--paper, white); }
 .score-editor__colors { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .color-palette { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .color-palette button.color-palette__swatch {
@@ -211,6 +227,7 @@
 .score-editor__paper[data-mode=pen],
 .score-editor__paper[data-mode=highlight],
 .score-editor__paper[data-mode=mask],
+.score-editor__paper[data-mode=part],
 .score-editor__paper[data-mode=slash],
 .score-editor__paper[data-mode=cross],
 .score-editor__paper[data-mode=arrow],
