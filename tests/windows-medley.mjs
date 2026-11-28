@@ -1,0 +1,262 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { createCanvas } from '@napi-rs/canvas';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { _electron as electron } from 'playwright-core';
+import { A4, scoreMatrix, transformPoint } from '../domain/geometry.mjs';
+
+const firstSong='시작 악보';
+const nextSong='연결 악보';
+const serviceName='메들리 검증 예배';
+const commonForm='A×2 → B';
+const medleyForm='B [목소리로] → 다음 곡';
+const lyric='후렴 반복';
+const cue='전환 큐';
+const arrangement='후렴 발췌';
+
+async function fixtures() {
+  const pdf=await PDFDocument.create();
+  const font=await pdf.embedFont(StandardFonts.Helvetica);
+  for (let i=1;i<=3;i++) {
+    const p=pdf.addPage([420,590]);
+    p.drawRectangle({x:36,y:348,width:346,height:188,color:rgb(.88,.93,.99)});
+    p.drawText('FIRST SCORE '+i,{x:52,y:460,size:14,font});
+  }
+  const image=createCanvas(400,480);
+  const ctx=image.getContext('2d');
+  ctx.fillStyle='#c0243c';
+  ctx.fillRect(0,0,400,220);
+  ctx.fillStyle='#2247b1';
+  ctx.fillRect(0,220,400,260);
+  return {pdf:await pdf.save(),png:image.toBuffer('image/png')};
+}
+
+async function verifyPdf(file,score) {
+  const standardFontDataUrl=fileURLToPath(new URL('../node_modules/pdfjs-dist/standard_fonts/',import.meta.url)).split(sep).join('/');
+  const data=new Uint8Array(await readFile(file));
+  const pdf=await getDocument({data,standardFontDataUrl}).promise;
+  try {
+    assert.equal(pdf.numPages,3);
+    const forms=[commonForm,commonForm,medleyForm];
+    for (let i=1;i<=pdf.numPages;i++) {
+      const page=await pdf.getPage(i);
+      const text=(await page.getTextContent()).items.map(item=>item.str).join(' ').normalize('NFC');
+      assert.ok(text.includes('FIRST SCORE '+i));
+      assert.ok(text.includes(forms[i-1]),text);
+      assert.equal(text.includes(lyric),i===3);
+      assert.equal(text.includes(cue),i===3);
+      assert.equal(text.includes('G → A'),i===3);
+      assert.equal(text.includes(i===3?commonForm:medleyForm),false);
+    }
+    const page=await pdf.getPage(3);
+    const viewport=page.getViewport({scale:1});
+    const canvas=createCanvas(Math.ceil(viewport.width),Math.ceil(viewport.height));
+    const ctx=canvas.getContext('2d');
+    await page.render({canvasContext:ctx,viewport}).promise;
+    const sample=(x,y)=>[...ctx.getImageData(Math.round(x),Math.round(y),1,1).data].slice(0,3);
+    const transform=scoreMatrix(score);
+    const inside=transformPoint(transform,score.crop.x+score.crop.w*.75,score.crop.y+score.crop.h*.7);
+    const omitted=transformPoint(transform,score.crop.x+score.crop.w*.75,270);
+    assert.ok(omitted.y<A4.height);
+    assert.deepEqual(sample(inside.x,inside.y),[192,36,60]);
+    assert.deepEqual(sample(omitted.x,omitted.y),[255,255,255]);
+  } finally {
+    await pdf.loadingTask.destroy();
+  }
+}
+
+const folder=await mkdtemp(join(tmpdir(),'scorefolio-medley-'));
+const file=join(folder,'medley.pdf');
+const env={...process.env,SCOREFOLIO_DATA_DIR:join(folder,'data')};
+delete env.ELECTRON_RUN_AS_NODE;
+const executablePath=process.env.SCOREFOLIO_TEST_EXE;
+let app;
+let win;
+
+try {
+  const input=await fixtures();
+  app=await electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env,timeout:30000});
+  win=await app.firstWindow();
+  win.setDefaultTimeout(15000);
+  win.on('dialog',dialog=>dialog.accept());
+  const errors=[];
+  win.on('pageerror',error=>errors.push(error.message));
+  await app.evaluate(({dialog},path)=>{
+    dialog.showSaveDialog=async()=>({canceled:false,filePath:path});
+  },file);
+  const button=name=>win.getByRole('button',{name,exact:true});
+  const status=message=>win.getByRole('status').filter({hasText:message}).waitFor();
+  const field=name=>win.getByRole('textbox',{name,exact:true});
+  const pages=win.locator('#pages button');
+  const form=field('이 페이지 송폼');
+  const art=win.locator('.score-editor__art');
+  const shown=id=>art.locator('[data-id="'+id+'"]');
+  const readDraft=()=>win.evaluate(()=>window.folio.loadDraft());
+  const draftAfter=async condition=>{
+    const expires=Date.now()+5000;
+    while (Date.now()<expires) {
+      const draft=await readDraft();
+      if (draft && condition(draft)) return draft;
+      await setTimeout(30);
+    }
+    assert.fail('초안에 예상한 편집 내용이 기록되지 않았습니다. '+condition);
+  };
+  const point=async(x,y)=>{
+    const box=await art.boundingBox();
+    return {x:box.x+x*box.width/A4.width,y:box.y+y*box.height/A4.height};
+  };
+  const drag=async(x,y,toX,toY)=>{
+    const a=await point(x,y);
+    const b=await point(toX,toY);
+    await win.mouse.move(a.x,a.y);
+    await win.mouse.down();
+    await win.mouse.move(b.x,b.y,{steps:12});
+    await win.mouse.up();
+  };
+  const typeAt=async(x,y,text)=>{
+    const p=await point(x,y);
+    await win.mouse.dblclick(p.x,p.y);
+    const editor=field('악보 텍스트');
+    await editor.fill(text);
+    await editor.press('Control+Enter');
+  };
+  const addFile=async(event,name,type,bytes)=>{
+    await win.locator('.score-editor__viewport').evaluate((target,source)=>{
+      const transfer=new DataTransfer();
+      transfer.items.add(new File([new Uint8Array(source.bytes)],source.name,{type:source.type}));
+      const options={bubbles:true,cancelable:true};
+      const incoming=source.event==='drop'?new DragEvent('drop',{...options,dataTransfer:transfer})
+        :new ClipboardEvent('paste',{...options,clipboardData:transfer});
+      if (target.dispatchEvent(incoming)) throw new Error('가져오기 이벤트가 처리되지 않았습니다.');
+    },{event,name,type,bytes:Array.from(bytes)});
+  };
+
+  await button('새 예배').click();
+  await field('예배 이름').fill(serviceName);
+  await addFile('drop',firstSong+'.pdf','application/pdf',input.pdf);
+  await pages.nth(2).waitFor();
+  await form.fill(commonForm);
+  await button('곡 전체에 적용').click();
+  await pages.nth(2).click();
+  assert.equal(await form.inputValue(),commonForm);
+  await form.fill(medleyForm);
+  for (const index of [0,1]) {
+    await pages.nth(index).click();
+    assert.equal(await form.inputValue(),commonForm);
+  }
+
+  await addFile('paste',nextSong+'.png','image/png',input.png);
+  await pages.nth(3).waitFor();
+  await status('악보를 추가했습니다');
+  await button('콘티 저장').click();
+  await status('콘티 저장됨');
+  const imported=await win.evaluate(async()=>{
+    const {services}=await window.folio.list();
+    return window.folio.service(services[0].id);
+  });
+  assert.equal(imported.pages.length,4);
+
+  const original=imported.pages[3].items[0];
+  await shown(original.id).waitFor();
+  await shown(original.id).locator('image').click();
+  await button('자르기').click();
+  const matrix=scoreMatrix(original);
+  const first=transformPoint(matrix,58,63);
+  const last=transformPoint(matrix,310,167);
+  await drag(first.x,first.y,last.x,last.y);
+  let edited=await draftAfter(doc=>doc.pages[3]?.items[0]?.crop.w<300);
+  const crop=edited.pages[3].items[0].crop;
+  assert.ok(Math.abs(crop.w-252)<3 && Math.abs(crop.h-104)<3);
+
+  await pages.nth(2).click();
+  await button('페이지 관리').click();
+  await win.getByRole('combobox',{name:'합칠 페이지',exact:true}).selectOption({label:'4쪽'});
+  await button('선택한 페이지를 현재 장에 합치기').click();
+  edited=await draftAfter(doc=>doc.pages.length===3 && doc.pages[2].items.filter(item=>item.kind==='score').length===2);
+  const [main,piece]=edited.pages[2].items;
+  assert.equal(main.assetId,imported.pages[2].items[0].assetId);
+  assert.deepEqual(piece.crop,crop);
+  await shown(piece.id).waitFor();
+  const grab={x:piece.x+piece.w*.4,y:piece.y+piece.h*.35};
+  await drag(grab.x,grab.y,130+piece.w*.4,520+piece.h*.35);
+  edited=await draftAfter(doc=>doc.pages[2].items[1].y>510);
+  const positioned=edited.pages[2].items[1];
+  assert.ok(Math.abs(positioned.x-130)<3 && Math.abs(positioned.y-520)<3);
+
+  await typeAt(positioned.x+18,positioned.y+14,lyric);
+  await button('텍스트').click();
+  await win.getByLabel('악보에 연결',{exact:true}).uncheck();
+  const cuePoint=await point(60,725);
+  await win.mouse.click(cuePoint.x,cuePoint.y);
+  await field('악보 텍스트').fill(cue);
+  await field('악보 텍스트').press('Control+Enter');
+  await field('표시 키').fill('G → A');
+  edited=await draftAfter(doc=>doc.pages[2].key==='G → A');
+  const medley=edited.pages[2];
+  assert.equal(medley.items.find(item=>item.text===lyric)?.parentId,piece.id);
+  assert.equal(medley.items.find(item=>item.text===cue)?.parentId,null);
+  assert.deepEqual(edited.pages.map(page=>page.form),[commonForm,commonForm,medleyForm]);
+
+  await button('악보집 미리보기').click();
+  const preview=win.locator('#modal .preview-page');
+  await preview.getByText(commonForm,{exact:true}).waitFor();
+  await button('다음 장').click();
+  await preview.getByText(commonForm,{exact:true}).waitFor();
+  await button('다음 장').click();
+  await preview.getByText(medleyForm,{exact:true}).waitFor();
+  await preview.getByText(lyric,{exact:true}).waitFor();
+  await button('닫기').click();
+
+  await win.locator('#entries').getByRole('button',{name:'2. '+nextSong,exact:true}).click();
+  await button('선택한 곡 설정').click();
+  await field('편곡 라벨').fill(arrangement);
+  await button('새 편곡으로 저장').click();
+  await win.locator('#modal').waitFor({state:'hidden'});
+  await win.getByRole('combobox',{name:'상태',exact:true}).selectOption('인도 완료');
+  await button('콘티 저장').click();
+  await status('콘티 저장됨');
+  await button('PDF 내보내기').click();
+  await status('PDF 내보내기 완료');
+  await verifyPdf(file,positioned);
+
+  const songs=win.locator('#songs article');
+  const songCard=name=>songs.filter({has:win.getByRole('heading',{name,exact:true})});
+  for (const name of [firstSong,nextSong]) {
+    await button('악보 라이브러리').click();
+    await songCard(name).getByRole('button',{name:'이력',exact:true}).click();
+    const history=win.locator('#services article').filter({hasText:serviceName});
+    await history.getByRole('heading',{name:serviceName,exact:true}).waitFor();
+    assert.match(await history.innerText(),/인도 완료/);
+  }
+  await button('새 예배').click();
+  await field('예배 이름').fill('메들리 재사용 검증');
+  await button('라이브러리에서 추가').click();
+  const reused=songCard(nextSong).locator('.version-row').filter({hasText:arrangement});
+  await reused.getByRole('button',{name:'콘티에 추가',exact:true}).click();
+  await art.getByText(lyric,{exact:true}).waitFor();
+  const reusedDoc=await draftAfter(doc=>doc.title==='메들리 재사용 검증' && doc.pages.length===1);
+  const [page]=reusedDoc.pages;
+  assert.equal(page.form,'');
+  assert.equal(page.key,'');
+  assert.equal(page.items.length,2);
+  const [score,note]=page.items;
+  assert.equal(score.assetId,positioned.assetId);
+  assert.deepEqual(score.crop,positioned.crop);
+  assert.equal(note.parentId,score.id);
+  assert.equal(note.text,lyric);
+  assert.ok(Math.abs(score.x+score.w/2-A4.width/2)<1e-8);
+  assert.ok(Math.abs(score.y+score.h/2-A4.height/2)<1e-8);
+  assert.deepEqual(errors,[]);
+  console.log('Windows 메들리 검증 통과 · PDF/이미지 가져오기, 3쪽 송폼, 자르기·배치, PDF 대조, 두 곡 이력, 편곡 재사용');
+} catch (error) {
+  if (win) console.error((await win.locator('body').innerText()).slice(-2200));
+  throw error;
+} finally {
+  await app?.close();
+  await rm(folder,{recursive:true,force:true,maxRetries:4,retryDelay:100});
+}
