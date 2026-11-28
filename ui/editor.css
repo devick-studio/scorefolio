@@ -1,0 +1,156 @@
+.score-editor {
+  --edit-ink: #202b35;
+  --edit-muted: #52656f;
+  --edit-border: #d9e2e7;
+  --edit-accent: #17665c;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--edit-ink);
+  font: 13px/1.45 "Malgun Gothic", sans-serif;
+}
+.score-editor [hidden] { display: none !important; }
+.score-editor__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--edit-border);
+  background: #fff;
+}
+.score-editor__bar--options {
+  min-height: 44px;
+  box-sizing: border-box;
+  background: #f8fafb;
+}
+.score-editor__cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.score-editor__bar .score-editor__cluster + .score-editor__cluster {
+  margin-left: 3px;
+  padding-left: 8px;
+  border-left: 1px solid var(--edit-border);
+}
+.score-editor button,
+.score-editor select,
+.score-editor input:not([type=checkbox]) {
+  box-sizing: border-box;
+  min-height: 28px;
+  border: 1px solid var(--edit-border);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--edit-ink);
+  font: inherit;
+}
+.score-editor button { padding: 3px 8px; cursor: pointer; }
+.score-editor button:hover:enabled { background: #f0f5f4; }
+.score-editor button[aria-pressed=true] {
+  border-color: #93c3b5;
+  background: #e7f2ee;
+  color: #13584f;
+}
+.score-editor button:disabled,
+.score-editor input:disabled { opacity: .55; cursor: default; }
+.score-editor :focus-visible { outline: 2px solid #17665c; outline-offset: 1px; }
+.score-editor label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.score-editor label + label { margin-left: 5px; }
+.score-editor input[type=number] { width: 60px; padding: 3px 4px; }
+.score-editor input[type=color] { width: 31px; padding: 3px; cursor: pointer; }
+.score-editor input[type=checkbox] { accent-color: var(--edit-accent); margin: 0; }
+.score-editor select { max-width: 110px; }
+.score-editor__zoom { color: var(--edit-muted); font-variant-numeric: tabular-nums; min-width: 39px; text-align: center; }
+.score-editor__note { color: var(--edit-muted); }
+.score-editor__viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 24px;
+  background: #e7edf0;
+}
+.score-editor__paper {
+  position: relative;
+  margin: 0 auto;
+  isolation: isolate;
+  overflow: hidden;
+  background: white;
+  box-shadow: 0 1px 6px #182b3c30;
+  touch-action: none;
+  user-select: none;
+}
+.score-editor__paper[data-mode=text] { cursor: text; }
+.score-editor__paper[data-mode=pen],
+.score-editor__paper[data-mode=highlight],
+.score-editor__paper[data-mode=mask],
+.score-editor__paper[data-mode=slash],
+.score-editor__paper[data-mode=cross],
+.score-editor__paper[data-mode=arrow],
+.score-editor__paper[data-mode=crop] { cursor: crosshair; }
+.score-editor__paper[data-mode=erase] { cursor: cell; }
+.score-editor__paper[data-mode=select] .score-editor__art [data-id] { cursor: move; }
+.score-editor__art, .score-editor__overlay {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.score-editor__overlay { pointer-events: none; overflow: visible; }
+.score-editor__outline {
+  fill: none;
+  stroke: var(--edit-accent);
+  stroke-width: 1.3px;
+  vector-effect: non-scaling-stroke;
+}
+.score-editor__outline--preview { stroke-dasharray: 4 3; }
+.score-editor__handle {
+  pointer-events: all;
+  fill: white;
+  stroke: var(--edit-accent);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.score-editor__handle[data-handle=nw], .score-editor__handle[data-handle=se] { cursor: nwse-resize; }
+.score-editor__handle[data-handle=ne], .score-editor__handle[data-handle=sw] { cursor: nesw-resize; }
+.score-editor__handle[data-handle=n], .score-editor__handle[data-handle=s] { cursor: ns-resize; }
+.score-editor__handle[data-handle=e], .score-editor__handle[data-handle=w] { cursor: ew-resize; }
+.score-editor__input {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  box-sizing: content-box;
+  field-sizing: content;
+  min-width: 9em;
+  max-width: none;
+  min-height: 1.25em;
+  margin: 0;
+  padding: 0;
+  color: #202b35;
+  border: 0;
+  outline: 2px solid var(--edit-accent);
+  background: #fffffff2;
+  line-height: 1.25;
+  resize: none;
+  white-space: pre;
+  transform-origin: 0 0;
+  user-select: text;
+}
+.score-editor__empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  color: var(--edit-muted);
+  text-align: center;
+}

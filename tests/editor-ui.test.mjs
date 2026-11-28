@@ -1,0 +1,241 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { _electron as electron } from 'playwright-core';
+
+test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변환을 수행한다',{timeout:35000},async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'scorefolio-editor-'));
+  let app;
+  try {
+    await writeFile(join(dir,'app.cjs'),`
+      const {app,BrowserWindow}=require('electron');
+      app.setPath('userData',${JSON.stringify(join(dir,'profile'))});
+      app.whenReady().then(()=>{
+        const win=new BrowserWindow({width:1000,height:940,webPreferences:{sandbox:true,contextIsolation:true}});
+        win.loadFile(${JSON.stringify(join(dir,'editor.html'))});
+      });
+    `);
+    const editorUrl=new URL('../ui/editor.mjs',import.meta.url).href;
+    const cssUrl=new URL('../ui/editor.css',import.meta.url).href;
+    await writeFile(join(dir,'editor.html'),`<!doctype html><meta charset="utf-8">
+      <link rel="stylesheet" href="${cssUrl}">
+      <body style="margin:0"><div id="editor" style="height:100vh"></div><script type="module">
+        import {mountEditor} from ${JSON.stringify(editorUrl)};
+        const score={id:'sample',kind:'score',entryId:'sample-entry',sourcePage:0,assetId:'a',nativeWidth:100,nativeHeight:100,
+          x:100,y:140,w:360,h:400,angle:0,crop:{x:0,y:0,w:100,h:100}};
+        const canvas=document.createElement('canvas');
+        canvas.width=canvas.height=100;
+        const ctx=canvas.getContext('2d');
+        ctx.fillStyle='#e9edf2'; ctx.fillRect(0,0,100,100);
+        const bytes=new Uint8Array(await (await (await fetch(canvas.toDataURL())).blob()).arrayBuffer());
+        window.snapshot={id:'page',form:'',key:'',items:[score]};
+        window.statuses=[];
+        window.draftPages=[];
+        window.pasteAllowed=true;
+        Object.defineProperty(navigator,'clipboard',{
+          value:{writeText:async text=>{ window.toolbarClipboard=text; }},
+        });
+        window.editor=mountEditor(document.querySelector('#editor'),{
+          getAsset:async()=>({bytes,mime:'image/png'}),
+          onChange:page=>{ window.snapshot=page; editor.show(page); },
+          onStatus:status=>statuses.push(status),
+          onDraftPage:page=>draftPages.push(page),
+          canPasteScore:entryId=>entryId==='sample-entry' && pasteAllowed,
+        });
+        editor.show(snapshot);
+      </script></body>`);
+    const env={...process.env};
+    delete env.ELECTRON_RUN_AS_NODE;
+    app=await electron.launch({args:[join(dir,'app.cjs'),'--force-device-scale-factor=1.25'],env});
+    const win=await app.firstWindow();
+    win.setDefaultTimeout(5000);
+    const errors=[];
+    win.on('pageerror',error=>errors.push(error.message));
+    const current=()=>win.evaluate(()=>window.snapshot);
+    const button=name=>win.getByRole('button',{name,exact:true});
+    const score=win.locator('svg [data-id="sample"]');
+    await score.waitFor();
+    const canvas=win.locator('.score-editor__art');
+    const field=win.getByRole('textbox',{name:'악보 텍스트',exact:true});
+    const at=async(x,y)=>{
+      const box=await canvas.boundingBox();
+      return {x:box.x+x*box.width/595.28,y:box.y+y*box.height/841.89};
+    };
+    const click=async(x,y,count=1)=>{
+      const p=await at(x,y);
+      await win.mouse.click(p.x,p.y,{clickCount:count});
+    };
+    const drag=async(x1,y1,x2,y2)=>{
+      const a=await at(x1,y1);
+      const b=await at(x2,y2);
+      await win.mouse.move(a.x,a.y); await win.mouse.down();
+      await win.mouse.move(b.x,b.y,{steps:8}); await win.mouse.up();
+    };
+
+    await click(150,210,2);
+    await field.fill('추가 가사 T');
+    await field.press('Control+Enter');
+    let page=await current();
+    assert.equal(page.items[1].parentId,'sample');
+    assert.equal(page.items[1].text,'추가 가사 T');
+    const textId=page.items[1].id;
+    const textArt=win.locator(`svg [data-id="${textId}"] text`);
+    await textArt.dblclick();
+    await field.fill('수정 중');
+    assert.equal(await win.evaluate(()=>draftPages.at(-1)?.items[1]?.text),'수정 중');
+    assert.equal((await current()).items[1].text,'추가 가사 T');
+    await field.fill('수정한 가사');
+    await win.evaluate(()=>editor.flush());
+    assert.equal((await current()).items[1].text,'수정한 가사');
+    await win.evaluate(()=>{
+      const original=snapshot;
+      editor.show({id:'next-page',form:'',key:'',items:[]});
+      editor.show(original);
+    });
+    await button('실행 취소').click();
+    assert.equal((await current()).items[1].text,'추가 가사 T');
+    await button('다시 실행').click();
+    assert.equal((await current()).items[1].text,'수정한 가사');
+    await textArt.dblclick();
+    await field.fill('취소할 내용');
+    assert.equal(await win.evaluate(()=>draftPages.at(-1)?.items[1]?.text),'취소할 내용');
+    await field.press('Escape');
+    assert.equal(await win.evaluate(()=>draftPages.at(-1)?.items[1]?.text),'수정한 가사');
+    await textArt.click();
+    const link=win.getByLabel('악보에 연결',{exact:true});
+    await link.click();
+    assert.equal((await current()).items[1].parentId,'sample');
+    assert.equal(await link.isChecked(),true);
+    assert.match(await win.evaluate(()=>statuses.at(-1)),/모양/);
+
+    await button('선택').click();
+    await click(75,90);
+    await win.keyboard.press('t');
+    await win.getByLabel('악보에 연결',{exact:true}).uncheck();
+    await click(205,245);
+    await field.fill('독립 표시');
+    await field.press('Control+Enter');
+    assert.equal((await current()).items.at(-1).parentId,null);
+
+    await button('가림').click();
+    await win.getByLabel('악보에 연결',{exact:true}).check();
+    await drag(230,280,290,305);
+    await button('형광펜').click();
+    await win.getByRole('combobox',{name:'획 모양',exact:true}).selectOption('straight');
+    await drag(210,340,320,350);
+    page=await current();
+    assert.equal(page.items[3].kind,'mask');
+    assert.equal(page.items[4].kind,'highlight');
+    assert.equal(page.items[4].points.length,2);
+    assert.equal(page.items[4].parentId,'sample');
+    const token=await win.evaluate(()=>{
+      const transfer=new DataTransfer();
+      const event=new ClipboardEvent('copy',{clipboardData:transfer,bubbles:true,cancelable:true});
+      document.querySelector('.score-editor__viewport').dispatchEvent(event);
+      return transfer.getData('text/plain');
+    });
+    assert.ok(token);
+    const pasteEvent=(withImage,clipboardText='')=>win.evaluate(({image,text})=>{
+      const transfer=new DataTransfer();
+      if (image) transfer.items.add(new File([new Uint8Array([1])],'score.png',{type:'image/png'}));
+      if (text) transfer.setData('text/plain',text);
+      const event=new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true});
+      document.querySelector('.score-editor__viewport').dispatchEvent(event);
+      return event.defaultPrevented;
+    },{image:withImage,text:clipboardText});
+    assert.equal(await pasteEvent(true),false);
+    assert.equal(await pasteEvent(false,'다른 프로그램에서 복사한 텍스트'),false);
+    assert.equal((await current()).items.length,page.items.length);
+    assert.equal(await pasteEvent(false,token),true);
+    assert.notEqual((await current()).items.at(-1).id,page.items.at(-1).id);
+    await button('실행 취소').click();
+    assert.deepEqual((await current()).items,page.items);
+    await button('다시 실행').click();
+    assert.equal((await current()).items.length,6);
+
+    await button('선택').click();
+    await click(180,400);
+    await button('자르기').click();
+    await drag(135,175,400,480);
+    page=await current();
+    assert.ok(page.items[0].crop.w<100 && page.items[0].crop.h<100);
+    assert.equal(page.items[1].parentId,'sample');
+    assert.equal(page.items[2].parentId,null);
+    await button('오른쪽 90°').click();
+    assert.equal((await current()).items[0].angle,90);
+    await button('원본 상태 복원').click();
+    assert.deepEqual((await current()).items[0].crop,{x:0,y:0,w:100,h:100});
+    const restored=(await current()).items[0];
+    await drag(restored.x+restored.w,restored.y+restored.h,535,670);
+    const proportional=(await current()).items[0];
+    assert.ok(proportional.w<restored.w && Math.abs(proportional.w/proportional.h-1)<1e-8);
+    await drag(proportional.x+proportional.w,proportional.y+proportional.h/2,565,420);
+    const wider=(await current()).items[0];
+    assert.ok(wider.w>proportional.w && wider.h===proportional.h);
+    await win.getByLabel('비율 유지',{exact:true}).uncheck();
+    await drag(wider.x+wider.w,wider.y+wider.h,535,610);
+    const free=(await current()).items[0];
+    assert.ok(Math.abs(free.w/free.h-1)>0.05);
+    await drag(80,500,90,520);
+    const moved=(await current()).items[0];
+    assert.ok(moved.x>free.x && moved.y>free.y);
+    assert.equal((await current()).items[1].text,'수정한 가사');
+    await button('확대').click();
+    await button('화면 맞춤').click();
+    for (const [name,x] of [['슬래시',280],['X',340],['화살표',400]]) {
+      await button(name).click();
+      const count=(await current()).items.length;
+      await drag(x,570,x+18,594);
+      assert.equal((await current()).items.length,count+1,errors.join(String.fromCharCode(10)));
+      assert.equal((await current()).items.at(-1).kind,'line');
+    }
+    await button('펜').click();
+    await win.getByRole('combobox',{name:'획 모양',exact:true}).selectOption('free');
+    await drag(40,720,160,745);
+    const stroke=(await current()).items.at(-1);
+    assert.equal(stroke.kind,'pen');
+    assert.ok(stroke.points.length>2);
+    await drag(70,760,130,780);
+    const second=(await current()).items.at(-1);
+    assert.equal(second.kind,'pen');
+    assert.notEqual(second.id,stroke.id);
+
+    await button('선택').click();
+    await win.locator('svg [data-id="'+second.id+'"] polyline').click();
+    const size=win.getByRole('spinbutton',{name:'크기',exact:true});
+    await size.fill('5');
+    await size.press('Tab');
+    assert.equal((await current()).items.at(-1).size,5);
+    await button('지우개').click();
+    await win.locator('svg [data-id="'+second.id+'"] polyline').click();
+    assert.equal((await current()).items.some(item=>item.id===second.id),false);
+    await button('선택').click();
+    await click(120,490);
+    await button('복사').click();
+    await button('붙여넣기').click();
+    assert.equal((await current()).items.filter(item=>item.kind==='score').length,2);
+    assert.equal(typeof await win.evaluate(()=>toolbarClipboard),'string');
+    await win.evaluate(()=>{
+      window.priorPage=snapshot;
+      window.pasteAllowed=false;
+      window.snapshot={id:'other',form:'',key:'',items:[]};
+      editor.show(snapshot);
+    });
+    await button('붙여넣기').click();
+    assert.deepEqual((await current()).items,[]);
+    assert.ok((await win.evaluate(()=>statuses.at(-1))).includes('콘티'));
+    await win.evaluate(()=>editor.show({...priorPage,items:priorPage.items.slice(0,1)}));
+    assert.equal(await button('실행 취소').isDisabled(),true);
+    await win.evaluate(()=>editor.show(null));
+    assert.equal(await button('붙여넣기').isDisabled(),true);
+    assert.equal(await score.count(),0);
+    await win.evaluate(()=>editor.destroy());
+    assert.equal(await canvas.count(),0);
+    assert.deepEqual(errors,[]);
+  } finally {
+    await app?.close();
+    await rm(dir,{recursive:true,force:true,maxRetries:4,retryDelay:100});
+  }
+});

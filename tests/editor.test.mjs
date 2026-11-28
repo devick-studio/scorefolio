@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { canChangeParent, cropScore, editorHistory, moveItem, pasteItems, resizeMask, resizeScore, scoreAt, stampPoints, switchParent } from '../domain/editor.mjs';
+import { scoreMatrix, transformPoint } from '../domain/geometry.mjs';
+
+const score={id:'score',kind:'score',nativeWidth:120,nativeHeight:100,x:30,y:20,w:100,h:80,angle:90,crop:{x:10,y:20,w:100,h:80}};
+const line={id:'line',kind:'line',parentId:'score',points:[[20,30],[50,50]],size:3};
+const text={id:'text',kind:'text',parentId:null,x:75,y:56,text:'둘째 절',size:13};
+const items=[score,line,text];
+
+function near(actual,expected) {
+  assert.ok(Math.hypot(actual.x-expected.x,actual.y-expected.y)<1e-8,
+    JSON.stringify({actual,expected}));
+}
+
+function position(piece,x,y) { return transformPoint(scoreMatrix(piece),x,y); }
+
+test('회전된 악보를 자른 뒤 연결 마킹은 기존 원본 위치에 남는다',()=>{
+  const cropped=cropScore(score,position(score,80,95),position(score,25,35));
+  assert.deepEqual(cropped.crop,{x:25,y:35,w:55,h:60});
+  near(position(cropped,50,50),position(score,50,50));
+  assert.equal(scoreAt([cropped],position(score,20,30)),undefined);
+  assert.equal(scoreAt([cropped],position(score,55,50)).id,score.id);
+});
+
+test('회전된 크기 조절에서 반대쪽 고정점과 비율을 유지한다',()=>{
+  const fixed=position(score,score.crop.x,score.crop.y);
+  const resized=resizeScore(score,'se',{x:fixed.x-140,y:fixed.y+160},true);
+  assert.equal(resized.w/resized.h,score.w/score.h);
+  near(position(resized,score.crop.x,score.crop.y),fixed);
+  const free=resizeScore(score,'se',{x:fixed.x-140,y:fixed.y+160},false);
+  assert.ok(Math.abs(free.w-160)<1e-8 && Math.abs(free.h-140)<1e-8);
+  const reflected=resizeScore(score,'se',{x:fixed.x+20,y:fixed.y-20},false);
+  assert.ok(reflected.w>0 && reflected.h>0);
+});
+
+test('연결 마킹의 위치 변환과 페이지 좌표 이동이 원본 회전에 일치한다',()=>{
+  const detached=switchParent(line,score);
+  const p=position(score,20,30);
+  near({x:detached.points[0][0],y:detached.points[0][1]},p);
+  const reattached=switchParent(detached,null,score);
+  assert.equal(reattached.parentId,score.id);
+  for (let i=0;i<line.points.length;i++) {
+    near({x:reattached.points[i][0],y:reattached.points[i][1]},{x:line.points[i][0],y:line.points[i][1]});
+  }
+  const moved=moveItem(line,score,{x:20,y:10},{x:23,y:21});
+  near(position(score,...moved.points[0]),{x:p.x+3,y:p.y+11});
+  const movedText=moveItem(text,null,{x:20,y:10},{x:23,y:21});
+  near(movedText,{x:text.x+3,y:text.y+11});
+});
+
+test('붙여 넣은 악보와 연결 마킹은 새 식별자로 함께 이동한다',()=>{
+  let seq=0;
+  const generate=()=>String(++seq);
+  const copies=pasteItems({items:[score,line],parent:null},items,generate);
+  assert.equal(copies[0].id,'1');
+  assert.equal(copies[1].id,'2');
+  assert.equal(copies[1].parentId,copies[0].id);
+  assert.deepEqual(copies[1].points,line.points);
+  assert.ok(copies[0].x>score.x && copies[0].y>score.y);
+  const [orphan]=pasteItems({items:[line],parent:score},[],generate);
+  assert.equal(orphan.parentId,null);
+  const p=position(score,...line.points[0]);
+  assert.ok(orphan.points[0][0]>p.x && orphan.points[0][1]>p.y);
+});
+
+test('실행 취소와 다시 실행은 객체 목록을 복구하고 새 분기에서 다시 실행을 비운다',()=>{
+  const history=editorHistory();
+  history.record(items);
+  assert.deepEqual(history.undo([text]),items);
+  assert.deepEqual(history.redo(items),[text]);
+  history.undo([text]);
+  history.record(items);
+  assert.equal(history.canRedo,false);
+  assert.deepEqual(history.undo([]),items);
+});
+
+test('슬래시·교차선·화살촉은 최소 크기의 편집 가능한 선 경로를 만든다',()=>{
+  const a={x:10,y:10};
+  const slash=stampPoints('slash',a,a);
+  assert.ok(slash[0][0]<slash[1][0] && slash[0][1]>slash[1][1]);
+  const x=stampPoints('cross',a,{x:40,y:50});
+  assert.deepEqual(x[0],[10,10]);
+  assert.ok(x.some(p=>p[0]===40 && p[1]===10));
+  const arrow=stampPoints('arrow',a,{x:40,y:10});
+  assert.deepEqual(arrow[1],[40,10]);
+  assert.ok(arrow[2][0]<40 && arrow[2][1]!==10 && arrow[4][1]!==10);
+});
+
+test('회전된 악보에 연결된 가림 영역의 반대쪽 모서리를 고정해 조절한다',()=>{
+  const mask={kind:'mask',x:20,y:30,w:10,h:15,parentId:score.id};
+  const resized=resizeMask(mask,score,'sw',position(score,12,55));
+  assert.ok(Math.abs(resized.x-12)<1e-8 && Math.abs(resized.y-30)<1e-8);
+  assert.ok(Math.abs(resized.w-18)<1e-8 && Math.abs(resized.h-25)<1e-8);
+});
+
+test('악보 중간 핸들은 회전되어도 지정한 축만 조절하고 반대쪽 변을 고정한다',()=>{
+  const west=position(score,score.crop.x,score.crop.y+score.crop.h/2);
+  const resized=resizeScore(score,'e',{x:west.x+17,y:west.y+140},true);
+  assert.ok(Math.abs(resized.w-140)<1e-8);
+  assert.equal(resized.h,score.h);
+  near(position(resized,score.crop.x,score.crop.y+score.crop.h/2),west);
+});
+
+test('연결 상태를 바꿀 때 회전하거나 늘어난 가림·텍스트의 모양을 보존한다',()=>{
+  assert.equal(canChangeParent(text,score),false);
+  assert.equal(canChangeParent(text,{...score,angle:0,w:120}),false);
+  assert.equal(canChangeParent(text,{...score,angle:0}),true);
+  const mask={kind:'mask',x:20,y:30,w:10,h:15};
+  assert.equal(canChangeParent(mask,score),true);
+  assert.equal(canChangeParent(mask,{...score,angle:45}),false);
+  assert.equal(canChangeParent(line,{...score,angle:45}),true);
+});
