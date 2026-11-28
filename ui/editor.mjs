@@ -5,12 +5,15 @@ import {
 import { A4, fontName, markStyle, scoreMatrix, sourceCrop } from '../domain/geometry.mjs';
 import { renderPage } from './scene.mjs';
 import { editorIcon } from './editor-icons.mjs';
+import { createColorPalette, normalizeColor } from './color-palette.mjs';
 
 const viewBox='0 0 '+A4.width+' '+A4.height;
 const labels={select:'선택',text:'텍스트',mask:'가림',pen:'펜',highlight:'형광펜',
   slash:'슬래시',cross:'X',arrow:'화살표',erase:'지우개'};
 const directTools=['select','text','mask','pen','highlight','erase'];
 const symbolTools=['slash','cross','arrow'];
+const paletteKinds={text:'text',mask:'mask',highlight:'highlight',
+  pen:'ink',slash:'ink',cross:'ink',arrow:'ink',line:'ink'};
 const toolShortcuts={select:'V',text:'T',mask:'M',pen:'B',highlight:'H',erase:'E',
   slash:'S',cross:'X',arrow:'A',symbol:'U',crop:'C'};
 const toolsByKey=new Map(Object.entries(toolShortcuts).map(([tool,key])=>[key.toLowerCase(),tool]));
@@ -103,7 +106,9 @@ function buildEditor(host) {
       </div>
       <div class="score-editor__cluster" data-options="mark">
         <label><input data-opt="linked" type="checkbox" checked> 악보에 연결</label>
-        <label>색 <input data-opt="color" type="color"></label>
+        <div class="score-editor__colors">
+          <label>색 <input data-opt="color" type="color" title="직접 색상 지정"></label>
+        </div>
         <label>크기 <input data-opt="size" type="number" min="0.25" max="400" step="any"></label>
         <label>불투명도 (%) <input data-opt="opacity" type="number" min="0" max="100" step="1"></label>
         <label>글꼴 <select data-opt="font"><option>나눔고딕</option><option>나눔명조</option></select></label>
@@ -138,6 +143,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   const tools=Object.fromEntries(Array.from(root.querySelectorAll('[data-tool]'),node=>[node.dataset.tool,node]));
   const actions=Object.fromEntries(Array.from(root.querySelectorAll('[data-act]'),node=>[node.dataset.act,node]));
   const options=Object.fromEntries(Array.from(root.querySelectorAll('[data-opt]'),node=>[node.dataset.opt,node]));
+  const palette=createColorPalette(color=>editStyle('color',color));
+  options.color.parentElement.before(palette.element);
   const symbolItems=symbolTools.map(key=>tools[key]);
   const defaults=Object.fromEntries(Object.keys(labels).filter(kind=>!['select','erase'].includes(kind))
     .map(kind=>[kind,{...markStyle({kind}),font:'나눔고딕'}]));
@@ -204,10 +211,14 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
       options.angle.value=item.angle ?? 0;
       options.proportional.checked=proportional;
     }
-    if (!style) return;
+    if (!style) {
+      palette.update(null);
+      return;
+    }
     const visual=markStyle({kind,...style});
     options.linked.checked=modelMark()?Boolean(style.parentId):linked;
-    options.color.value=visual.color;
+    options.color.value=normalizeColor(visual.color);
+    palette.update(paletteKinds[kind],visual.color);
     options.size.parentElement.hidden=kind==='mask';
     options.size.value=Math.round(visual.size*markingScale(owner(modelMark()))*100)/100;
     options.opacity.value=Math.round(visual.opacity*100);

@@ -153,6 +153,37 @@
 .score-editor input[type=color] { width: 31px; padding: 3px; cursor: pointer; }
 .score-editor input[type=checkbox] { accent-color: var(--edit-accent); margin: 0; }
 .score-editor select { max-width: 110px; }
+.score-editor__colors { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.color-palette { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.color-palette button.color-palette__swatch {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 28px;
+  padding: 3px;
+  border: 1px solid var(--control-line, #828c9d);
+  border-radius: 5px;
+  background: var(--paper, white);
+}
+.color-palette button.color-palette__swatch[aria-pressed=true] { border-color: var(--accent, #5066a4); }
+.color-palette__chip {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 1px solid #0003;
+  border-radius: 2px;
+  background: var(--swatch-color);
+}
+.color-palette__check {
+  width: 13px;
+  height: 13px;
+  visibility: hidden;
+  border-radius: 50%;
+  background: white;
+  color: #111111;
+}
+.color-palette__swatch[aria-pressed=true] .color-palette__check { visibility: visible; }
 .score-editor__zoom { color: var(--edit-muted); font-variant-numeric: tabular-nums; min-width: 39px; text-align: center; }
 .score-editor__note { color: var(--edit-muted); font-size: 12px; }
 .score-editor__viewport {
