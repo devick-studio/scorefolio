@@ -11,8 +11,23 @@ const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 const app=await electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env,timeout:30000});
 try {
   const win=await app.firstWindow();
+  win.setDefaultTimeout(8000);
+  await win.locator('#status').filter({hasText:'준비됨'}).waitFor();
   const errors=[];
   win.on('pageerror', err=>errors.push(err.message));
+  await win.addInitScript(()=>{
+    const load=FontFace.prototype.load;
+    FontFace.prototype.load=function(...args){
+      const button=document.getElementById('create');
+      if(button && window.startupFocus===undefined){
+        button.focus();
+        window.startupFocus=document.activeElement===button;
+      }
+      return load.apply(this,args);
+    };
+  });
+  await win.reload();
+  assert.equal(await win.evaluate(()=>window.startupFocus),false,'초기화 중에는 새 콘티 버튼에 포커스가 가지 않아야 합니다.');
   await win.getByRole('heading',{name:'콘티',exact:true}).waitFor();
   await win.getByRole('button',{name:'새 콘티',exact:true}).click();
   await win.getByLabel('콘티 이름',{exact:true}).fill('통합 검증 예배');

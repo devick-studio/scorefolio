@@ -434,6 +434,18 @@ function settings(){
   box.append(loc,row(button('전체 라이브러리 백업',async()=>{editor.flush();await queue;if(await api.backup())status('백업 및 무결성 검사 완료');}),
     button('다른 폴더로 복원',async()=>{editor.flush();await queue;if(await api.restore()){++generation;lastSavedId=null;closeDialog();await refresh();const restored=await api.loadDraft();setDoc(restored);dirty=!!restored;status('검증된 라이브러리로 전환했습니다.');}})));
 }
+try{
+  await prepareHeaderFont();
+  await refresh();
+  const draft=await api.loadDraft();
+  setDoc(draft);
+  dirty=!!draft;
+  status(draft?'편집 중이던 초안을 복구했습니다.':'준비됨');
+}catch(e){
+  status(e.message,true);
+}finally{
+  for(const region of document.querySelectorAll('body > .rail, main > header, main > section'))region.inert=false;
+}
 for(const b of document.querySelectorAll('[data-nav]'))b.onclick=handle(()=>{historySong=null;navigate(b.dataset.nav);});
 for(const [id,fn] of Object.entries({create,save:()=>save(),import:()=>pickFiles(),choose:()=>navigate('library'),
   'browse-services':()=>{historySong=null;$('history-search').value='';navigate('history');},
@@ -450,4 +462,3 @@ window.addEventListener('paste',handle(async e=>{
 window.addEventListener('keydown',handle(async e=>{
   if(e.ctrlKey&&e.key.toLowerCase()==='s'&&!$('modal').open){e.preventDefault();await save();}
 }));
-try{await prepareHeaderFont();await refresh();const draft=await api.loadDraft();setDoc(draft);dirty=!!draft;status(draft?'편집 중이던 초안을 복구했습니다.':'준비됨');}catch(e){status(e.message,true);}
