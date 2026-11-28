@@ -1,0 +1,357 @@
+import { DatabaseSync } from 'node:sqlite';
+import { createHash, randomUUID } from 'node:crypto';
+import { closeSync, copyFileSync, existsSync, fsyncSync, openSync, renameSync, rmSync, statSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { checkDocument, extractPages, validTags } from './store-document.mjs';
+
+const APP_ID = 1397116748;
+const SCHEMA_VERSION = 1;
+const schema = `
+  CREATE TABLE assets (id TEXT PRIMARY KEY, mime TEXT NOT NULL, bytes BLOB NOT NULL) STRICT;
+  CREATE TABLE songs (id TEXT PRIMARY KEY, title TEXT NOT NULL, tags TEXT NOT NULL, favorite INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0) STRICT;
+  CREATE TABLE sources (song_id TEXT NOT NULL REFERENCES songs, asset_id TEXT NOT NULL REFERENCES assets, original_key TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(song_id,asset_id)) STRICT;
+  CREATE TABLE arrangements (id TEXT PRIMARY KEY, song_id TEXT NOT NULL, asset_id TEXT NOT NULL, label TEXT NOT NULL, preferred INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(song_id,asset_id) REFERENCES sources(song_id,asset_id)) STRICT;
+  CREATE UNIQUE INDEX preferred_per_song ON arrangements(song_id) WHERE preferred=1;
+  CREATE TABLE versions (sequence INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, arrangement_id TEXT NOT NULL REFERENCES arrangements, document TEXT NOT NULL, digest TEXT NOT NULL) STRICT;
+  CREATE INDEX versions_by_arrangement ON versions(arrangement_id);
+  CREATE TABLE services (id TEXT PRIMARY KEY, document TEXT NOT NULL, digest TEXT NOT NULL) STRICT;
+  CREATE TABLE draft (slot INTEGER PRIMARY KEY CHECK(slot=1), document TEXT NOT NULL, digest TEXT NOT NULL) STRICT;
+`;
+const versionOwner = `SELECT a.song_id, a.asset_id, a.id AS arrangement_id
+  FROM versions v JOIN arrangements a ON a.id=v.arrangement_id WHERE v.id=?`;
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const flag = value => value == null ? null : Number(Boolean(value));
+
+function checkHeader(db) {
+  if (db.prepare('PRAGMA application_id').get().application_id !== APP_ID ||
+      db.prepare('PRAGMA user_version').get().user_version !== SCHEMA_VERSION) {
+    throw new Error('지원하는 ScoreFolio 라이브러리 형식이 아닙니다.');
+  }
+}
+
+function checkOwner(entry, owner) {
+  if (!owner || owner.song_id !== entry.songId || owner.asset_id !== entry.assetId ||
+      owner.arrangement_id !== entry.arrangementId) {
+    throw new Error('편곡 버전과 곡 또는 원본의 연결이 일치하지 않습니다.');
+  }
+}
+
+function verifiedDocument(row) {
+  if (sha(row.document) !== row.digest) throw new Error('편집 문서의 해시가 일치하지 않습니다.');
+  return JSON.parse(row.document);
+}
+
+function checkReferences(db, doc, draft) {
+  checkDocument(doc);
+  for (const entry of doc.entries) {
+    if (!db.prepare('SELECT 1 FROM assets WHERE id=?').get(entry.assetId)) {
+      throw new Error('악보 원본을 찾을 수 없습니다.');
+    }
+    const owner = db.prepare(versionOwner).get(entry.versionId);
+    if (owner || !draft) checkOwner(entry, owner);
+  }
+}
+
+function validateFile(path) {
+  const db = new DatabaseSync(path, { readOnly:true });
+  try {
+    checkHeader(db);
+    const integrity = db.prepare('PRAGMA integrity_check').all();
+    if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok' ||
+        db.prepare('PRAGMA foreign_key_check').get()) {
+      throw new Error('라이브러리의 구조 또는 참조가 손상되었습니다.');
+    }
+    for (const row of db.prepare('SELECT id,bytes FROM assets').iterate()) {
+      if (sha(row.bytes) !== row.id) throw new Error('악보 원본의 해시가 일치하지 않습니다.');
+    }
+    for (const row of db.prepare('SELECT id,title,tags,favorite,deleted FROM songs').iterate()) {
+      if (!validTags(JSON.parse(row.tags))) throw new Error('곡의 태그를 읽을 수 없습니다.');
+    }
+    // 빈 라이브러리도 복원 후 사용할 필드와 관계를 모두 가져야 한다.
+    db.prepare('SELECT song_id,asset_id,original_key,deleted FROM sources');
+    const empty = db.prepare(`SELECT a.id FROM arrangements a
+      WHERE NOT EXISTS(SELECT 1 FROM versions v WHERE v.arrangement_id=a.id)`).get();
+    if (empty) throw new Error('편곡에 보관된 버전이 없습니다.');
+    db.prepare('SELECT label,preferred,deleted FROM arrangements');
+    for (const row of db.prepare('SELECT sequence,id,arrangement_id,document,digest FROM versions').iterate()) {
+      const {entry, pages} = verifiedDocument(row);
+      if (entry.versionId !== row.id || entry.arrangementId !== row.arrangement_id) {
+        throw new Error('보관된 편곡 버전을 확인할 수 없습니다.');
+      }
+      checkReferences(db, {id:row.id, entries:[entry], pages}, false);
+    }
+    for (const row of db.prepare('SELECT id,document,digest FROM services').iterate()) {
+      const doc = verifiedDocument(row);
+      if (row.id !== doc.id) throw new Error('예배 식별자가 일치하지 않습니다.');
+      checkReferences(db, doc, false);
+    }
+    const draft = db.prepare('SELECT document,digest FROM draft WHERE slot=1').get();
+    if (draft) checkReferences(db, verifiedDocument(draft), true);
+  } finally { db.close(); }
+}
+
+function tempPath(destination) {
+  return join(dirname(destination), '.' + basename(destination) + '-' + randomUUID() + '.tmp');
+}
+
+function sameFile(left, right) {
+  if (!existsSync(left) || !existsSync(right)) return false;
+  const a = statSync(left, {bigint:true});
+  const b = statSync(right, {bigint:true});
+  return a.dev === b.dev && a.ino === b.ino;
+}
+
+function readVersion(row) {
+  return {id:row.id, ...JSON.parse(row.document)};
+}
+
+export class Store {
+  #db;
+  #path;
+
+  constructor(dbPath) {
+    this.#path = dbPath;
+    const db = new DatabaseSync(dbPath);
+    this.#db = db;
+    try {
+      const empty = db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get() == null &&
+        db.prepare('PRAGMA application_id').get().application_id === 0 &&
+        db.prepare('PRAGMA user_version').get().user_version === 0;
+      if (empty) this.#write(() => {
+        db.exec(schema);
+        db.exec('PRAGMA application_id=' + APP_ID + '; PRAGMA user_version=' + SCHEMA_VERSION);
+      });
+      checkHeader(db);
+      db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  }
+
+  #write(action) {
+    this.#db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = action();
+      this.#db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      if (this.#db.isTransaction) this.#db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  close() { this.#db.close(); }
+
+  putAsset(bytes, mime) {
+    const data = ArrayBuffer.isView(bytes) ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : Buffer.from(bytes);
+    const id = sha(data);
+    const result = this.#db.prepare('INSERT INTO assets VALUES(?,?,?) ON CONFLICT(id) DO NOTHING').run(id, mime, data);
+    return {id, duplicate:result.changes === 0};
+  }
+
+  asset(id) {
+    const row = this.#db.prepare('SELECT bytes,mime FROM assets WHERE id=?').get(id);
+    if (!row) throw new Error('악보 원본을 찾을 수 없습니다.');
+    return {bytes:row.bytes, mime:row.mime};
+  }
+
+  list() {
+    const songs = this.#db.prepare('SELECT * FROM songs ORDER BY rowid').all().map(row => ({
+      id:row.id, title:row.title, tags:JSON.parse(row.tags), favorite:Boolean(row.favorite),
+      deleted:Boolean(row.deleted), sources:[], arrangements:[]
+    }));
+    const bySong = new Map(songs.map(song => [song.id,song]));
+    for (const row of this.#db.prepare('SELECT * FROM sources ORDER BY rowid').iterate()) {
+      bySong.get(row.song_id).sources.push({assetId:row.asset_id, originalKey:row.original_key, deleted:Boolean(row.deleted)});
+    }
+    const byArrangement = new Map();
+    for (const row of this.#db.prepare('SELECT * FROM arrangements ORDER BY preferred DESC,rowid').iterate()) {
+      const arrangement = {id:row.id, assetId:row.asset_id, label:row.label, preferred:Boolean(row.preferred),
+        deleted:Boolean(row.deleted), headVersionId:null, versions:[]};
+      bySong.get(row.song_id).arrangements.push(arrangement);
+      byArrangement.set(row.id, arrangement);
+    }
+    for (const row of this.#db.prepare('SELECT * FROM versions ORDER BY sequence DESC').iterate()) {
+      const arrangement = byArrangement.get(row.arrangement_id);
+      arrangement.headVersionId ??= row.id;
+      arrangement.versions.push(readVersion(row));
+    }
+    const services = this.#db.prepare('SELECT document FROM services ORDER BY rowid DESC').all().map(row => {
+      const {pages, ...summary} = JSON.parse(row.document);
+      return summary;
+    });
+    return {songs, services};
+  }
+
+  service(id) {
+    const row = this.#db.prepare('SELECT document FROM services WHERE id=?').get(id);
+    return row ? JSON.parse(row.document) : null;
+  }
+
+  loadDraft() {
+    const row = this.#db.prepare('SELECT document FROM draft WHERE slot=1').get();
+    return row ? JSON.parse(row.document) : null;
+  }
+
+  saveDraft(doc) {
+    if (doc == null) {
+      this.#db.exec('DELETE FROM draft');
+      return;
+    }
+    checkReferences(this.#db, doc, true);
+    const document = JSON.stringify(doc);
+    this.#db.prepare('INSERT INTO draft VALUES(1,?,?) ON CONFLICT(slot) DO UPDATE SET document=excluded.document,digest=excluded.digest')
+      .run(document, sha(document));
+  }
+
+  #insertVersion(entry, pages) {
+    const document = JSON.stringify({entry,pages});
+    this.#db.prepare('INSERT INTO versions(id,arrangement_id,document,digest) VALUES(?,?,?,?)')
+      .run(entry.versionId, entry.arrangementId, document, sha(document));
+  }
+
+  #insertArrangement(entry) {
+    this.#db.prepare('INSERT INTO arrangements(id,song_id,asset_id,label) VALUES(?,?,?,?)')
+      .run(entry.arrangementId, entry.songId, entry.assetId, entry.label ?? '');
+  }
+
+  saveService(doc) {
+    checkDocument(doc);
+    return this.#write(() => {
+      for (const entry of doc.entries) {
+        const owner = this.#db.prepare(versionOwner).get(entry.versionId);
+        if (owner) {
+          checkOwner(entry, owner);
+          continue;
+        }
+        if (!entry.title?.trim()) throw new Error('신규 곡의 곡명을 입력해 주세요.');
+        this.#db.prepare('INSERT INTO songs(id,title,tags) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING')
+          .run(entry.songId,entry.title,JSON.stringify(entry.tags ?? []));
+        this.#db.prepare('INSERT INTO sources(song_id,asset_id,original_key) VALUES(?,?,?) ON CONFLICT(song_id,asset_id) DO NOTHING')
+          .run(entry.songId,entry.assetId,entry.originalKey ?? '');
+        this.#insertArrangement(entry);
+        this.#insertVersion(entry, extractPages(doc, entry.id));
+      }
+      const document = JSON.stringify(doc);
+      this.#db.prepare('INSERT INTO services VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET document=excluded.document,digest=excluded.digest')
+        .run(doc.id, document, sha(document));
+      this.#db.prepare("DELETE FROM draft WHERE json_extract(document,'$.id')=?").run(doc.id);
+      return doc;
+    });
+  }
+
+  deleteService(id) {
+    this.#write(() => {
+      this.#db.prepare('DELETE FROM services WHERE id=?').run(id);
+      this.#db.prepare("DELETE FROM draft WHERE json_extract(document,'$.id')=?").run(id);
+    });
+  }
+
+  #saveSelection(doc, entryId, separate) {
+    checkDocument(doc);
+    const changed = structuredClone(doc);
+    const entry = changed.entries.find(item => item.id === entryId);
+    if (!entry) throw new Error('선택한 곡을 찾을 수 없습니다.');
+    return this.#write(() => {
+      checkOwner(entry, this.#db.prepare(versionOwner).get(entry.versionId));
+      if (separate) {
+        entry.arrangementId = randomUUID();
+        this.#insertArrangement(entry);
+      }
+      entry.versionId = randomUUID();
+      this.#insertVersion(entry, extractPages(changed, entryId));
+      return changed;
+    });
+  }
+
+  saveArrangement(doc, entryId) { return this.#saveSelection(doc, entryId, true); }
+
+  saveVersion(doc, entryId) { return this.#saveSelection(doc, entryId, false); }
+
+  #copyVersion(arrangementId, version, separate) {
+    if (!version || version.arrangement_id !== arrangementId) throw new Error('편곡 버전을 찾을 수 없습니다.');
+    const {entry, pages} = readVersion(version);
+    if (separate) {
+      entry.arrangementId = randomUUID();
+      entry.label = this.#db.prepare('SELECT label FROM arrangements WHERE id=?').get(arrangementId).label;
+      this.#insertArrangement(entry);
+    }
+    entry.versionId = randomUUID();
+    this.#insertVersion(entry, pages);
+    return separate ? entry.arrangementId : entry.versionId;
+  }
+
+  duplicateArrangement(arrangementId) {
+    return this.#write(() => this.#copyVersion(arrangementId,
+      this.#db.prepare('SELECT * FROM versions WHERE arrangement_id=? ORDER BY sequence DESC LIMIT 1').get(arrangementId), true));
+  }
+
+  restoreVersion(arrangementId, versionId) {
+    return this.#write(() => this.#copyVersion(arrangementId,
+      this.#db.prepare('SELECT * FROM versions WHERE id=?').get(versionId), false));
+  }
+
+  updateSong(id, patch) {
+    if (patch.tags != null && !validTags(patch.tags)) throw new Error('곡 태그는 문자열 목록이어야 합니다.');
+    if (patch.title != null && !patch.title.trim()) throw new Error('곡명을 입력해 주세요.');
+    this.#db.prepare(`UPDATE songs SET title=coalesce(?,title), tags=coalesce(?,tags),
+      favorite=coalesce(?,favorite), deleted=coalesce(?,deleted) WHERE id=?`)
+      .run(patch.title ?? null, patch.tags == null ? null : JSON.stringify(patch.tags), flag(patch.favorite), flag(patch.deleted), id);
+  }
+
+  updateSource(songId, assetId, patch) {
+    this.#db.prepare('UPDATE sources SET original_key=coalesce(?,original_key),deleted=coalesce(?,deleted) WHERE song_id=? AND asset_id=?')
+      .run(patch.originalKey ?? null, flag(patch.deleted), songId, assetId);
+  }
+
+  updateArrangement(id, patch) {
+    this.#write(() => {
+      if (patch.preferred) {
+        this.#db.prepare('UPDATE arrangements SET preferred=0 WHERE song_id=(SELECT song_id FROM arrangements WHERE id=?)').run(id);
+      }
+      this.#db.prepare('UPDATE arrangements SET label=coalesce(?,label), preferred=coalesce(?,preferred), deleted=coalesce(?,deleted) WHERE id=?')
+        .run(patch.label ?? null, flag(patch.preferred), flag(patch.deleted), id);
+    });
+  }
+
+  backup(destination) {
+    if (sameFile(this.#path, destination) || existsSync(destination + '-wal') || existsSync(destination + '-journal')) {
+      throw new Error('사용 중인 라이브러리와 다른 백업 파일을 선택해 주세요.');
+    }
+    const stage = tempPath(destination);
+    try {
+      this.#db.prepare('VACUUM INTO ?').run(stage);
+      validateFile(stage);
+      renameSync(stage,destination);
+    } finally { rmSync(stage,{force:true}); }
+    return destination;
+  }
+
+  static restoreTo(backupPath, newDbPath) {
+    if (existsSync(newDbPath) || existsSync(newDbPath + '-wal') || existsSync(newDbPath + '-shm') || existsSync(newDbPath + '-journal')) {
+      throw new Error('복원하려면 새 라이브러리 경로를 선택해 주세요.');
+    }
+    const stage = tempPath(newDbPath);
+    let reserved = false;
+    try {
+      // 후보만 읽고 검증한다. 활성 라이브러리 전환은 모든 검증이 끝난 뒤 호출자가 수행한다.
+      if ((existsSync(backupPath + '-wal') && statSync(backupPath + '-wal').size > 0) || existsSync(backupPath + '-journal')) {
+        throw new Error('라이브러리에서 내보낸 백업 파일을 선택해 주세요.');
+      }
+      copyFileSync(backupPath, stage);
+      validateFile(stage);
+      const stagedFile = openSync(stage,'r+');
+      try { fsyncSync(stagedFile); } finally { closeSync(stagedFile); }
+      const fd = openSync(newDbPath,'wx');
+      reserved = true;
+      closeSync(fd);
+      renameSync(stage,newDbPath);
+      reserved = false;
+      return newDbPath;
+    } finally {
+      rmSync(stage,{force:true});
+      if (reserved) rmSync(newDbPath,{force:true});
+    }
+  }
+}
