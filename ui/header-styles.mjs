@@ -1,5 +1,6 @@
 import {FONTS,headerStyle} from '../domain/geometry.mjs';
 import {button,closeDialog,dialog,el,field,row} from './controls.mjs';
+import {createColorPalette} from './color-palette.mjs';
 import {prepareHeaderFont} from './scene.mjs';
 
 export function editHeaderStyles(page,canApplyToSong,onApply){
@@ -11,8 +12,15 @@ export function editHeaderStyles(page,canApplyToSong,onApply){
     const font=field('글꼴',style.font,{choices:Object.keys(FONTS)});
     const size=field('크기 (pt)',style.size,{type:'number'});
     const color=field('색상',style.color,{type:'color'});
+    const palette=createColorPalette(value=>{
+      color.control.value=value;
+      palette.update('text',value);
+    });
+    color.control.title='색상 직접 선택';
+    color.control.addEventListener('input',()=>palette.update('text',color.control.value));
+    palette.update('text',color.control.value);
     size.control.min='6'; size.control.max='96'; size.control.required=true;
-    group.append(el('legend',label),row(font.wrap,size.wrap,color.wrap));
+    group.append(el('legend',label),row(font.wrap,size.wrap,color.wrap,palette.element));
     box.append(group);
     controls[part]={font:font.control,size:size.control,color:color.control};
   }

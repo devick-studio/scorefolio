@@ -187,6 +187,13 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
         assert.equal(await swatch(name).getAttribute('title'),name);
       }
       assert.equal(await swatch('노랑').getAttribute('aria-pressed'),'true');
+      await win.emulateMedia({forcedColors:'active'});
+      try {
+        const chip=swatch('주황').locator('.color-palette__chip');
+        assert.equal(await chip.evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(255, 175, 82)');
+      } finally {
+        await win.emulateMedia({forcedColors:null});
+      }
       assert.equal(await custom.inputValue(),'#fff000');
       await swatch('분홍').press('Space');
       assert.equal(await swatch('분홍').getAttribute('aria-pressed'),'true');

@@ -167,6 +167,7 @@
 }
 .color-palette button.color-palette__swatch[aria-pressed=true] { border-color: var(--accent, #5066a4); }
 .color-palette__chip {
+  forced-color-adjust: none;
   display: grid;
   place-items: center;
   width: 100%;

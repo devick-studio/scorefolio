@@ -109,6 +109,14 @@ try {
   await btn('송폼·키 서식').click();
   const formStyle=win.getByRole('group',{name:'송폼',exact:true});
   const keyStyle=win.getByRole('group',{name:'표시 키',exact:true});
+  const swatches=group=>group.getByRole('group',{name:'빠른 색상',exact:true});
+  assert.equal(await swatches(formStyle).count(),1,'송폼 색상을 한 번에 고를 수 있어야 합니다.');
+  const formBlue=swatches(formStyle).getByRole('button',{name:'진한 파랑',exact:true});
+  await formBlue.click();
+  assert.equal(await formBlue.getAttribute('aria-pressed'),'true');
+  const blueInk=await formStyle.getByLabel('색상',{exact:true}).inputValue();
+  assert.notEqual(blueInk,'#111111');
+  assert.equal(await keyStyle.getByLabel('색상',{exact:true}).inputValue(),'#111111');
   await formStyle.getByLabel('글꼴').selectOption('나눔명조');
   await formStyle.getByLabel('크기 (pt)').fill('28');
   await keyStyle.getByLabel('크기 (pt)').fill('16');
@@ -120,7 +128,8 @@ try {
   await btn('서식 적용').click();
   await win.locator('#editor svg text[font-family="나눔명조"][font-size="30"]').waitFor();
   await btn('송폼·키 서식').click();
-  await formStyle.getByLabel('색상').fill('#703050');
+  await formStyle.getByLabel('색상',{exact:true}).fill('#703050');
+  assert.equal(await swatches(formStyle).locator('[aria-pressed=true]').count(),0);
   await btn('서식 적용').click();
   await win.locator('#editor svg text[fill="#703050"]').waitFor();
   await win.evaluate(()=>{
@@ -134,6 +143,7 @@ try {
   const styledDraft=await win.evaluate(()=>window.folio.loadDraft());
   assert.equal(styledDraft.entries[0].title,'사랑의 노래');
   assert.deepEqual(styledDraft.pages.map(page=>[page.headerStyles.form.size,page.headerStyles.key.size]),[[28,16],[30,16]]);
+  assert.deepEqual(styledDraft.pages.map(page=>page.headerStyles.form.color),[blueInk,'#703050']);
   await btn('콘티 저장').click();
   await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('콘티 저장됨'));
   await btn('PDF 내보내기').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('PDF 내보내기 완료'));
