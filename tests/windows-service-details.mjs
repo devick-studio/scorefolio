@@ -96,7 +96,7 @@ try {
 
   const legacy={...newService(),title:'직접 붙인 이전 이름',date:'',time:'10:00',type:'주일예배'};
   const legacyMark={id:'legacy-mark',kind:'text',x:65,y:100,font:'나눔명조',size:18,text:'마킹'};
-  legacy.pages=[{...emptyPage(),form:'A → B',items:[legacyMark]}];
+  legacy.pages=[{...emptyPage(),form:'A → B',items:[legacyMark]},...Array.from({length:20},()=>emptyPage())];
   await win.evaluate(async record=>{
     await window.folio.saveService(record);
     await window.folio.saveDraft(record);
@@ -158,5 +158,47 @@ try {
   await fit.focus();
   assert.equal(await fit.evaluate(button=>document.activeElement===button
     &&button.getBoundingClientRect().bottom<=document.querySelector('#service-view').getBoundingClientRect().bottom),true);
+
+  await btn('텍스트').click();
+  const font=win.locator('[data-opt=font]');
+  const viewport=win.locator('.score-editor__viewport');
+  const windows=[
+    {size:[920,980],zoom:1.5,width:[580,620],height:[620,650],scroll:true},
+    {size:[920,819],zoom:1.25,width:[700,745],height:[620,650],scroll:true},
+    {size:[1360,900],zoom:1,width:[1320,1370],height:[845,900],scroll:false},
+  ];
+  const layouts=[];
+  for(const configuration of windows){
+    await app.evaluate(({BrowserWindow},{size,zoom})=>{
+      const [win]=BrowserWindow.getAllWindows();
+      win.setSize(...size);
+      win.webContents.setZoomFactor(zoom);
+    },configuration);
+    await win.waitForFunction(({width:[left,right],height:[top,bottom]})=>
+      innerWidth>=left&&innerWidth<=right&&innerHeight>=top&&innerHeight<=bottom,configuration);
+    layouts.push(await win.evaluate(()=>{
+      const workspace=document.querySelector('#service-view');
+      const editor=document.querySelector('.score-editor');
+      const viewport=document.querySelector('.score-editor__viewport');
+      const outline=document.querySelector('.outline');
+      const font=document.querySelector('[data-opt=font]');
+      return {
+        innerWidth,innerHeight,
+        detailsOpen:document.querySelector('#metadata details').open,
+        canvasHeight:viewport.clientHeight,
+        optionsFit:font.getBoundingClientRect().bottom<=viewport.getBoundingClientRect().top
+          &&viewport.getBoundingClientRect().bottom-editor.getBoundingClientRect().bottom<1,
+        scroll:workspace.scrollHeight>workspace.clientHeight,
+        outlineScrolls:outline.scrollHeight>outline.clientHeight,
+      };
+    }));
+    await font.focus();
+    await win.keyboard.press('Tab');
+    assert.equal(await viewport.evaluate(canvas=>document.activeElement===canvas),true);
+    await win.locator('.score-editor__paper').click();
+    await win.locator('.score-editor__input').press('Escape');
+  }
+  assert.ok(layouts.every((layout,i)=>layout.detailsOpen&&layout.canvasHeight>=180&&layout.optionsFit&&layout.outlineScrolls
+    &&layout.scroll===windows[i].scroll),JSON.stringify(layouts));
   console.log('Windows 예배 추가 정보·초안 복구·이력 검색·복제·PDF 파일명·작은 창 배율 검증 통과',folder);
 } finally {await app.close();}
