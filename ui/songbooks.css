@@ -1,0 +1,108 @@
+@font-face {
+  font-family: '악보집 명조';
+  src: url('../assets/NanumMyeongjo-Regular.ttf') format('truetype');
+  font-display: swap;
+}
+.book-icon {
+  width: 18px; height: 18px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+}
+.book-tools,.book-filters,.book-summary,.book-views,.book-folder-actions,.book-dialog-actions {
+  display: flex; align-items: center;
+}
+.book-tools { gap: 18px; justify-content: space-between; }
+.book-search { flex: 1 1 auto; min-width: 0; position: relative; }
+.book-search > svg {
+  position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none;
+}
+#book-search {
+  width: 100%; padding: 9px 12px 9px 40px; background: var(--paper);
+  border: 1px solid var(--control-line); border-radius: 7px; font-size: 14px;
+}
+.book-views { flex: none; padding: 3px; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 7px; }
+.book-views button,.book-text-action,.book-more {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: transparent; border: 0;
+}
+.book-views button { padding: 6px 10px; color: var(--muted); border-radius: 4px; font-size: 13px; }
+.book-views button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+.book-views button:not([aria-pressed=true]):hover,.book-text-action:hover,.book-more:hover { background: var(--hover); }
+.book-filters { flex-wrap: wrap; gap: 8px; margin: 11px 0 28px; }
+.book-filters select { max-width: min(13rem,100%); min-height: 32px; border-color: var(--line); font-size: 13px; }
+.book-folder-actions { margin-inline-start: auto; gap: 4px; }
+.book-text-action { min-height: 32px; padding-inline: 9px; color: var(--muted); }
+.book-summary { gap: 12px; flex-wrap: wrap; min-height: 35px; margin-bottom: 9px; }
+.book-summary h2 { margin: 0; font-size: 18px; letter-spacing: -.035em; }
+.book-count { margin-left: 9px; color: var(--muted); font-size: 13px; letter-spacing: normal; font-weight: 500; }
+.book-song-filter { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.book-summary .book-text-action { margin-inline-start: auto; text-decoration: underline; text-underline-offset: 3px; }
+.book-results { list-style: none; margin: 0; padding: 0; }
+.book-item,.book-open,.book-info { min-width: 0; }
+.book-open { border: 0; border-radius: 0; text-align: left; color: inherit; background: transparent; }
+.book-open:focus-visible { outline-offset: -2px; }
+.book-info { display: grid; gap: 4px; }
+.book-title,.book-songs,.book-context { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.book-title { font-size: 16px; font-weight: 680; letter-spacing: -.025em; }
+.book-songs,.book-context { font-size: 13px; font-weight: 400; color: var(--muted); }
+.book-date { font-size: 13px; font-weight: 540; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.book-more { width: 34px; height: 34px; padding: 0; color: var(--muted); }
+.book-results[data-view=list] { border-top: 1px solid var(--control-line); }
+.book-results[data-view=list] .book-item {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; border-bottom: 1px solid var(--line);
+}
+.book-results[data-view=list] .book-open {
+  display: grid; grid-template-columns: 88px minmax(0,1fr) minmax(0,18%); align-items: center; gap: 16px;
+  min-height: 74px; padding: 12px 8px;
+}
+.book-results[data-view=list] .book-open:hover { background: var(--hover); }
+.book-results[data-view=list] .book-context { text-align: end; }
+.book-results[data-view=covers] {
+  display: grid; grid-template-columns: repeat(auto-fill,minmax(min(172px,100%),1fr)); gap: 22px 18px;
+  padding-top: 13px; border-top: 1px solid var(--line);
+}
+.book-results[data-view=covers] .book-item {
+  --cover-paper: #e8e8e1; --cover-ink: #323a3d;
+  position: relative;
+}
+.book-results[data-view=covers] .book-item[data-tone='1'] { --cover-paper: #e2e6ec; --cover-ink: #364155; }
+.book-results[data-view=covers] .book-item[data-tone='2'] { --cover-paper: #eee5dd; --cover-ink: #4b3d33; }
+.book-results[data-view=covers] .book-open {
+  position: relative; isolation: isolate; width: 100%; aspect-ratio: 4/5; min-height: 195px;
+  display: flex; flex-direction: column; align-items: stretch; justify-content: space-between; gap: 12px;
+  padding: 14px 15px 18px 22px; border: 1px solid color-mix(in srgb,var(--cover-ink) 26%,var(--cover-paper));
+  border-inline-start: 3px double var(--cover-ink); background: var(--cover-paper); color: var(--cover-ink);
+}
+.book-results[data-view=covers] .book-open:hover { outline: 1px solid var(--cover-ink); outline-offset: -1px; }
+.book-results[data-view=covers] .book-info { padding: 12px 0; border-block: 3px double currentColor; gap: 9px; }
+.book-results[data-view=covers] .book-title {
+  font: 700 clamp(20px,2vw,27px)/1.35 "악보집 명조","Batang",Georgia,serif;
+  white-space: normal; word-break: keep-all; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.book-results[data-view=covers] :is(.book-date,.book-context,.book-songs) { color: inherit; }
+.book-results[data-view=covers] .book-date { font: 14px/1.6 Georgia,serif; letter-spacing: .035em; padding-inline-end: 25px; }
+.book-results[data-view=covers] .book-other-songs {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+.book-results[data-view=covers] .book-context { min-height: 16px; font-size: 12px; }
+.book-results[data-view=covers] .book-more { position: absolute; top: 6px; right: 4px; color: var(--cover-ink); }
+.book-results[data-view=covers] .book-more:hover { background: color-mix(in srgb,var(--cover-paper) 82%,var(--cover-ink)); }
+.book-empty {
+  display: grid; justify-items: center; text-align: center; padding: clamp(30px,7vh,75px) 12px;
+  border-top: 1px solid var(--line);
+}
+.book-empty > svg { width: 40px; height: 40px; color: var(--muted); stroke-width: 1.1; }
+.book-empty h3 { margin: 15px 0 3px; font-size: 18px; letter-spacing: -.03em; }
+.book-empty p { margin: 0; color: var(--muted); }
+dialog:has(.book-dialog) { width: min(400px,90vw); }
+.book-dialog { overflow-wrap: anywhere; }
+.book-dialog > strong { font-size: 16px; }
+.book-dialog > strong + p { margin: 2px 0 0; }
+.book-error { color: var(--error); }
+.book-error:empty { display: none; }
+.book-dialog-actions { justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+@media (max-width: 760px) {
+  .book-tools { flex-wrap: wrap; gap: 8px; }
+  .book-folder-actions { margin-inline-start: 0; }
+  .book-results[data-view=list] .book-open { grid-template-columns: minmax(0,1fr); gap: 4px; }
+  .book-results[data-view=list] .book-context { text-align: start; }
+  .book-context:empty { display: none; }
+}
