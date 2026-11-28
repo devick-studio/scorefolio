@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canChangeParent, cropScore, cropScoreHandle, editorHistory, moveItem, pasteItems, recoverScores, resizeMask, resizeScore, scoreAt, stampPoints, switchParent } from '../domain/editor.mjs';
+import { canChangeParent, cropScore, cropScoreHandle, editorHistory, moveItem, pasteItems, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, stampPoints, switchParent } from '../domain/editor.mjs';
 import { scoreMatrix, transformPoint } from '../domain/geometry.mjs';
 
 const score={id:'score',kind:'score',nativeWidth:120,nativeHeight:100,x:30,y:20,w:100,h:80,angle:90,crop:{x:10,y:20,w:100,h:80}};
@@ -40,23 +40,24 @@ test('변 핸들 자르기는 한 축만 변경하고 현재 자르기 바깥으
   near(position(minimum,110,60),position(score,110,60));
 });
 
-test('페이지 밖 또는 가장자리에 스친 악보를 회전·자르기·마킹을 유지해 복구한다',()=>{
-  const outside={...score,x:-280};
-  const edge={...score,id:'edge',x:579,y:750};
-  const corner={...score,id:'corner',w:150,h:20,x:-115,y:-61,angle:-45};
-  const visible={...score,id:'visible',x:-30};
-  const before=[outside,line,edge,corner,visible,text];
-  const restored=recoverScores(before);
-  for (const index of [0,2,3]) {
-    const item=restored[index];
-    const original=before[index];
-    assert.deepEqual(item,{...original,x:item.x,y:item.y});
-    const center={x:item.x+item.w/2,y:item.y+item.h/2};
-    assert.equal(scoreAt([item],center),item);
-    assert.ok(center.x>16 && center.x<579 && center.y>16 && center.y<825);
+test('자르기 영역을 회전해 표시한 악보와 A4가 면적으로 겹치는지 판단한다',()=>{
+  const cropped={...score,angle:0,crop:{x:20,y:25,w:30,h:40}};
+  const cases=[
+    ['왼쪽에서 1pt 겹침',{x:-99},true],
+    ['왼쪽 변에 접촉',{x:-100},false],
+    ['오른쪽 변에 접촉',{x:595.28},false],
+    ['위쪽 변에 접촉',{y:-80},false],
+    ['아래쪽 변에 접촉',{y:841.89},false],
+    ['직각 회전하면 페이지에 들어옴',{x:-80,w:40,h:160,angle:90},true],
+    ['직각 회전하여 변에 접촉',{x:-100,w:40,h:160,angle:90},false],
+    ['15도 회전하여 왼쪽 변에 접촉',{x:-108.64905311855424,y:200,angle:15},false],
+    ['회전된 바깥 사각형만 원점에 걸침',{x:-115,y:-61,w:150,h:20,angle:-45},false],
+    ['회전된 모서리 근처에서 원점만 접촉',{x:-2-Math.SQRT2,y:-2-Math.SQRT2,w:4,h:4,angle:45},false],
+    ['회전된 모서리 근처에서 원점과 1pt 안쪽으로 겹침',{x:-1-Math.SQRT2,y:-1-Math.SQRT2,w:4,h:4,angle:45},true],
+  ];
+  for (const [name,placement,expected] of cases) {
+    assert.equal(scoreOverlapsPage({...cropped,...placement}),expected,name);
   }
-  for (const index of [1,4,5]) assert.equal(restored[index],before[index]);
-  assert.equal(recoverScores(restored),restored);
 });
 
 test('회전된 크기 조절에서 반대쪽 고정점과 비율을 유지한다',()=>{

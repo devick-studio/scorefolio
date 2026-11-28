@@ -105,39 +105,25 @@ export function restoreScore(score,headerBottom=0) {
     crop:{x:0,y:0,w:nativeWidth,h:nativeHeight}};
 }
 
-export function recoverScores(items) {
-  const margin=16;
-  const centerX=A4.width/2;
-  const centerY=A4.height/2;
-  const pageWidth=centerX-margin;
-  const pageHeight=centerY-margin;
-  let changed=false;
-  const recovered=items.map(score=>{
-    if (score.kind!=='score') return score;
-    const width=score.w/2;
-    const height=score.h/2;
-    const x=score.x+width;
-    const y=score.y+height;
-    const dx=x-centerX;
-    const dy=y-centerY;
-    const radians=(score.angle || 0)*Math.PI/180;
-    const c=Math.cos(radians);
-    const s=Math.sin(radians);
-    const cos=Math.abs(c);
-    const sin=Math.abs(s);
-    const extentX=cos*width+sin*height;
-    const extentY=sin*width+cos*height;
-    // 페이지와 회전한 악보의 각 축에서 안쪽 여백까지 겹치는지 확인한다.
-    if (Math.abs(dx)<pageWidth+extentX && Math.abs(dy)<pageHeight+extentY &&
-        Math.abs(dx*c+dy*s)<width+pageWidth*cos+pageHeight*sin &&
-        Math.abs(-dx*s+dy*c)<height+pageWidth*sin+pageHeight*cos) return score;
-    const insetX=Math.min(centerX,extentX+margin);
-    const insetY=Math.min(centerY,extentY+margin);
-    changed=true;
-    return {...score,x:clamp(x,insetX,A4.width-insetX)-width,
-      y:clamp(y,insetY,A4.height-insetY)-height};
-  });
-  return changed?recovered:items;
+export function scoreOverlapsPage(score) {
+  const pageWidth=A4.width/2;
+  const pageHeight=A4.height/2;
+  // w와 h는 원본 크기가 아닌 자르기 영역의 표시 크기다.
+  const width=score.w/2;
+  const height=score.h/2;
+  const dx=score.x+width-pageWidth;
+  const dy=score.y+height-pageHeight;
+  const radians=(score.angle || 0)*Math.PI/180;
+  const c=Math.cos(radians);
+  const s=Math.sin(radians);
+  const cos=Math.abs(c);
+  const sin=Math.abs(s);
+  // 네 축에서 실제로 겹쳐야 하며, 경계 접촉 시 생기는 반올림 오차는 제외한다.
+  const overlaps=(distance,extent)=>Math.abs(distance)<extent-2*Number.EPSILON*extent;
+  return overlaps(dx,pageWidth+cos*width+sin*height) &&
+    overlaps(dy,pageHeight+sin*width+cos*height) &&
+    overlaps(dx*c+dy*s,width+pageWidth*cos+pageHeight*sin) &&
+    overlaps(-dx*s+dy*c,height+pageWidth*sin+pageHeight*cos);
 }
 
 export function markingScale(score) {

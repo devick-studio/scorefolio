@@ -1,6 +1,6 @@
 import {
   canChangeParent, cropScore, cropScoreHandle, editorHistory, localPoint, markingScale, moveItem, pagePoint, pasteItems,
-  recoverScores, resizeMask, resizeScore, restoreScore, scoreAt, stampPoints, switchParent,
+  resizeMask, resizeScore, restoreScore, scoreAt, scoreOverlapsPage, stampPoints, switchParent,
 } from '../domain/editor.mjs';
 import { A4, fontName, markStyle, scoreMatrix, sourceCrop } from '../domain/geometry.mjs';
 import { renderPage } from './scene.mjs';
@@ -113,7 +113,6 @@ function buildEditor(host) {
         <label>불투명도 (%) <input data-opt="opacity" type="number" min="0" max="100" step="1"></label>
         <label>글꼴 <select data-opt="font"><option>나눔고딕</option><option>나눔명조</option></select></label>
       </div>
-      <button data-act="recover" hidden>페이지 밖 악보 복구</button>
       <span class="score-editor__note" data-note></span>
     </div>
     <div class="score-editor__viewport" tabindex="0" aria-label="악보 편집 캔버스">
@@ -199,7 +198,6 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     actions.copy.disabled=actions.delete.disabled=!item;
     actions.paste.disabled=!page || !clipboard;
     actions.crop.setAttribute('aria-pressed',String(mode==='crop'));
-    actions.recover.hidden=!page || recoverScores(page.items)===page.items;
     scoreOptions.hidden=!editingScore;
     markOptions.hidden=!style;
     note.hidden=!page || Boolean(style && !isStroke(mode));
@@ -449,9 +447,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     focus.focus({preventScroll:true});
   }
 
-  function deleteItem(item) {
+  function deleteItem(item,message='선택한 객체를 삭제했습니다.') {
     if (!item) return;
-    applyItems(page.items.filter(other=>other.id!==item.id && other.parentId!==item.id),{message:'선택한 객체를 삭제했습니다.'});
+    applyItems(page.items.filter(other=>other.id!==item.id && other.parentId!==item.id),{message});
   }
 
   function copy() {
@@ -589,7 +587,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
         drag={type,item:obj,handle,from:p,offset:{x:exact.x-p.x,y:exact.y-p.y}};
       } else {
         select(item);
-        if (item) drag={type:'move',item,from:p};
+        if (item) drag={type:'move',item,from:p,clientX:event.clientX,clientY:event.clientY};
       }
     } else if (mode==='crop') {
       const obj=selected();
@@ -608,6 +606,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
 
   function updateDrag(event) {
     if (!drag || drag.pointerId!==event.pointerId) return;
+    if (drag.type==='move' && drag.item.kind==='score') {
+      const {clientX,clientY}=event;
+      if (drag.clientX===clientX && drag.clientY===clientY) return;
+      Object.assign(drag,{clientX,clientY});
+    }
     updateDragPreview(getPoint(event),event.shiftKey);
   }
 
@@ -669,6 +672,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     const {type,preview}=drag;
     cancelDrag();
     if (!preview || (preview.kind==='mask' && !(preview.w>0 && preview.h>0))) return;
+    if (type==='move' && preview.kind==='score' && !scoreOverlapsPage(preview)) {
+      if (event) deleteItem(preview,'페이지 밖으로 나간 악보를 삭제했습니다. Ctrl+Z로 복구할 수 있습니다.');
+      return;
+    }
     selectedId=preview.id;
     if (type!=='draw') mode='select';
     updateItem(preview,type==='crop' || type==='crop-handle'?'악보를 잘랐습니다.':undefined);
@@ -772,12 +779,6 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   actions.redo.addEventListener('click',()=>goHistory('redo'));
   actions.crop.addEventListener('click',()=>changeMode(mode==='crop'?'select':'crop'));
   actions.restore.addEventListener('click',()=>{if (selected()?.kind==='score') updateItem(restoreScore(selected(),page.defaultHeaderBottom),'악보 배치를 복원했습니다.');});
-  actions.recover.addEventListener('click',()=>{
-    finishText();
-    cancelDrag();
-    applyItems(recoverScores(page.items),{message:'페이지 밖 악보를 안으로 옮겼습니다.'});
-    viewport.focus({preventScroll:true});
-  });
   actions.rotateLeft.addEventListener('click',()=>rotate((selected()?.angle ?? 0)-90));
   actions.rotateRight.addEventListener('click',()=>rotate((selected()?.angle ?? 0)+90));
   options.angle.addEventListener('change',()=>{rotate(options.angle.valueAsNumber);syncControls();});

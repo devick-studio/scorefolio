@@ -100,24 +100,90 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.deepEqual((await current()).items,initial.items);
     });
 
-    await t.test('현재 페이지 밖의 여러 악보를 한 번에 복구하고 취소한다',async()=>{
-      const start=initial.items[0];
-      const before=[{...start,x:-500,angle:25,crop:{x:12,y:15,w:78,h:80}},
-        {id:'mark',kind:'pen',parentId:start.id,points:[[30,30],[50,60]]},
-        {...start,id:'second',x:590,y:235},{...start,id:'visible',x:90,y:230}];
-      await show({...initial,id:'recovery',items:before});
-      const recovery=button('페이지 밖 악보 복구');
-      await recovery.click({timeout:1800});
-      const after=(await current()).items;
-      for (const i of [0,2]) {
-        assert.notEqual(after[i].x,before[i].x);
-        assert.deepEqual(after[i],{...before[i],x:after[i].x,y:after[i].y});
-      }
-      assert.deepEqual([after[1],after[3]],[before[1],before[3]]);
-      assert.equal(await recovery.isHidden(),true);
-      await button('실행 취소').click();
+    const edgeScore={...initial.items[0],x:20,y:200,w:60,h:80};
+
+    await t.test('페이지 밖에 놓은 악보와 연결 마킹만 삭제하고 한 번에 실행 취소한다',async()=>{
+      const independent={id:'independent',kind:'pen',parentId:null,points:[[90,90],[99,100]]};
+      const linked={...independent,id:'linked',parentId:edgeScore.id,points:[[55,55],[85,75]]};
+      const other={...edgeScore,id:'other',x:120};
+      const oldOffPage={...edgeScore,id:'old-off-page',x:-150};
+      const otherMark={...linked,id:'other-mark',parentId:other.id};
+      const before=[oldOffPage,edgeScore,independent,linked,other,otherMark];
+      const after=[oldOffPage,independent,other,otherMark];
+      await show({...initial,id:'drop-outside',items:before});
+      await score.waitFor();
       assert.deepEqual((await current()).items,before);
-      assert.equal(await recovery.isVisible(),true);
+      await beginDrag(40,235,-45,235);
+      assert.deepEqual((await current()).items,before);
+      await win.mouse.up();
+      assert.deepEqual((await current()).items,after);
+      assert.match(await win.evaluate(()=>statuses.at(-1)),/페이지 밖.*Ctrl\+Z/);
+      await win.keyboard.press('Control+z');
+      assert.deepEqual((await current()).items,before);
+      assert.equal(await button('실행 취소').isDisabled(),true);
+      await win.keyboard.press('Control+Shift+z');
+      assert.deepEqual((await current()).items,after);
+    });
+
+    await t.test('드래그 미리보기에서 페이지를 벗어나도 Esc·포인터 취소·저장 시 위치를 보존한다',async()=>{
+      const before=[edgeScore];
+      await show({...initial,id:'cancel-outside',items:before});
+      await score.waitFor();
+      await beginDrag(40,235,-45,235);
+      await win.keyboard.press('Escape');
+      await win.mouse.up();
+      assert.deepEqual((await current()).items,before);
+
+      const paper=win.locator('.score-editor__paper');
+      await paper.evaluate(node=>node.addEventListener('pointerdown',event=>{
+        node.dataset.testPointer=event.pointerId;
+      },{once:true}));
+      await beginDrag(40,235,-45,235);
+      await paper.evaluate(node=>node.dispatchEvent(new PointerEvent('pointercancel',{
+        pointerId:Number(node.dataset.testPointer),bubbles:true,
+      })));
+      await win.mouse.up();
+      assert.deepEqual((await current()).items,before);
+
+      await beginDrag(40,235,-45,235);
+      const saved=await win.evaluate(()=>editor.flush());
+      await win.mouse.up();
+      assert.deepEqual(saved.items,before);
+      assert.deepEqual((await current()).items,before);
+      assert.equal(await button('실행 취소').isDisabled(),true);
+    });
+
+    await t.test('가장자리에 조금 남은 악보와 이전 문서의 화면 밖 악보는 보존한다',async()=>{
+      const oldOffPage={...edgeScore,id:'old-off-page',x:-150};
+      await show({...initial,id:'keep-edge',items:[edgeScore,oldOffPage]});
+      await score.waitFor();
+      await drag(40,235,-39,235);
+      const items=(await current()).items;
+      assert.equal(items.length,2);
+      assert.ok(items[0].x+items[0].w>0 && items[0].x+items[0].w<3);
+      assert.deepEqual(items[1],oldOffPage);
+      assert.equal(await win.locator('[data-act="recover"]').count(),0);
+      await button('확대').click();
+      await viewport.evaluate(node=>{ node.scrollTop=150; });
+      await button('화면 맞춤').click();
+      assert.deepEqual((await current()).items,items);
+    });
+
+    await t.test('포인터를 이동하지 않고 확대된 페이지를 스크롤하면 악보 위치를 유지한다',async()=>{
+      const before=[{...edgeScore,y:599,h:20}];
+      await show({...initial,id:'scroll-with-pointer',items:before});
+      await score.waitFor();
+      for (let i=0;i<3;i++) await button('확대').click();
+      const paper=await canvas.boundingBox();
+      const frame=await viewport.boundingBox();
+      await viewport.evaluate((node,top)=>{ node.scrollTop=top; },paper.y+600*paper.height/841.89-frame.y-frame.height+6);
+      const grab=await at(40,600);
+      await win.mouse.move(grab.x,grab.y);
+      await win.mouse.down();
+      await viewport.evaluate(node=>{ node.scrollTop=node.scrollHeight; });
+      await win.mouse.up();
+      assert.deepEqual((await current()).items,before);
+      assert.equal(await button('실행 취소').isDisabled(),true);
     });
 
     await t.test('캔버스 단축키가 도구를 전환하고, 입력·IME 조합·페이지 목록은 보호한다',async()=>{
