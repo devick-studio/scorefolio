@@ -30,7 +30,7 @@ history.entries.push(entry);
 history.pages.push(...sourcePages(entry,[{width:480,height:620}]));
 history.pages.push({...structuredClone(history.pages[0]),id:'second-page',form:'후렴'});
 store.saveService(history);
-const draft=newService();draft.title='작업 중인 콘티';store.saveDraft(draft);
+const draft=newService();draft.title='작업 중인 악보집';store.saveDraft(draft);
 store.close();
 
 let app;
@@ -45,7 +45,7 @@ try {
   const modal=win.locator('#modal');
   const state=()=>win.evaluate(async()=>({catalog:await window.folio.list(),draft:await window.folio.loadDraft()}));
   await win.getByRole('status').filter({hasText:'초안을 복구했습니다'}).waitFor();
-  await btn('악보 라이브러리').click();
+  await btn('곡 라이브러리').click();
   const search=win.getByRole('searchbox',{name:'곡 검색'});
   await search.focus();
   await win.keyboard.insertText('기쁨');
@@ -114,7 +114,7 @@ try {
   assert.deepEqual((await state()).draft,draft);
   assert.deepEqual(await win.evaluate(id=>window.folio.service(id),history.id),history);
   assert.deepEqual(errors,[]);
-  console.log('Windows 라이브러리 검증 통과 · 다중 페이지 편곡 마킹, 새 버전·취소, 독립 조, 초안·이력 보존, 휴지통');
+  console.log('Windows 곡 라이브러리 검증 통과 · 다중 페이지 편곡 마킹, 새 버전·취소, 독립 조, 초안·악보집 보존, 휴지통');
 } finally {
   await app?.close();
   await rm(folder,{recursive:true,force:true,maxRetries:4,retryDelay:100});

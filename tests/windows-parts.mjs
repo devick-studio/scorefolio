@@ -11,7 +11,7 @@ import {pagePoint} from '../domain/editor.mjs';
 
 const dir=await mkdtemp(join(tmpdir(),'scorefolio-parts-'));
 const source=join(dir,'아침의 노래.pdf');
-const exported=join(dir,'콘티.pdf');
+const exported=join(dir,'악보집.pdf');
 const title='주일 2부';
 const form='V → P → C → B → C';
 const output=process.env.SCOREFOLIO_QA_OUTPUT;
@@ -69,8 +69,8 @@ try {
     dialog.showOpenDialog=async()=>({canceled:false,filePaths:[source]});
     dialog.showSaveDialog=async()=>({canceled:false,filePath:exported});
   },{source,exported});
-  await button('새 콘티').click();
-  await win.getByLabel('콘티 이름',{exact:true}).fill(title);
+  await button('새 악보집').click();
+  await win.getByLabel('악보집 이름',{exact:true}).fill(title);
   await button('새 악보 가져오기').click();
   await art().locator('image').waitFor();
   await win.getByLabel('이 페이지 송폼',{exact:true}).fill(form);
@@ -97,8 +97,8 @@ try {
     const y=score.y+(145+i*95)*score.h/610;
     await place(text,x,y);
   }
-  await button('콘티 저장').click();
-  await status('콘티 저장됨');
+  await button('악보집 저장').click();
+  await status('악보집 저장됨');
   const saved=await win.evaluate(async()=>{
     const {services}=await window.folio.list();
     return window.folio.service(services[0].id);
@@ -108,8 +108,8 @@ try {
   assert.deepEqual(parts.map(i=>i.stampStyle),styles);
   assert.ok(parts.every(i=>i.parentId===score.id && i.notation==='sections'));
   assert.equal(saved.pages[0].form,form);
-  await button('콘티').click();
-  await win.locator('#service-recent').getByRole('button',{name:title,exact:true}).click();
+  await button('악보집').click();
+  await button(title+' 열기').click();
   const marks=target=>Promise.all(parts.map(({id,text})=>target.locator('[data-id="'+id+'"]').getByText(text,{exact:true}).waitFor()));
   await marks(win.locator('#pages .current svg'));
   if(output){
@@ -143,8 +143,7 @@ try {
   await app.close();
   app=null;
   await launch();
-  await button('인도 이력').click();
-  await button('열기').click();
+  await button(title+' 열기').click();
   await marks(art());
   const reopened=await win.evaluate(id=>window.folio.service(id),saved.id);
   assert.deepEqual(reopened.pages,saved.pages);
@@ -165,7 +164,7 @@ try {
   const field=win.getByRole('textbox',{name:'도장 글자',exact:true});
   await field.fill('벌스 1');
   await field.press('Control+s');
-  await status('콘티 저장됨');
+  await status('악보집 저장됨');
   const edited=await win.evaluate(id=>window.folio.service(id),saved.id);
   assert.equal(edited.pages[0].items.find(i=>i.id===parts[0].id).text,'벌스 1');
   assert.deepEqual(errors,[]);

@@ -13,18 +13,19 @@ const app=await electron.launch({...(executablePath?{executablePath,args:[]}:{ar
 try {
   const win=await app.firstWindow();win.setDefaultTimeout(12000);
   const btn=name=>win.getByRole('button',{name,exact:true});
-  const field=name=>win.getByLabel(name,{exact:true});
+  const field=name=>win.locator('#metadata').getByLabel(name,{exact:true});
   const serviceStatus=win.getByRole('combobox',{name:'상태',exact:true});
   const details=win.locator('#metadata details');
   const summary=details.locator('summary');
   const status=win.getByRole('status');
-  const cards=win.locator('#services article');
-  const card=name=>cards.filter({has:win.getByRole('heading',{name,exact:true})});
+  const books=win.locator('.book-results .book-open');
+  const search=win.getByRole('searchbox',{name:'악보집 검색',exact:true});
+  const open=name=>btn(name+' 열기');
   const save=async name=>{
-    await btn('콘티 저장').click();
-    await status.getByText('콘티 저장됨 · '+name,{exact:true}).waitFor();
-    await btn('콘티').click();
-    await win.locator('#service-recent').getByRole('button',{name,exact:true}).click();
+    await btn('악보집 저장').click();
+    await status.getByText('악보집 저장됨 · '+name,{exact:true}).waitFor();
+    await btn('악보집 목록으로').click();
+    await open(name).click();
   };
   await app.evaluate(({dialog},p)=>{
     globalThis.suggestedPdfNames=[];
@@ -34,48 +35,50 @@ try {
     };
   },path.join(folder,'output.pdf'));
 
-  await btn('새 콘티').click();
-  assert.equal(await field('콘티 이름').inputValue(),'');
+  await btn('새 악보집').click();
+  assert.equal(await field('악보집 이름').inputValue(),'');
   assert.equal(await field('날짜').inputValue(),today());
-  assert.equal(await field('콘티 이름').getAttribute('placeholder'),'예: 주일 2부');
+  assert.equal(await field('악보집 이름').getAttribute('placeholder'),'예: 주일 2부, 합창 연습');
   assert.equal(await serviceStatus.count(),0);
   assert.equal(await details.getAttribute('open'),null);
   assert.equal(await field('시간').isVisible(),false);
   const date='2024-12-01';
   await field('날짜').fill(date);
-  await save(date+' 콘티');
+  await save(date+' 악보집');
   await btn('페이지 관리').click();
   await btn('빈 페이지 추가').click();
   await status.getByText('초안 자동 저장됨',{exact:true}).waitFor();
-  await save(date+' 콘티');
+  await save(date+' 악보집');
   await btn('PDF 내보내기').click();
   await status.getByText('PDF 내보내기 완료',{exact:true}).waitFor();
-  await btn('인도 이력').click();
-  await field('이력 검색').fill('콘티');
-  await card(date+' 콘티').getByRole('button',{name:'열기'}).click();
-  assert.equal(await field('콘티 이름').inputValue(),'');
+  await btn('악보집').click();
+  await search.fill(date);
+  await open(date+' 악보집').waitFor();
+  await search.fill('');
+  await open(date+' 악보집').click();
+  assert.equal(await field('악보집 이름').inputValue(),'');
   await field('날짜').fill('2024-12-08');
-  await save('2024-12-08 콘티');
+  await save('2024-12-08 악보집');
 
   await summary.focus();
   await summary.press('Enter');
   await win.keyboard.press('Tab');
   assert.equal(await field('시간').evaluate(control=>document.activeElement===control),true);
   await field('시간').fill('09:30');
-  await field('예배 유형').fill('새벽기도회');
+  await field('라벨').fill('새벽기도회, 연습');
   await summary.press('Space');
   assert.equal(await field('시간').isVisible(),false);
   await status.getByText('초안 자동 저장됨',{exact:true}).waitFor();
   const draft=await win.evaluate(()=>window.folio.loadDraft());
-  assert.deepEqual([draft.type,draft.time],['새벽기도회','09:30']);
+  assert.deepEqual([draft.labels,draft.time],[['새벽기도회','연습'],'09:30']);
   assert.equal(Object.hasOwn(draft,'status'),false);
   await win.reload();
   await status.getByText('편집 중이던 초안을 복구했습니다.',{exact:true}).waitFor();
   assert.equal(await field('시간').isVisible(),true);
   assert.equal(await field('시간').inputValue(),'09:30');
-  assert.equal(await field('예배 유형').inputValue(),'새벽기도회');
+  assert.equal(await field('라벨').inputValue(),'새벽기도회, 연습');
   assert.equal(await serviceStatus.count(),0);
-  assert.equal(await field('콘티 이름').inputValue(),'');
+  assert.equal(await field('악보집 이름').inputValue(),'');
   await save('2024-12-08 새벽기도회');
 
   await btn('PDF 내보내기').click();
@@ -84,15 +87,16 @@ try {
   await win.locator('#modal').getByRole('button',{name:'PDF 내보내기',exact:true}).click();
   await btn('닫기').click();
   assert.deepEqual(await app.evaluate(()=>globalThis.suggestedPdfNames),[
-    '2024-12-01 콘티.pdf','2024-12-08 새벽기도회.pdf','2024-12-08 새벽기도회.pdf',
+    '2024-12-01 악보집.pdf','2024-12-08 새벽기도회.pdf','2024-12-08 새벽기도회.pdf',
   ]);
 
-  await btn('인도 이력').click();
-  await field('이력 검색').fill('새벽기도회');
-  await card('2024-12-08 새벽기도회').getByRole('button',{name:'콘티 복제'}).click();
+  await btn('악보집').click();
+  await search.fill('새벽기도회');
+  await btn('2024-12-08 새벽기도회 더보기').click();
+  await btn('악보집 복제').click();
   assert.equal(await field('날짜').inputValue(),today());
-  assert.equal(await field('콘티 이름').inputValue(),'');
-  assert.equal(await field('예배 유형').inputValue(),'새벽기도회');
+  assert.equal(await field('악보집 이름').inputValue(),'');
+  assert.equal(await field('라벨').inputValue(),'새벽기도회, 연습');
   assert.equal(await field('시간').inputValue(),'09:30');
   assert.equal(await serviceStatus.count(),0);
   await save(today()+' 새벽기도회');
@@ -107,18 +111,30 @@ try {
   await win.reload();
   await status.getByText('편집 중이던 초안을 복구했습니다.',{exact:true}).waitFor();
   assert.equal(await field('날짜').inputValue(),'');
-  assert.equal(await field('콘티 이름').inputValue(),legacy.title);
+  assert.equal(await field('악보집 이름').inputValue(),legacy.title);
   assert.equal(await field('시간').inputValue(),legacy.time);
   assert.equal(await serviceStatus.count(),0);
   await save(legacy.title);
-  await btn('인도 이력').click();
-  await field('이력 검색').fill('');
-  assert.deepEqual(await cards.locator('h2').allTextContents(),[today()+' 새벽기도회','2024-12-08 새벽기도회',legacy.title]);
-  await field('이력 검색').fill(legacy.title);
-  assert.doesNotMatch(await card(legacy.title).innerText(),/인도 완료/);
-  await card(legacy.title).getByRole('button',{name:'열기'}).click();
+  await btn('악보집').click();
+  assert.deepEqual(await books.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label'))),
+    [today()+' 새벽기도회 열기','2024-12-08 새벽기도회 열기',legacy.title+' 열기']);
+  await search.fill(legacy.type);
+  await open(legacy.title).waitFor();
+  assert.doesNotMatch(await win.locator('.book-item').innerText(),/인도 완료/);
+  await search.fill('');
+  await open(legacy.title).click();
   assert.equal(await field('날짜').inputValue(),'');
-  assert.equal(await field('예배 유형').inputValue(),legacy.type);
+  assert.equal(await field('라벨').inputValue(),legacy.type);
+  await field('라벨').fill('');
+  await save(legacy.title);
+  await btn('악보집').click();
+  await search.fill(legacy.type);
+  assert.equal(await books.count(),0,'삭제한 기존 라벨은 검색 결과에 다시 나타나지 않아야 합니다.');
+  await btn('조건 해제').click();
+  await open(legacy.title).click();
+  assert.equal(await field('라벨').inputValue(),'');
+  const stored=await win.evaluate(id=>window.folio.service(id),legacy.id);
+  assert.deepEqual([stored.type,stored.labels],[legacy.type,[]]);
 
   await app.evaluate(({BrowserWindow})=>{
     const [win]=BrowserWindow.getAllWindows();
@@ -160,7 +176,9 @@ try {
     const [win]=BrowserWindow.getAllWindows();
     return (await win.webContents.capturePage()).toPNG().toString('base64');
   });
-  await fs.writeFile(path.join(folder,'small-window.png'),Buffer.from(screenshot,'base64'));
+  const output=process.env.SCOREFOLIO_QA_OUTPUT??folder;
+  await fs.mkdir(output,{recursive:true});
+  await fs.writeFile(path.join(output,'editor-small-window.png'),Buffer.from(screenshot,'base64'));
   const fit=btn('화면 맞춤');
   await fit.focus();
   assert.equal(await fit.evaluate(button=>document.activeElement===button
@@ -210,5 +228,5 @@ try {
   }
   assert.ok(layouts.every((layout,i)=>layout.detailsOpen&&layout.canvasHeight>=180&&layout.optionsFit&&layout.outlineScrolls
     &&layout.scroll===windows[i].scroll),JSON.stringify(layouts));
-  console.log('Windows 예배 추가 정보·초안 복구·이력 검색·복제·PDF 파일명·작은 창 배율 검증 통과',folder);
+  console.log('Windows 악보집 분류·초안 복구·라벨 검색·복제·PDF 파일명·작은 창 배율 검증 통과',folder);
 } finally {await app.close();}

@@ -9,6 +9,7 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { _electron as electron } from 'playwright-core';
 import { A4, scoreMatrix, transformPoint } from '../domain/geometry.mjs';
+import { createEntry, newService, sourcePages } from '../domain/document.mjs';
 
 const firstSong='시작 악보';
 const nextSong='연결 악보';
@@ -136,8 +137,8 @@ try {
     },{event,name,type,bytes:Array.from(bytes)});
   };
 
-  await button('새 콘티').click();
-  await field('콘티 이름').fill(serviceName);
+  await button('새 악보집').click();
+  await field('악보집 이름').fill(serviceName);
   await addFile('drop',firstSong+'.pdf','application/pdf',input.pdf);
   await pages.nth(2).waitFor();
   await form.fill(commonForm);
@@ -153,8 +154,8 @@ try {
   await addFile('paste',nextSong+'.png','image/png',input.png);
   await pages.nth(3).waitFor();
   await status('악보를 추가했습니다');
-  await button('콘티 저장').click();
-  await status('콘티 저장됨');
+  await button('악보집 저장').click();
+  await status('악보집 저장됨');
   const imported=await win.evaluate(async()=>{
     const {services}=await window.folio.list();
     return window.folio.service(services[0].id);
@@ -167,8 +168,9 @@ try {
   imported.entries[1].modulations='후렴';
   imported.entries[1].transition='다음 곡 A';
   await win.evaluate(record=>window.folio.saveService(record),imported);
-  await button('콘티').click();
-  await win.locator('#service-recent').getByRole('button',{name:serviceName,exact:true}).click();
+  await win.reload();
+  await status('준비됨');
+  await button(serviceName+' 열기').click();
   await pages.nth(3).click();
   await shown(original.id).waitFor();
   await shown(original.id).locator('image').click();
@@ -231,13 +233,13 @@ try {
   assert.equal(await field('편곡 라벨').isVisible(),false);
   assert.equal(await button('새 편곡으로 저장').isVisible(),false);
   assert.equal(await songSettings.getByRole('button',{name:'곡 앞으로',exact:true}).count(),0);
-  assert.equal(await songSettings.getByRole('button',{name:'콘티에서 곡 제거',exact:true}).count(),0);
+  assert.equal(await songSettings.getByRole('button',{name:'악보집에서 곡 제거',exact:true}).count(),0);
   await field('곡명').fill('닫으면 취소할 이름');
   await button('닫기').click();
   await songRow.dblclick();
   assert.equal(await field('곡명').inputValue(),nextSong);
   await field('원본 키').fill('F');
-  await button('콘티에 적용').click();
+  await button('악보집에 적용').click();
   const legacyEdit=await draftAfter(doc=>doc.entries[1].originalKey==='F');
   const {key,endKey,modulations,transition}=legacyEdit.entries[1];
   assert.deepEqual([key,endKey,modulations,transition],['G','A','후렴','다음 곡 A']);
@@ -264,28 +266,61 @@ try {
   assert.ok(blocksCancel,'저장 중에는 곡 설정이 Esc로 닫히지 않습니다.');
   await win.locator('#modal').waitFor({state:'hidden'});
   assert.equal(await countArrangements(),beforeCount+1);
-  await button('콘티 저장').click();
-  await status('콘티 저장됨');
-  await button('콘티').click();
-  await win.locator('#service-recent').getByRole('button',{name:serviceName,exact:true}).click();
+  await button('악보집 저장').click();
+  await status('악보집 저장됨');
+  await button('악보집').click();
+  await button(serviceName+' 열기').click();
   await button('PDF 내보내기').click();
   await status('PDF 내보내기 완료');
   await verifyPdf(file,positioned);
 
-  for (const name of [firstSong,nextSong]) {
-    await button('악보 라이브러리').click();
-    await button('곡 선택 '+name).click();
-    await button('이력').click();
-    const history=win.locator('#services article').filter({hasText:serviceName});
-    await history.getByRole('heading',{name:serviceName,exact:true}).waitFor();
-    assert.match(await history.innerText(),/연결 악보 \(G\)/);
+  const other={...newService(),title:'동명이곡 연습'};
+  const sameTitle=createEntry(nextSong,original.assetId);
+  sameTitle.tags=['동명이곡'];
+  other.entries.push(sameTitle);
+  other.pages.push(...sourcePages(sameTitle,[{width:400,height:480}]));
+  await win.evaluate(record=>window.folio.saveService(record),other);
+  await win.reload();
+  await status('준비됨');
+  const search=win.getByRole('searchbox',{name:'악보집 검색',exact:true});
+  const scoreTitle=name=>button('곡 선택 '+name).filter({hasNotText:'동명이곡'});
+  const currentPage=win.locator('#pages [aria-current=page]');
+  for (const [name,pageIndex] of [[firstSong,0],[nextSong,2]]) {
+    await button('악보집').click();
+    await search.fill('일치하지 않는 제목');
+    await button('곡 라이브러리').click();
+    await scoreTitle(name).click();
+    await button('이 곡을 쓴 악보집').click();
+    await button(serviceName+' 열기').waitFor();
+    assert.equal(await search.inputValue(),'');
+    assert.equal(await button(other.title+' 열기').count(),0,'같은 이름의 다른 곡은 곡 ID 필터에 포함하지 않습니다.');
+    await button(serviceName+' 열기').click();
+    await currentPage.waitFor();
+    assert.equal(await currentPage.getAttribute('data-page-id'),imported.pages[pageIndex].id);
+    assert.equal(await form.inputValue(),pageIndex===2?medleyForm:commonForm);
+    if(pageIndex===2){
+      const key=win.locator('#entries .current .entry-key');
+      assert.equal(await key.textContent({timeout:2000}),'G','곡별 결과에서 당시 편곡 조를 확인할 수 있어야 합니다.');
+      assert.equal(await field('표시 키').inputValue(),'G → A');
+    }
   }
-  await button('새 콘티').click();
-  await field('콘티 이름').fill('메들리 재사용 검증');
+  await button('곡 라이브러리').click();
+  await button('곡 선택 '+nextSong).filter({hasText:'동명이곡'}).click();
+  await button('이 곡을 쓴 악보집').click();
+  await button(other.title+' 열기').waitFor();
+  assert.equal(await button(serviceName+' 열기').count(),0);
+  await button('조건 해제').click();
+  await button(serviceName+' 열기').waitFor();
+  await search.fill('작 악');
+  await button(serviceName+' 열기').waitFor();
+  assert.equal(await button(other.title+' 열기').count(),0,'악보집에서 수록곡 이름의 일부로 검색합니다.');
+  await button('조건 해제').click();
+  await button('새 악보집').click();
+  await field('악보집 이름').fill('메들리 재사용 검증');
   await button('라이브러리에서 추가').click();
-  await button('곡 선택 '+nextSong).click();
+  await scoreTitle(nextSong).click();
   await button('편곡 선택 '+arrangement).click();
-  await button('콘티에 추가').click();
+  await button('악보집에 추가').click();
   await art.getByText(lyric,{exact:true}).waitFor();
   const reusedDoc=await draftAfter(doc=>doc.title==='메들리 재사용 검증' && doc.pages.length===1);
   const [page]=reusedDoc.pages;
@@ -301,7 +336,7 @@ try {
   assert.ok(Math.abs(score.y+score.h/2-A4.height/2)<1e-8);
   await button('라이브러리에서 추가').click();
   await button('곡 선택 '+firstSong).click();
-  await button('콘티에 추가').click();
+  await button('악보집에 추가').click();
   const moveUp=button('곡 앞으로');
   const moveDown=button('곡 뒤로');
   assert.equal(await moveDown.isDisabled(),true);
@@ -310,10 +345,10 @@ try {
   assert.equal(await moveUp.isDisabled(),true);
   await moveDown.click();
   await draftAfter(doc=>doc.entries[1].title===firstSong&&doc.pages.at(-1).items[0].entryId===doc.entries[1].id);
-  await button('콘티에서 곡 제거').click();
+  await button('악보집에서 곡 제거').click();
   await draftAfter(doc=>doc.entries.length===1&&doc.entries[0].title===nextSong&&doc.pages.length===1);
   assert.deepEqual(errors,[]);
-  console.log('Windows 메들리 검증 통과 · PDF/이미지 가져오기, 3쪽 송폼, 자르기·배치, PDF 대조, 두 곡 이력, 편곡 재사용');
+  console.log('Windows 메들리 검증 통과 · PDF/이미지 가져오기, 3쪽 송폼, 자르기·배치, PDF 대조, 곡별 악보집과 동명이곡, 편곡 재사용');
 } catch (error) {
   if (win) console.error((await win.locator('body').innerText()).slice(-2200));
   throw error;

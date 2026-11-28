@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import {mkdir,mkdtemp} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {_electron as electron} from 'playwright-core';
+import {newService} from '../domain/document.mjs';
+
+const folder=await mkdtemp(join(tmpdir(),'scorefolio-songbooks-'));
+const output=process.env.SCOREFOLIO_QA_OUTPUT??folder;
+await mkdir(output,{recursive:true});
+const env={...process.env,SCOREFOLIO_DATA_DIR:join(folder,'data')};
+delete env.ELECTRON_RUN_AS_NODE;
+const executablePath=process.env.SCOREFOLIO_TEST_EXE;
+const launches=()=>electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env,timeout:30000});
+
+let app,win;
+const errors=[];
+const button=name=>win.getByRole('button',{name,exact:true});
+const search=()=>win.getByRole('searchbox',{name:'악보집 검색',exact:true});
+const folderFilter=()=>win.locator('#book-folder');
+const labelFilter=()=>win.locator('#book-label');
+const books=()=>win.locator('.book-results .book-open');
+const open=name=>button(name+' 열기');
+const shown=()=>books().evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')));
+const focused=control=>control.evaluate(node=>document.activeElement===node);
+const context=title=>open(title).locator('.book-context');
+const metadata=()=>win.locator('#metadata');
+const field=name=>metadata().getByLabel(name,{exact:true});
+const metadataFolder=()=>metadata().getByRole('combobox',{name:'폴더',exact:true});
+const title='합창 연습 · Evening Program';
+const updated='합창 연습 · Evening Program 최종';
+const longTitle='성탄 공연에서 사용할 긴 악보집 이름과 곡 순서 확인 '.repeat(6).trim();
+
+async function start(){
+  app=await launches();
+  win=await app.firstWindow();win.setDefaultTimeout(9000);
+  win.on('pageerror',error=>errors.push(error.message));
+  await win.getByRole('status').getByText('준비됨',{exact:true}).waitFor();
+}
+
+async function newFolder(name){
+  await button('새 폴더').click();
+  const dialog=win.getByRole('dialog',{name:'새 폴더',exact:true});
+  const field=dialog.getByLabel('폴더 이름',{exact:true});
+  await field.fill(name);
+  await field.press('Enter');
+  return dialog;
+}
+
+async function save(name){
+  await button('악보집 저장').click();
+  await win.getByRole('status').getByText('악보집 저장됨 · '+name,{exact:true}).waitFor();
+  await win.locator('#save:enabled').waitFor();
+}
+
+try {
+  await start();
+  await win.getByRole('heading',{name:'첫 악보집을 만들어 보세요',exact:true}).waitFor();
+  assert.equal(await button('목록 보기').getAttribute('aria-pressed'),'true');
+  await win.screenshot({path:join(output,'qa-songbooks-empty.png')});
+
+  await button('새 폴더').press('Enter');
+  await win.getByRole('dialog',{name:'새 폴더',exact:true}).waitFor();
+  await win.keyboard.press('Escape');
+  assert.ok(await focused(button('새 폴더')));
+  await (await newFolder('  합창단  ')).waitFor({state:'hidden'});
+  const choir=await folderFilter().inputValue();
+  assert.ok(choir && choir!=='@none');
+  assert.equal(await folderFilter().locator('option:checked').textContent(),'합창단');
+  const duplicate=await newFolder('합창단');
+  await duplicate.getByRole('alert').filter({hasText:'같은 이름의 폴더'}).waitFor();
+  await win.keyboard.press('Escape');
+
+  await button('새 악보집').click();
+  assert.ok(await focused(field('악보집 이름')));
+  assert.equal(await metadataFolder().inputValue(),choir);
+  await field('악보집 이름').fill(title);
+  await field('날짜').fill('2026-11-29');
+  await field('라벨').fill(' 연습, 합창 ');
+  await save(title);
+  await button('악보집 목록으로').click();
+  await open(title).waitFor();
+  assert.equal(await context(title).textContent(),'합창단 · 연습 · 합창');
+  await button('폴더 삭제').click();
+  const removeFolder=win.getByRole('dialog',{name:'폴더 삭제',exact:true});
+  await removeFolder.getByText(/미분류로 옮긴 후 삭제하세요/).waitFor();
+  await win.keyboard.press('Escape');
+  assert.ok(await focused(button('폴더 삭제')));
+
+  await (await newFolder('임시 폴더')).waitFor({state:'hidden'});
+  await button('조건 해제').click();
+  await button(title+' 더보기').click();
+  await button('분류 편집').click();
+  assert.ok(await focused(metadataFolder()));
+  await metadataFolder().selectOption({label:'임시 폴더'});
+  await save(title);
+  await button('악보집 목록으로').click();
+  await folderFilter().selectOption({label:'임시 폴더'});
+  await open(title).waitFor();
+  assert.match(await context(title).textContent(),/^임시 폴더/);
+  await button(title+' 더보기').click();
+  await button('분류 편집').click();
+  await metadataFolder().selectOption(choir);
+  await save(title);
+  await button('악보집 목록으로').click();
+  assert.equal(await open(title).count(),0);
+  await button('폴더 삭제').click();
+  await removeFolder.getByRole('button',{name:'삭제',exact:true}).click();
+  await removeFolder.waitFor({state:'hidden'});
+  assert.equal(await folderFilter().getByRole('option',{name:'임시 폴더',exact:true}).count(),0);
+  assert.ok(await focused(folderFilter()));
+
+  const samples=[
+    ['2026-12-25','성탄절 공연'],['2026-12-13',longTitle],['2026-11-27','합창 파트 연습'],
+    ['2026-11-22','주일 2부'],['2026-11-16','저녁 주간 연습'],['2026-11-15','주일 1부'],
+    ['2026-10-28','정기 공연 리허설'],['2026-10-14','가을 합창 정기 공연'],
+  ];
+  await win.evaluate(async records=>{
+    for(const record of records)await window.folio.saveService(record);
+  },samples.map(([date,title])=>({...newService(),date,title})));
+  await win.reload();
+  await open('성탄절 공연').waitFor();
+  const ordered=['성탄절 공연',longTitle,title,...samples.slice(2).map(([,title])=>title)];
+  assert.deepEqual(await shown(),ordered.map(name=>name+' 열기'));
+
+  await folderFilter().selectOption({label:'미분류'});
+  assert.equal(await open(title).count(),0);
+  await folderFilter().selectOption({label:'합창단'});
+  await labelFilter().selectOption({label:'연습'});
+  assert.deepEqual(await shown(),[title+' 열기']);
+  await search().fill('eVeNiNg');
+  assert.deepEqual(await shown(),[title+' 열기']);
+  await search().fill('2026-11-29');
+  await open(title).press('Enter');
+  await field('악보집 이름').fill(updated);
+  await save(updated);
+  await button('악보집 목록으로').click();
+  await open(updated).waitFor();
+  assert.equal(await search().inputValue(),'2026-11-29');
+  assert.deepEqual([await folderFilter().inputValue(),await labelFilter().inputValue()],[choir,'연습']);
+  await button('조건 해제').click();
+  assert.ok(await focused(search()));
+
+  await search().evaluate(input=>{
+    input.dispatchEvent(new CompositionEvent('compositionstart'));
+    input.value='ㅎ';
+    input.dispatchEvent(new InputEvent('input',{isComposing:true}));
+  });
+  assert.equal(await books().count(),9,'조합 중에는 이전 검색 결과를 유지합니다.');
+  await search().evaluate(input=>{
+    input.value='성탄';
+    input.dispatchEvent(new CompositionEvent('compositionend'));
+  });
+  assert.equal(await search().inputValue(),'성탄');
+  assert.ok(await focused(search()));
+  assert.deepEqual(await shown(),['성탄절 공연 열기',longTitle+' 열기']);
+  await search().fill('일치하지 않는 제목');
+  await win.getByRole('heading',{name:'조건에 맞는 악보집이 없습니다',exact:true}).waitFor();
+  await button('조건 해제').press('Enter');
+
+  await win.screenshot({path:join(output,'qa-songbooks-list.png')});
+  const list=await shown();
+  await button('표지 보기').press('Enter');
+  assert.equal(await button('표지 보기').getAttribute('aria-pressed'),'true');
+  assert.deepEqual(await shown(),list);
+  await win.screenshot({path:join(output,'qa-songbooks-covers.png')});
+  await button(updated+' 더보기').press('Enter');
+  await win.getByRole('dialog',{name:'악보집 작업',exact:true}).waitFor();
+  await win.keyboard.press('Escape');
+  assert.ok(await focused(button(updated+' 더보기')));
+
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(920,640));
+  await win.waitForFunction(()=>innerWidth<=920&&innerHeight<=640);
+  for(const view of ['표지','목록']){
+    await button(view+' 보기').click();
+    const layout=await win.evaluate(long=>{
+      const controls=[...document.querySelectorAll('.book-tools input,.book-tools button,.book-filters select,.book-folder-actions button')]
+        .filter(node=>node.getClientRects().length).map(node=>node.getBoundingClientRect());
+      const title=[...document.querySelectorAll('.book-title')].find(node=>node.textContent===long);
+      const rect=title.getBoundingClientRect(),row=title.closest('.book-open').getBoundingClientRect();
+      return {
+        overflow:document.body.scrollWidth>document.body.clientWidth,
+        within:controls.every(box=>box.left>=0&&box.right<=innerWidth),
+        overlap:controls.some((a,i)=>controls.slice(i+1).some(b=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom)),
+        titleFits:rect.left>=row.left&&rect.right<=row.right&&rect.bottom<=row.bottom,
+      };
+    },longTitle);
+    assert.deepEqual(layout,{overflow:false,within:true,overlap:false,titleFits:true});
+    await win.screenshot({path:join(output,view==='표지'?'qa-songbooks-covers-small.png':'qa-songbooks-list-small.png')});
+  }
+  await button('표지 보기').click();
+  await app.close();app=null;
+  await start();
+  assert.equal(await button('표지 보기').getAttribute('aria-pressed'),'true');
+  await open(updated).waitFor();
+  assert.equal(await context(updated).textContent(),'합창단 · 연습 · 합창');
+  await open(updated).click();
+  assert.equal(await field('악보집 이름').inputValue(),updated);
+  assert.equal(await metadataFolder().inputValue(),choir);
+  assert.equal(await field('라벨').inputValue(),'연습, 합창');
+  assert.deepEqual(errors,[]);
+  console.log('Windows 악보집 탐색 검증 통과 · 날짜순 전체, 폴더 및 라벨, 검색·조합 입력, 키보드, 920×640, 보기 재시작',output);
+} catch(error) {
+  if(win)console.error((await win.locator('body').innerText()).slice(-2200));
+  throw error;
+} finally {await app?.close();}
