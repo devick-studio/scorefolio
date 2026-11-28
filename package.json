@@ -1,7 +1,7 @@
 {
   "name": "scorefolio",
-  "version": "1.1.1",
-  "description": "개인 악보 편집과 예배 콘티 관리",
+  "version": "1.2.0",
+  "description": "악보 편집과 악보집 관리",
   "author": "ScoreFolio",
   "private": true,
   "type": "module",

@@ -1,20 +1,17 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'none'">
-<title>ScoreFolio</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./service.css"><link rel="stylesheet" href="./library.css"><link rel="stylesheet" href="./editor.css"></head>
+<title>ScoreFolio</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./service.css"><link rel="stylesheet" href="./songbooks.css"><link rel="stylesheet" href="./library.css"><link rel="stylesheet" href="./editor.css"></head>
 <body><aside class="rail" inert><div class="brand"><img class="brandmark" src="../assets/scorefolio.ico" width="28" height="28" alt="">ScoreFolio</div>
-<nav aria-label="작업 공간"><button data-nav="service"><svg aria-hidden="true"><use href="../assets/navigation.svg#service"/></svg>콘티</button><button data-nav="library"><svg aria-hidden="true"><use href="../assets/navigation.svg#library"/></svg>악보 라이브러리</button><button data-nav="history"><svg aria-hidden="true"><use href="../assets/navigation.svg#history"/></svg>인도 이력</button></nav><div class="foot"><button id="chords"><svg aria-hidden="true"><use href="../assets/navigation.svg#transpose"/></svg>조옮김 계산기</button><button id="settings"><svg aria-hidden="true"><use href="../assets/navigation.svg#backup"/></svg>백업 및 복원</button></div></aside>
-<main><header inert><div class="document-heading"><h1 id="heading">콘티</h1><span id="save-state" hidden></span></div><div class="actions"><button id="create">새 콘티</button><button id="save" class="primary" aria-keyshortcuts="Control+S" hidden>콘티 저장</button></div></header>
+<nav aria-label="작업 공간"><button data-nav="service"><svg aria-hidden="true"><use href="../assets/navigation.svg#service"/></svg>악보집</button><button data-nav="library"><svg aria-hidden="true"><use href="../assets/navigation.svg#library"/></svg>곡 라이브러리</button></nav><div class="foot"><button id="chords"><svg aria-hidden="true"><use href="../assets/navigation.svg#transpose"/></svg>조옮김 계산기</button><button id="settings"><svg aria-hidden="true"><use href="../assets/navigation.svg#backup"/></svg>백업 및 복원</button></div></aside>
+<main><header inert><div class="document-heading"><button id="back-to-books" aria-label="악보집 목록으로" title="악보집 목록으로" hidden><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><h1 id="heading">악보집</h1><span id="save-state" hidden></span></div><div class="actions"><button id="create">새 악보집</button><button id="save" class="primary" aria-keyshortcuts="Control+S" hidden>악보집 저장</button></div></header>
 <section inert id="service-view"><div id="service-home" class="service-home">
 <div id="service-current"></div>
-<div class="service-home__heading"><h2 id="service-recent-heading" hidden>최근 콘티</h2><button id="browse-services">콘티 탐색</button></div>
-<ul id="service-recent" class="service-recent"></ul>
-<div id="empty" class="empty"><h2>첫 콘티를 만들어 보세요</h2><p>콘티에 악보를 넣고 편집하면 다음 예배에서도 다시 쓸 수 있습니다.</p></div></div>
+<div id="songbooks"></div></div>
 <div id="workspace" hidden><div class="properties" id="metadata"></div><div class="columns"><div class="outline"><h2>곡 순서</h2><div id="entries"></div>
-<div class="entry-actions"><button id="entry-up" aria-label="곡 앞으로" disabled>앞으로</button><button id="entry-down" aria-label="곡 뒤로" disabled>뒤로</button><button id="entry-remove" class="danger" aria-label="콘티에서 곡 제거" disabled>제거</button></div>
+<div class="entry-actions"><button id="entry-up" aria-label="곡 앞으로" disabled>앞으로</button><button id="entry-down" aria-label="곡 뒤로" disabled>뒤로</button><button id="entry-remove" class="danger" aria-label="악보집에서 곡 제거" disabled>제거</button></div>
 <div class="stack"><button id="import">새 악보 가져오기</button><button id="choose">라이브러리에서 추가</button></div><h2 id="pages-heading">페이지</h2><div id="pages" role="group" aria-labelledby="pages-heading" tabindex="-1"></div><div class="stack"><button id="page-actions">페이지 관리</button></div></div>
 <div class="editing"><div id="page-fields"></div><div id="editor"></div></div></div></div></section>
 <section inert id="library-view" hidden><div id="songs"></div></section>
-<section inert id="history-view" hidden><div class="filter"><input id="history-search" aria-label="이력 검색" placeholder="콘티 이름, 날짜, 예배 유형 또는 곡 검색"></div><div id="services" class="cards"></div></section>
 <footer><span id="status" role="status" aria-live="polite">라이브러리를 여는 중…</span></footer></main>
 <dialog id="modal" aria-labelledby="modal-heading"><div id="modal-body"></div></dialog><script type="module" src="./shell.mjs"></script></body></html>

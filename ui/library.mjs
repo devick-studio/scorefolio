@@ -104,7 +104,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
   const openTrash=button('휴지통',()=>{inTrash=true;draw();back.focus();},'library-subtle');
   const back=button('곡 목록으로',()=>{inTrash=false;draw();openTrash.focus();});
   const clear=button('휴지통 비우기',async()=>{
-    if(confirm('휴지통에 있는 모든 항목을 영구 삭제할까요? 저장한 콘티와 초안은 보존됩니다.')) {
+    if(confirm('휴지통에 있는 모든 항목을 영구 삭제할까요? 저장한 악보집과 초안은 보존됩니다.')) {
       await api.emptyTrash();await refresh();
     }
   },'danger');
@@ -159,7 +159,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
       const group=el('div',null,'library-version');
       group.append(el('strong','버전 '+(a.versions.length-i)+(i===0?' · 현재':'')),
         el('span',[v.entry.key,v.pages.length+'쪽'].filter(Boolean).join(' · '),'muted'));
-      const actions=row(button('미리보기',()=>preview(v)),button('콘티에 추가',()=>addVersion(song,a,v)),
+      const actions=row(button('미리보기',()=>preview(v)),button('악보집에 추가',()=>addVersion(song,a,v)),
         button('편곡 PDF',()=>exportPages(v.pages,song.title)));
       if(i>0)actions.append(button('이 버전 복원',()=>update(()=>api.restoreVersion(a.id,v.id))));
       group.append(actions);box.append(group);
@@ -167,7 +167,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
   }
   function showDetails(song) {
     const detail=el('article',null,'library-detail'),heading=el('div',null,'library-detail-heading');
-    heading.append(el('h2',song.title),row(button('이력',()=>history(song.id)),button('곡 설정',()=>manageSong(song))));
+    heading.append(el('h2',song.title),row(button('이 곡을 쓴 악보집',()=>history(song.id)),button('곡 설정',()=>manageSong(song))));
     detail.append(heading);
     if(song.tags.length)detail.append(el('p',song.tags.join(' · '),'muted library-tags'));
     const arrangements=arrangementsFor(song);
@@ -209,7 +209,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
       ['페이지',version.pages.length+'쪽'],['첫 장 송폼',version.pages[0]?.form]]) {
       if(value)facts.append(el('dt',label),el('dd',value));
     }
-    info.append(facts,row(button('콘티에 추가',()=>addVersion(song,a,version),'primary'),
+    info.append(facts,row(button('악보집에 추가',()=>addVersion(song,a,version),'primary'),
       button('악보 편집',()=>editPages({api,refresh,song,version}))));
     body.append(thumb,info);detail.append(body);
     paint(sheet,version.pages[0]);
@@ -239,7 +239,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     }
     content.append(list);
     if(current)content.append(showDetails(current));
-    else content.append(el('p',query||favorites.checked?'조건에 맞는 곡이 없습니다.':'콘티에 악보를 넣고 저장하면 곡이 여기에 표시됩니다.','library-empty muted'));
+    else content.append(el('p',query||favorites.checked?'조건에 맞는 곡이 없습니다.':'악보집에 악보를 넣고 저장하면 곡이 여기에 표시됩니다.','library-empty muted'));
   }
   function drawTrash() {
     if (toolbar.firstChild!==back) toolbar.replaceChildren(back,clear);
@@ -250,7 +250,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
       const line=el('div',null,'library-trash-item'),label=el('div');
       label.append(el('strong',title),el('small',context));
       const purge=button('영구 삭제',async()=>{
-        if(confirm('「'+title+'」을(를) 영구 삭제할까요? 저장한 콘티와 초안은 보존됩니다.')) {
+        if(confirm('「'+title+'」을(를) 영구 삭제할까요? 저장한 악보집과 초안은 보존됩니다.')) {
           await api.purgeTrash(target);await refresh();
         }
       },'danger');

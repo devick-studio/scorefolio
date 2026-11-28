@@ -888,7 +888,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     });
     await button('붙여넣기').click();
     assert.deepEqual((await current()).items,[]);
-    assert.ok((await win.evaluate(()=>statuses.at(-1))).includes('콘티'));
+    assert.ok((await win.evaluate(()=>statuses.at(-1))).includes('악보집'));
     await win.evaluate(()=>editor.show({...priorPage,items:priorPage.items.slice(0,1)}));
     assert.equal(await button('실행 취소').isDisabled(),true);
     await win.evaluate(()=>editor.show(null));

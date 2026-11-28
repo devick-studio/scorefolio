@@ -552,7 +552,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     if (!clipboard) return;
     const allowed=canPasteScore ?? (entryId=>page.items.some(item=>item.kind==='score' && item.entryId===entryId));
     if (clipboard.items.some(item=>item.kind==='score' && !allowed(item.entryId))) {
-      report('이 콘티에 없는 곡의 악보를 붙여넣을 수 없습니다.');
+      report('이 악보집에 없는 곡의 악보를 붙여넣을 수 없습니다.');
       return;
     }
     if (clipboard.items.some(item=>item.parentId && !clipboard.selection.has(item.parentId) && !itemById(item.parentId) &&
