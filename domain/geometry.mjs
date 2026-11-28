@@ -53,11 +53,41 @@ export function headerStyle(page, part) {
 }
 
 export function markStyle(item) {
+  if (item.kind === 'part') return { color: item.color ?? '#1e3a8a', opacity: item.opacity ?? 1, size: item.size ?? 18 };
   const highlighter = item.kind === 'highlight';
   return {
     color: item.color ?? (item.kind === 'mask' ? '#ffffff' : highlighter ? '#fff000' : '#111111'),
     opacity: item.opacity ?? (highlighter ? 0.4 : 1),
     size: item.size ?? (highlighter ? 14 : item.kind === 'text' ? 16 : 2)
+  };
+}
+
+export function validPartText(text) {
+  return typeof text === 'string' && text.length > 0 && text === text.trim() &&
+    [...text].length <= 12 && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(text);
+}
+
+function contrastInk(color) {
+  const hex = color.length === 4 ? [...color.slice(1)].map(c => c + c).join('') : color.slice(1);
+  const [r, g, b] = hex.match(/../g).map(pair => {
+    const value = Number.parseInt(pair, 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return (luminance + 0.05) / 0.05 > 1.05 / (luminance + 0.05) ? '#000000' : '#ffffff';
+}
+
+export function partStampLayout(item, textWidth) {
+  const { color, size } = markStyle(item);
+  const filled = item.stampStyle === 'filled';
+  const strokeWidth = item.stampStyle === 'outline' ? size / 10 : 0;
+  const height = size * 1.5, width = Math.max(height, textWidth + size * 0.6);
+  return {
+    x: item.x + strokeWidth / 2, y: item.y + strokeWidth / 2,
+    width: width - strokeWidth, height: height - strokeWidth, strokeWidth,
+    fill: filled ? color : undefined, stroke: strokeWidth ? color : undefined,
+    textColor: filled ? contrastInk(color) : color,
+    textX: item.x + (width - textWidth) / 2, baseline: item.y + size * 1.1
   };
 }
 

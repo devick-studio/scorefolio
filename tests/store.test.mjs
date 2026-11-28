@@ -334,6 +334,35 @@ test('저장할 수 없는 마킹의 종류와 좌표, 점 목록 및 스타일�
   assert.deepEqual(store.list(),{services:[],songs:[]});
 });
 
+test('파트 도장의 표기·모양·연결은 편곡 추출 및 백업 복원 후에도 유지된다', t=>{
+  const {store,doc,dir}=setup(t);
+  const part={id:'part1',kind:'part',text:'후렴 2',notation:'sections',stampStyle:'filled',
+    x:-4,y:30,parentId:'score',size:18,color:'#1e3a8a',opacity:.9};
+  doc.pages[0].items.push(part);
+  doc.entries.push({...doc.entries[0],id:'e2',songId:'s2',arrangementId:'a2',versionId:'v2'});
+  doc.pages[0].items.push({...doc.pages[0].items[0],id:'score2',entryId:'e2'},
+    {...part,id:'part2',stampStyle:'plain',notation:'letters',text:'ABCD',parentId:'score2'},
+    {...part,id:'independent',stampStyle:'outline',parentId:null});
+  store.saveDraft(doc);
+  for(const patch of [{text:''},{text:' A'},{text:'A\nB'},{text:'A\tB'},{text:'A\u2028B'},
+    {text:'A'.repeat(13)},{text:3},{stampStyle:'circle'},{notation:'other'},{x:null},{points:[[0,0]]}]) {
+    const invalid=structuredClone(doc);
+    Object.assign(invalid.pages[0].items.find(i=>i.id===part.id),patch);
+    assert.throws(()=>store.saveDraft(invalid),JSON.stringify(patch));
+  }
+  assert.deepEqual(store.loadDraft(),doc);
+  store.saveService(doc);
+  const backup=join(dir,'parts.db'), target=join(dir,'restored.db');
+  store.backup(backup);
+  Store.restoreTo(backup,target);
+  const restored=new Store(target);
+  try {
+    assert.deepEqual(restored.service(doc.id),doc);
+    const saved=restored.list().songs.find(s=>s.id==='s1').arrangements[0].versions[0];
+    assert.deepEqual(saved.pages[0].items.filter(i=>i.kind==='part'),[part]);
+  } finally { restored.close(); }
+});
+
 test('원본 전체·음수 페이지 좌표·한 점 펜과 역방향 선을 포함한 정상 장면은 그대로 복원한다', t => {
   const {store,doc,dir}=setup(t);
   const score=doc.pages[0].items[0];

@@ -1,4 +1,4 @@
-import { A4, inversePoint, scoreMatrix, sourceCrop, transformPoint } from './geometry.mjs';
+import { A4, inversePoint, markStyle, scoreMatrix, sourceCrop, transformPoint } from './geometry.mjs';
 import {defaultPlacement} from './document.mjs';
 
 const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
@@ -15,13 +15,24 @@ export function pagePoint(score,point) {
   return score ? transformPoint(scoreMatrix(score),point.x,point.y) : point;
 }
 
-export function scoreAt(items,point) {
-  return items.findLast(item=>{
-    if (item.kind!=='score') return false;
+export function scoreAt(items,point,proximity=0) {
+  let nearest, best=Infinity;
+  for (let i=items.length-1;i>=0;i--) {
+    const item=items[i];
+    if (item.kind!=='score') continue;
     const p=localPoint(item,point);
     const {x,y,w,h}=sourceCrop(item);
-    return p.x>=x-1e-7 && p.y>=y-1e-7 && p.x<=x+w+1e-7 && p.y<=y+h+1e-7;
-  });
+    if (p.x>=x-1e-7 && p.y>=y-1e-7 && p.x<=x+w+1e-7 && p.y<=y+h+1e-7) return item;
+    if (proximity<=0) continue;
+    const dx=Math.max(x-p.x,p.x-x-w,0)*item.w/w;
+    const dy=Math.max(y-p.y,p.y-y-h,0)*item.h/h;
+    const distance=Math.hypot(dx,dy);
+    if (distance<=proximity && distance<best && scoreOverlapsPage(item)) {
+      best=distance;
+      nearest=item;
+    }
+  }
+  return nearest;
 }
 
 function applyCrop(score,left,top,right,bottom) {
@@ -133,7 +144,7 @@ export function markingScale(score) {
 }
 
 export function canChangeParent(item,score) {
-  if (!score || (item.kind!=='text' && item.kind!=='mask')) return true;
+  if (!score || !['text','mask','part'].includes(item.kind)) return true;
   const [a,b,c,d]=scoreMatrix(score);
   const tolerance=Math.max(Math.abs(a),Math.abs(b),Math.abs(c),Math.abs(d))*1e-7;
   const zero=value=>Math.abs(value)<=tolerance;
@@ -146,7 +157,8 @@ export function switchParent(item,previous,next) {
   if (item.parentId===(next?.id ?? null)) return item;
   const convert=point=>localPoint(next,pagePoint(previous,point));
   const converted={...item,parentId:next?.id ?? null};
-  if (item.size!==undefined) converted.size=item.size*markingScale(previous)/markingScale(next);
+  const size=item.kind==='part'?markStyle(item).size:item.size;
+  if (size!==undefined) converted.size=size*markingScale(previous)/markingScale(next);
   if (item.points) {
     converted.points=points(item,convert);
     return converted;

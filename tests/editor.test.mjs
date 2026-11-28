@@ -148,3 +148,31 @@ test('연결 상태를 바꿀 때 회전하거나 늘어난 가림·텍스트의
   assert.equal(canChangeParent(mask,{...score,angle:45}),false);
   assert.equal(canChangeParent(line,{...score,angle:45}),true);
 });
+
+test('파트 도장을 연결·해제하거나 복사할 때 글자 크기와 도장 위치를 보존한다',()=>{
+  const part={id:'part',kind:'part',text:'V1',notation:'sections',stampStyle:'outline',x:40,y:55,parentId:null};
+  assert.equal(canChangeParent(part,score),false);
+  assert.equal(canChangeParent(part,{...score,angle:0,w:150}),false);
+  const enlarged={...score,angle:0,w:200,h:160};
+  assert.equal(canChangeParent(part,enlarged),true);
+  const child=switchParent(part,null,enlarged);
+  assert.equal(child.size,9);
+  near(position(enlarged,child.x,child.y),part);
+  const [copy]=pasteItems({items:[child],parent:enlarged},[],()=> 'copy');
+  assert.deepEqual(copy,{...part,id:'copy',x:49,y:64,size:18});
+});
+
+test('파트 도장을 악보 여백에 붙일 때 실제 자르기 사각형과 페이지 거리로 대상을 찾는다',()=>{
+  const lower={...score,angle:0,x:40,y:100,w:200,h:40};
+  const upper={...lower,id:'upper',y:150};
+  assert.equal(scoreAt([lower,upper],{x:80,y:137},24),lower);
+  assert.equal(scoreAt([lower,upper],{x:80,y:143},24),lower);
+  assert.equal(scoreAt([lower,upper],{x:80,y:145},24),upper);
+  assert.equal(scoreAt([lower],{x:240+18,y:140+18},24),undefined);
+  assert.equal(scoreAt([{...lower,x:-210}],{x:1,y:120},24),undefined);
+  const corner=position(score,10,20);
+  const outside={x:corner.x+24,y:corner.y};
+  assert.equal(scoreAt([score],outside),undefined);
+  assert.equal(scoreAt([score],outside,24),score);
+  assert.equal(scoreAt([score],{x:outside.x+1,y:outside.y},24),undefined);
+});

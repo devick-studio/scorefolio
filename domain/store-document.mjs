@@ -1,4 +1,4 @@
-import { A4, sourceCrop } from './geometry.mjs';
+import { A4, sourceCrop, validPartText } from './geometry.mjs';
 
 const idPresent = id => typeof id === 'string' && id.length > 0;
 const positive = number => Number.isFinite(number) && number > 0;
@@ -23,6 +23,8 @@ function validMark(item) {
   if (item.color != null && !(typeof item.color === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(item.color))) return false;
   if ([item.x, item.y, item.w, item.h].some(value => value !== undefined && !Number.isFinite(value))) return false;
   const positioned = Number.isFinite(item.x) && Number.isFinite(item.y);
+  if (item.kind === 'part') return positioned && item.points == null && validPartText(item.text) &&
+    ['outline','filled','plain'].includes(item.stampStyle) && ['letters','sections'].includes(item.notation);
   if (item.kind === 'text') return positioned;
   if (item.kind === 'mask') return positioned && positive(item.w) && positive(item.h);
   if (!['line', 'pen', 'highlight'].includes(item.kind)) return false;

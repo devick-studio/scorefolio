@@ -71,6 +71,33 @@ async function samplePdf() {
   return document.save();
 }
 
+test('파트 도장 세 모양의 텍스트와 악보 여백의 테두리를 PDF에 보존한다', async () => {
+  const item={kind:'part',stampStyle:'outline',notation:'letters',text:'A',x:0,y:0,parentId:score.id};
+  const pages=[{key:'D',items:[score,item,
+    {...item,parentId:null,x:50,y:200,text:'후렴 2',color:'#fff8dc',stampStyle:'filled'},
+    {...item,parentId:null,x:50,y:250,text:'V',color:'#12356b',stampStyle:'filled'},
+    {...item,parentId:null,x:50,y:300,text:'C',stampStyle:'plain'}]}];
+  const bytes=await exportPdf(pages,async()=>({bytes:await samplePdf(),mime:'application/pdf'}));
+  const pdf=await getDocument({data:bytes}).promise;
+  try {
+    const page=await pdf.getPage(1);
+    const labels=(await page.getTextContent()).items.filter(i=>i.str.trim());
+    assert.deepEqual(labels.map(i=>i.str),['A','후렴 2','V','C','D']);
+    assert.ok(labels.every(i=>i.fontName===labels.at(-1).fontName));
+    assert.deepEqual(labels.map(i=>i.height),[36,18,18,18,14]);
+    const ctx=createCanvas(596,842).getContext('2d');
+    await page.render({canvasContext:ctx,viewport:page.getViewport({scale:1})}).promise;
+    const rgbAt=(x,y)=>[...ctx.getImageData(x,y,1,1).data].slice(0,3);
+    assert.deepEqual(rgbAt(50,41),[30,58,138]);
+    assert.deepEqual(rgbAt(52,202),[255,248,220]);
+    assert.deepEqual(rgbAt(52,252),[18,53,107]);
+    assert.deepEqual(rgbAt(52,302),[255,255,255]);
+    const glyphPixels=(x,y)=>ctx.getImageData(x,y,19,19).data;
+    assert.ok(glyphPixels(54,204).some((v,i)=>i%4===0 && v<30),'밝은 배경에 어두운 글자');
+    assert.ok(glyphPixels(54,254).some((v,i)=>i%4===0 && v>245),'어두운 배경에 밝은 글자');
+  } finally { await pdf.loadingTask.destroy(); }
+});
+
 test('잘린 원본의 중심 회전과 비균등 크기에서 마킹의 위치가 왕복한다', async () => {
   const matrix = scoreMatrix({ ...score, angle: 90 });
   const corner = transformPoint(matrix, 10, 10);

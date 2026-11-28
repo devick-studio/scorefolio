@@ -78,6 +78,29 @@ async function checkWindow() {
   assert.ok(header.lines.length > 1 && header.right <= 572 && header.size === 20);
   assert.equal(header.bottom, 60);
   assert.equal(header.none, 0);
+  const parts = await win.webContents.executeJavaScript(`(async()=>{
+    const {renderPage}=await import(${JSON.stringify(moduleUrl)}),svg=document.querySelector('svg');
+    const score={id:'piece',kind:'score',assetId:'p',sourcePage:0,nativeWidth:100,nativeHeight:80,
+      x:40,y:60,w:120,h:80,angle:0,crop:{x:10,y:10,w:60,h:40}};
+    const stamp={kind:'part',text:'V1',notation:'sections',x:0,y:0,parentId:'piece'};
+    const items=[score,...['outline','filled','plain'].map((stampStyle,i)=>
+      ({...stamp,id:stampStyle,stampStyle,x:i*30,color:'#fff8dc'}))];
+    const bytes=new Uint8Array(await (await fetch('./fixture.pdf')).arrayBuffer());
+    await renderPage(svg,{items},async()=>({bytes,mime:'application/pdf'}));
+    return {hit:document.elementFromPoint(22,42)?.closest('[data-id]')?.dataset.id,
+      stamps:[...svg.querySelectorAll('[data-id]')].slice(1).map(g=>{
+        const text=g.querySelector('text'),box=g.getBBox(),rect=g.querySelector('rect');
+        return {label:text?.textContent,font:text?.getAttribute('font-family'),ink:text?.getAttribute('fill'),
+          width:box.width,height:box.height,fill:rect?.getAttribute('fill'),stroke:rect?.getAttribute('stroke')};
+      })};
+  })()`);
+  assert.equal(parts.hit,'outline');
+  assert.ok(parts.stamps.every(s=>s.label==='V1' && s.font==='나눔고딕 굵게' && s.width>=27 && s.height>=25));
+  const [outline,filled,plain]=parts.stamps;
+  assert.equal(outline.stroke,'#fff8dc');
+  assert.equal(filled.fill,'#fff8dc');
+  assert.equal(filled.ink,'#000000');
+  assert.equal(plain.ink,'#fff8dc');
   await writeFile(join(process.env.GRAPHICS_TEST_DIR, 'ok'), 'ok');
   win.destroy();
   app.quit();

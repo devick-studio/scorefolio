@@ -18,10 +18,12 @@ import fontkit from '@pdf-lib/fontkit';
 import {
   A4,
   FONTS,
+  HEADER_FONT,
   headerStyle,
   pageLabels,
   fontName,
   markStyle,
+  partStampLayout,
   pageLayers,
   scoreMatrix,
   sourceCrop,
@@ -223,16 +225,28 @@ async function paintMark(page, item, getFont) {
     page.drawRectangle({ x: item.x, y: item.y, width: item.w, height: item.h, color: pigment, opacity });
     return;
   }
-  if (item.kind === 'text') {
-    const font = await getFont(fontName(item));
-    page.pushOperators(matrix(1, 0, 0, -1, item.x, item.y + size));
+  if (item.kind === 'text' || item.kind === 'part') {
+    const font = await getFont(item.kind === 'part' ? HEADER_FONT : fontName(item));
+    let x = item.x, baseline = item.y + size, textColor = pigment;
+    if (item.kind === 'part') {
+      const stamp = partStampLayout(item, font.widthOfTextAtSize(item.text, size));
+      if (stamp.fill || stamp.stroke) page.drawRectangle({
+        x: stamp.x, y: stamp.y, width: stamp.width, height: stamp.height,
+        color: stamp.fill && pigment, borderColor: stamp.stroke && pigment, borderWidth: stamp.strokeWidth,
+        opacity, borderOpacity: opacity
+      });
+      x = stamp.textX;
+      baseline = stamp.baseline;
+      textColor = ink(stamp.textColor);
+    }
+    page.pushOperators(matrix(1, 0, 0, -1, x, baseline));
     page.drawText(String(item.text ?? ''), {
       x: 0,
       y: 0,
       font,
       size,
       lineHeight: size * 1.25,
-      color: pigment,
+      color: textColor,
       opacity
     });
     return;
@@ -302,13 +316,11 @@ export async function exportPdf(pages, getAsset) {
     for (const { item, owner } of pageLayers(scene, labels)) {
       page.pushOperators(pushGraphicsState());
       if (owner) {
-        const crop = sourceCrop(owner);
-        page.pushOperators(
-          matrix(...scoreMatrix(owner)),
-          rectangle(crop.x, crop.y, crop.w, crop.h),
-          clip(),
-          endPath()
-        );
+        page.pushOperators(matrix(...scoreMatrix(owner)));
+        if (item.kind !== 'part') {
+          const crop = sourceCrop(owner);
+          page.pushOperators(rectangle(crop.x, crop.y, crop.w, crop.h), clip(), endPath());
+        }
       }
       if (item.kind === 'score') await paintScore(page, item, await openAsset(item.assetId), doc);
       else await paintMark(page, item, getFont);

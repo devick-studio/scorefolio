@@ -2,11 +2,13 @@ import * as pdfjs from '../node_modules/pdfjs-dist/build/pdf.mjs';
 import {
   A4,
   FONTS,
+  HEADER_FONT,
   headerStyle,
   headerBottom,
   pageLabels,
   fontName,
   markStyle,
+  partStampLayout,
   pageLayers,
   scoreMatrix,
   sourceCrop,
@@ -182,6 +184,22 @@ async function paintItem(item, getAsset, screenScale) {
   const { color, opacity, size } = markStyle(item);
   if (item.kind === 'mask')
     return element('rect', { x: item.x, y: item.y, width: item.w, height: item.h, fill: color, opacity });
+  if (item.kind === 'part') {
+    await loadFont(HEADER_FONT);
+    const stamp = partStampLayout(item, headerMeasure(item.text, size, HEADER_FONT));
+    const group = element('g');
+    group.append(element('rect', {
+      x: stamp.x, y: stamp.y, width: stamp.width, height: stamp.height,
+      fill: stamp.fill ?? 'transparent', stroke: stamp.stroke ?? 'none', 'stroke-width': stamp.strokeWidth, opacity
+    }));
+    const text = element('text', {
+      x: stamp.textX, y: stamp.baseline, fill: stamp.textColor, opacity,
+      'font-size': size, 'font-family': HEADER_FONT, 'font-kerning': 'none', 'xml:space': 'preserve'
+    });
+    text.textContent = item.text;
+    group.append(text);
+    return group;
+  }
   if (item.kind === 'text') {
     const name = fontName(item);
     await loadFont(name);
@@ -228,7 +246,8 @@ export async function renderPage(svg, page, getAsset, options = {}) {
   for (const { item, owner } of pageLayers(page, pageLabels(page, headerMeasure))) {
     if (options.signal?.aborted || pendingRender.get(svg) !== revision) return;
     const group = element('g');
-    if (owner) {
+    if (owner) group.setAttribute('transform', 'matrix(' + scoreMatrix(owner).join(' ') + ')');
+    if (owner && item.kind !== 'part') {
       if (!clips.has(owner.id)) {
         const crop = sourceCrop(owner),
           id = 'score-clip-' + ++nextClip;
@@ -237,7 +256,6 @@ export async function renderPage(svg, page, getAsset, options = {}) {
         defs.append(clip);
         clips.set(owner.id, id);
       }
-      group.setAttribute('transform', 'matrix(' + scoreMatrix(owner).join(' ') + ')');
       group.setAttribute('clip-path', 'url(#' + clips.get(owner.id) + ')');
     }
     if (item.id) group.dataset.id = item.id;
