@@ -6,7 +6,14 @@ export function today() {
   return [now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'), String(now.getDate()).padStart(2,'0')].join('-');
 }
 export function newService() {
-  return {id:uid(),title:'새 예배',date:today(),time:'',type:'',status:'준비 중',entries:[],pages:[]};
+  return {id:uid(),title:'',date:today(),time:'',type:'',status:'준비 중',entries:[],pages:[]};
+}
+export function serviceDisplayName(doc) {
+  if(doc.title?.trim())return doc.title;
+  return [doc.date,doc.type?.trim()||'예배'].filter(Boolean).join(' ');
+}
+export function servicePdfName(doc) {
+  return doc.title?.trim()?[doc.date,doc.title].filter(Boolean).join(' '):serviceDisplayName(doc);
 }
 export function emptyPage() { return {id:uid(),form:'',key:'',items:[]}; }
 export function createEntry(title,assetId,songId=uid()) {
@@ -60,7 +67,8 @@ export function attachVersion(doc,version) {
   return entry;
 }
 export function duplicateService(source) {
-  const doc={...structuredClone(source),id:uid(),title:source.title+' 복제',date:today(),status:'준비 중'};
+  const doc={...structuredClone(source),id:uid(),date:today(),status:'준비 중'};
+  if(source.title?.trim())doc.title=source.title+' 복제';
   const ids=new Map();
   for (const entry of doc.entries) {
     const id=uid(); ids.set(entry.id,id); entry.id=id;

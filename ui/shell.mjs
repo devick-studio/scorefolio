@@ -1,4 +1,4 @@
-import {newService,createEntry,sourcePages,emptyPage,attachVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,setPageMargin} from '../domain/document.mjs';
+import {newService,serviceDisplayName,servicePdfName,createEntry,sourcePages,emptyPage,attachVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,setPageMargin} from '../domain/document.mjs';
 import {transpose} from '../domain/chords.mjs';
 import {assetMime} from '../domain/asset-mime.mjs';
 import {inspectAsset,pageHeaderBottom,prepareHeaderFont} from './scene.mjs';
@@ -40,7 +40,7 @@ async function save(){
   const data=await write;
   if(rev===generation&&doc?.id===data.id)dirty=false;
   await refresh();
-  if(rev===generation)status('콘티 저장됨 · '+data.title);
+  if(rev===generation)status('콘티 저장됨 · '+serviceDisplayName(data));
 }
 async function canReplace(){
   editor.flush();
@@ -51,6 +51,7 @@ async function canReplace(){
 function setDoc(next){
   editor.show(null);
   doc=next;pageId=doc?.pages[0]?.id;entryId=doc?.entries[0]?.id;dirty=false;
+  $('metadata').replaceChildren();
   navigate('service');
 }
 function navigate(name){
@@ -68,10 +69,32 @@ async function create(){if(await canReplace()){setDoc(newService());changed();$(
 function drawService(){
   $('empty').hidden=!!doc;$('workspace').hidden=!doc;
   if(!doc){editor.show(null);return;}
-  const meta=$('metadata');meta.replaceChildren();
-  for(const [key,title,options] of [['title','예배 이름',{}],['date','날짜',{type:'date'}],['time','시간',{type:'time'}],['type','예배 유형',{}],['status','상태',{choices:['준비 중','준비 완료','인도 완료']}]])
-    meta.append(field(title,doc[key],{...options,oninput:v=>{doc[key]=v;changed();}}).wrap);
-  meta.append(button('악보집 미리보기',()=>bookPreview(0)),button('PDF 내보내기',()=>{editor.flush();return exportPages(doc.pages,doc.date+' '+doc.title);}));
+  const meta=$('metadata');
+  const metaField=(key,label,options)=>field(label,doc[key],{...options,oninput:value=>{doc[key]=value;changed();}});
+  const name=metaField('title','예배 이름');
+  name.wrap.classList.add('service-name');
+  name.control.placeholder='예: 대림절 첫 주일 2부';
+  name.control.setAttribute('aria-label','예배 이름');
+  name.control.setAttribute('aria-describedby','service-name-optional');
+  const optional=el('small',' (선택)','field-optional');optional.id='service-name-optional';
+  name.wrap.firstElementChild.append(optional);
+  const date=metaField('date','날짜',{type:'date'});
+  const serviceStatus=metaField('status','상태',{choices:['준비 중','준비 완료','인도 완료']});
+  const actions=el('div',null,'actions metadata-actions');
+  actions.append(button('악보집 미리보기',()=>bookPreview(0)),button('PDF 내보내기',exportService));
+  const primary=el('div',null,'metadata-primary');
+  primary.append(name.wrap,date.wrap,serviceStatus.wrap,actions);
+
+  const details=el('details',null,'service-details');
+  details.open=meta.querySelector('details')?.open??Boolean(doc.time||doc.type?.trim());
+  const time=metaField('time','시간',{type:'time'}),type=metaField('type','예배 유형');
+  type.control.placeholder='예: 주일예배';
+  const hint=el('p','인도 이력 검색에 쓰는 분류입니다.','muted');hint.id='service-type-hint';
+  type.control.setAttribute('aria-describedby',hint.id);
+  const fields=el('div',null,'service-details-fields');
+  fields.append(time.wrap,type.wrap,hint);
+  details.append(el('summary','추가 정보 · 시간과 예배 유형 (선택)'),fields);
+  meta.replaceChildren(primary,details);
   drawOutline();drawPage();
 }
 function drawOutline(){
@@ -104,13 +127,14 @@ function drawPage(){
   editor.show(p??null);
 }
 async function exportPages(pages,name){editor.flush();if(await api.exportPdf(pages,name))status('PDF 내보내기 완료');}
+function exportService(){return exportPages(doc.pages,servicePdfName(doc));}
 async function bookPreview(index){
   editor.flush();if(!doc.pages.length)return status('먼저 악보를 추가하세요.');
   const {renderPage}=await import('./scene.mjs'), box=dialog('악보집 미리보기');
   const sheet=document.createElementNS('http://www.w3.org/2000/svg','svg');sheet.classList.add('preview-page');
   box.append(sheet);const prev=button('이전 장',()=>bookPreview(index-1)),next=button('다음 장',()=>bookPreview(index+1));
   prev.disabled=!index;next.disabled=index===doc.pages.length-1;
-  box.append(row(prev,el('span',(index+1)+' / '+doc.pages.length),next,button('PDF 내보내기',()=>{editor.flush();return exportPages(doc.pages,doc.date+' '+doc.title);})));
+  box.append(row(prev,el('span',(index+1)+' / '+doc.pages.length),next,button('PDF 내보내기',exportService)));
   await renderPage(sheet,doc.pages[index],id=>api.asset(id));
 }
 async function importFiles(files,song){
@@ -201,8 +225,10 @@ function drawHistory(){
   const container=$('services');container.replaceChildren();const q=$('history-search').value.toLowerCase();
   for(const s of catalog.services){
     if(historySong&&!s.entries.some(e=>e.songId===historySong))continue;
-    if(![s.title,s.date,s.type,...s.entries.map(e=>e.title)].join(' ').toLowerCase().includes(q))continue;
-    const card=el('article',null,'card');card.append(el('h2',s.title),el('p',[s.date,s.time,s.type,s.status].filter(Boolean).join(' · '),'muted'),
+    const name=serviceDisplayName(s);
+    if(![name,s.date,s.type,...s.entries.map(e=>e.title)].join(' ').toLowerCase().includes(q))continue;
+    const metadata=s.title?.trim()?[s.date,s.time,s.type,s.status]:[s.time,s.status];
+    const card=el('article',null,'card');card.append(el('h2',name),el('p',metadata.filter(Boolean).join(' · '),'muted'),
       el('p',s.entries.map(e=>e.title+(e.key?' ('+e.key+')':'')).join(' → ')));
     card.append(row(button('열기',async()=>{if(await canReplace())setDoc(await api.service(s.id));}),
       button('콘티 복제',async()=>{if(await canReplace()){setDoc(duplicateService(await api.service(s.id)));changed();}}),

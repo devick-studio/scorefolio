@@ -1,8 +1,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newService,createEntry,sourcePages,attachVersion,duplicateService,clonePage,applyForm} from '../domain/document.mjs';
-import {fitDefaultScoreBelowHeader} from '../domain/document.mjs';
+import {newService,today,serviceDisplayName,servicePdfName,createEntry,sourcePages,attachVersion,duplicateService,
+  clonePage,applyForm,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
 import {restoreScore} from '../domain/editor.mjs';
+
+test('새 예배 이름은 비어 있고 날짜와 유형으로 기본 표시명과 PDF 이름을 만든다',()=>{
+  const doc=newService();
+  assert.equal(doc.title,'');
+  assert.equal(doc.date,today());
+  doc.date='2024-12-01';
+  assert.equal(serviceDisplayName(doc),'2024-12-01 예배');
+  assert.equal(servicePdfName(doc),'2024-12-01 예배');
+  doc.type='주일예배';
+  assert.equal(serviceDisplayName(doc),'2024-12-01 주일예배');
+  assert.equal(servicePdfName(doc),'2024-12-01 주일예배');
+  doc.date='';
+  doc.type='   ';
+  assert.equal(serviceDisplayName(doc),'예배');
+});
+
+test('비어 있는 복제 이름은 새 날짜를 따르고 직접 붙인 이름은 기존 규칙으로 복제한다',()=>{
+  const doc={...newService(),date:'2024-12-01',title:'',type:'주일예배',time:'09:30',status:'인도 완료'};
+  const copy=duplicateService(doc);
+  assert.equal(copy.title,'');
+  assert.equal(copy.date,today());
+  assert.equal(copy.type,'주일예배');
+  assert.equal(copy.time,'09:30');
+  assert.equal(copy.status,'준비 중');
+  assert.equal(serviceDisplayName(copy),today()+' 주일예배');
+  doc.title='대림절 첫 주일 2부';
+  assert.equal(serviceDisplayName(doc),'대림절 첫 주일 2부');
+  assert.equal(servicePdfName(doc),'2024-12-01 대림절 첫 주일 2부');
+  assert.equal(duplicateService(doc).title,'대림절 첫 주일 2부 복제');
+});
 
 test('자른 악보의 외곽이 기본 위치와 같아도 보존하고 원본 복원은 현재 송폼을 따른다',()=>{
   const [p]=sourcePages(createEntry('곡','원본'),[{width:600,height:1000}]);
