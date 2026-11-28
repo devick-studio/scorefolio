@@ -198,6 +198,35 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal(await button('삭제').isDisabled(),true);
     });
 
+    await t.test('Shift 클릭으로 객체를 선택에 추가하거나 제외한다',async()=>{
+      const free={id:'free',kind:'mask',parentId:null,x:490,y:180,w:30,h:20};
+      await show({...initial,id:'shift-selection',items:[...initial.items,free]});
+      await canvas.locator('[data-id="free"]').waitFor();
+      const outlines=win.locator('.score-editor__outline');
+      await click(180,230);
+      await win.keyboard.down('Shift');
+      try {
+        await click(500,190);
+        assert.equal(await outlines.count(),2);
+        await click(500,190);
+        assert.equal(await outlines.count(),1);
+      } finally {
+        await win.keyboard.up('Shift');
+      }
+    });
+
+    await t.test('Shift로 빠르게 두 번 클릭해도 텍스트나 도장 편집을 열지 않는다',async()=>{
+      const stamp={id:'stamp',kind:'part',text:'A',x:320,y:260,parentId:null};
+      await show({...initial,id:'shift-double-click',items:[...initial.items,stamp]});
+      const stampNode=canvas.locator('[data-id="stamp"]');
+      await stampNode.waitFor();
+      await win.keyboard.down('Shift');
+      try {await click(500,190,2);} finally {await win.keyboard.up('Shift');}
+      assert.equal(await field.isVisible(),false);
+      await stampNode.dblclick({modifiers:['Shift']});
+      assert.equal(await viewport.evaluate(node=>document.activeElement===node),true);
+    });
+
     await t.test('파트 도장을 한 번 클릭해 연속 배치하고 악보 근처에서도 연결한다',async()=>{
       await show({...initial,id:'part-placement'});
       await score.waitFor();

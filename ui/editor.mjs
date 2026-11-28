@@ -238,8 +238,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
       :editingScore?'Shift를 누르고 핸들을 드래그하면 악보를 자릅니다.'
       :isStroke(mode)?'Shift를 누르면 직선을 그립니다.'
       :mode==='erase'?'지울 마킹을 클릭하세요.'
-      :selectedIds.size>1?`${selectedIds.size}개 선택 · Ctrl+클릭으로 선택을 바꿀 수 있습니다.`
-      :'Ctrl+클릭으로 여러 객체를 선택하거나 빈 곳을 두 번 클릭해 텍스트를 넣으세요.';
+      :selectedIds.size>1?`${selectedIds.size}개 선택 · Ctrl 또는 Shift를 누른 채 클릭해 선택을 바꾸세요.`
+      :'Ctrl 또는 Shift를 누른 채 클릭해 여러 객체를 선택하세요. 빈 곳을 두 번 클릭하면 텍스트를 넣을 수 있습니다.';
     if (editingScore) {
       options.angle.value=item.angle ?? 0;
       options.proportional.checked=proportional;
@@ -669,7 +669,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
       return;
     }
     if (mode==='select') {
-      if (event.ctrlKey) {
+      if (event.ctrlKey || (event.shiftKey && !handle)) {
         const target=handle?selected():item;
         if (target) {
           if (selectedIds.has(target.id)) selectedIds.delete(target.id);
@@ -981,7 +981,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   paper.addEventListener('pointercancel',cancelDrag);
   paper.addEventListener('lostpointercapture',cancelDrag);
   paper.addEventListener('dblclick',event=>{
-    if (!page || typing || mode!=='select' || event.ctrlKey) return;
+    if (!page || typing || mode!=='select' || event.ctrlKey || event.shiftKey) return;
     // 포인터 캡처를 사용하므로 더블클릭의 이벤트 타깃 대신 화면 아래 객체를 찾는다.
     const item=hit(document.elementFromPoint(event.clientX,event.clientY));
     if (item?.kind==='part') {
