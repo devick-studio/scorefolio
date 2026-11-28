@@ -29,7 +29,7 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
       const catalog={songs:[{id:'one',title:'동명이곡'},{id:'two',title:'동명이곡'}],
         folders:[{id:'folder',name:'주일'}],
         services:[
-          {id:'older',title:'이전 악보집',date:'2026-11-20',folderId:'folder',type:'예배',entries:[{songId:'two',title:'동명이곡'}]},
+          {id:'older',title:'이전 악보집',date:'2026-11-20',time:'15:30',folderId:'folder',type:'예배',entries:[{songId:'two',title:'동명이곡'}]},
           {id:'recent',title:'November',date:'2026-11-28',labels:['연습'],entries:[{songId:'two',title:'앞 곡'},{songId:'one',title:'메들리'}]},
           {id:'same',title:'같은 날짜',date:'2026-11-28',labels:[],entries:[]}
         ]};
@@ -53,6 +53,7 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
     const description=await older.evaluate(node=>(node.getAttribute('aria-describedby')??'').split(' ')
       .map(id=>document.getElementById(id)?.textContent).join(' '));
     assert.match(description,/2026-11-20/);
+    assert.match(description,/15:30/);
     assert.match(description,/동명이곡/);
     assert.match(description,/주일 · 예배/);
     await button('표지 보기').click();
@@ -64,6 +65,11 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
     assert.deepEqual(await shown(),['November 열기']);
     await search.fill('2026-11-20');
     assert.deepEqual(await shown(),['이전 악보집 열기']);
+    await search.fill('15:30');
+    assert.deepEqual(await shown(),['이전 악보집 열기']);
+    await button('이전 악보집 더보기').click();
+    assert.match(await win.getByRole('dialog').innerText(),/15:30/);
+    await win.keyboard.press('Escape');
     await search.fill('주일');
     assert.deepEqual(await shown(),['이전 악보집 열기']);
     await search.fill('메들리');

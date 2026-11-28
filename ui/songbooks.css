@@ -44,6 +44,7 @@
 .book-title { font-size: 16px; font-weight: 680; letter-spacing: -.025em; }
 .book-songs,.book-context { font-size: 13px; font-weight: 400; color: var(--muted); }
 .book-date { font-size: 13px; font-weight: 540; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.book-hour { display: block; font: 400 12px/1.5 var(--ui-font); }
 .book-more { width: 34px; height: 34px; padding: 0; color: var(--muted); }
 .book-results[data-view=list] { border-top: 1px solid var(--control-line); }
 .book-results[data-view=list] .book-item {

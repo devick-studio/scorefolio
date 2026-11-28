@@ -146,7 +146,8 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     const actions=el('div',null,'book-dialog-actions');
     actions.append(button('닫기',closeDialog),classify,copy,remove);
     body.append(el('strong',name));
-    if(doc.date)body.append(el('p',doc.date,'muted'));
+    const scheduled=[doc.date,doc.time].filter(Boolean).join(' · ');
+    if(scheduled)body.append(el('p',scheduled,'muted'));
     body.append(actions);box.append(body);copy.focus();
   }
 
@@ -156,7 +157,9 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     item.dataset.tone=String(doc.id.charCodeAt(doc.id.length-1)%3);
     const open=button('',()=>openBook(doc.id,songId),'book-open');
     open.setAttribute('aria-label',name+' 열기');
-    const date=el('time',doc.date,'book-date');if(doc.date)date.dateTime=String(doc.date);
+    const date=el('time',doc.date,'book-date');
+    date.dateTime=[doc.date,doc.time].filter(Boolean).join('T');
+    if(doc.time)date.append(el('span',' '+doc.time,'book-hour'));
     const title=el('strong',name,'book-title');title.title=name;
     const info=el('span',null,'book-info');
     const titles=doc.entries.map(entry=>entry.title);
@@ -187,7 +190,7 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
       if(label.value && !bookLabels(doc).includes(label.value))return false;
       if(songId && !doc.entries.some(entry=>entry.songId===songId))return false;
       if(!query)return true;
-      return [serviceDisplayName(doc),doc.date,folderNames.get(doc.folderId),...bookLabels(doc),...doc.entries.map(entry=>entry.title)]
+      return [serviceDisplayName(doc),doc.date,doc.time,folderNames.get(doc.folderId),...bookLabels(doc),...doc.entries.map(entry=>entry.title)]
         .some(value=>String(value??'').toLocaleLowerCase().includes(query));
     }).sort((a,b)=>String(b.date??'').localeCompare(String(a.date??'')));
     const filtered=Boolean(query||folder.value||label.value||songId);
