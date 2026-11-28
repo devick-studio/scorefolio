@@ -202,3 +202,48 @@ test('원본 PDF의 주석 외형과 외형 없는 잉크를 시각적으로 보
     await doc.loadingTask.destroy();
   }
 });
+test('긴 송폼의 모든 음절이 키와 구분된 20pt 굵은 여러 줄로 A4 안에 출력된다', async () => {
+  const form = '전주 → 1절 → 후렴 [피아노와 함께] → 2절 → 후렴 [목소리만] → 브리지 → 후렴 → 마지막 종지';
+  const bytes = await exportPdf([{ items: [], key: 'D♭', form }], async () => {
+    throw new Error();
+  });
+  const doc = await getDocument({ data: bytes.slice() }).promise;
+  try {
+    const page = await doc.getPage(1),
+      text = await page.getTextContent();
+    const items = text.items.filter(i => i.str.trim()),
+      lines = items.filter(i => i.str !== 'D♭');
+    assert.ok(lines.length > 1, '긴 송폼은 줄바꿈');
+    assert.equal(
+      lines
+        .map(i => i.str)
+        .join('')
+        .replaceAll(' ', ''),
+      form.replaceAll(' ', '')
+    );
+    assert.ok(lines.every(i => Math.abs(i.height - 20) < 0.1 && i.transform[4] + i.width <= 571.5));
+    assert.ok(Math.abs(841.89 - lines[0].transform[5] - 48) < 0.1);
+    const key = items.find(i => i.str === 'D♭');
+    assert.ok(key && key.transform[4] + key.width + 10 < lines[0].transform[4]);
+    const { PDFName, PDFDict } = await import('pdf-lib');
+    const writable = await PDFDocument.load(bytes);
+    assert.ok(
+      writable.context
+        .enumerateIndirectObjects()
+        .some(
+          ([, object]) =>
+            object instanceof PDFDict && object.get(PDFName.of('BaseFont'))?.toString().includes('Bold')
+        ),
+      '실제 굵은 글꼴을 내장'
+    );
+  } finally {
+    await doc.loadingTask.destroy();
+  }
+});
+test('31줄 송폼을 모두 담고 악보 기본 배치의 최상단 한계를 지킨다', async () => {
+  const { headerBottom, pageLabels, A4 } = await import('../domain/geometry.mjs');
+  const form = Array.from({ length: 31 }, (_, i) => String(i + 1) + '절').join('\n');
+  const labels = pageLabels({ form }, (text, size) => text.length * size);
+  assert.equal(labels[0].text, form);
+  assert.ok(headerBottom(labels) <= A4.height - 96, '악보용 96pt를 남겨야 한다');
+});

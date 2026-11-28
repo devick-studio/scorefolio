@@ -55,6 +55,17 @@ async function checkWindow() {
   assert.deepEqual(sample(150, 100), [0, 0, 255]);
   assert.ok(sample(53, 72).every(v => Math.abs(v - 128) <= 1));
   assert.deepEqual(sample(158, 100), [255, 0, 0]);
+  const header = await win.webContents.executeJavaScript(`(async()=>{
+    const api=await import(${JSON.stringify(moduleUrl)}),svg=document.querySelector('svg');
+    const page={items:[],key:'D♭',form:'전주 → 1절 → 후렴 [피아노와 함께] → 2절 → 후렴 [목소리만] → 브리지 → 후렴 → 마지막 종지'};
+    await api.renderPage(svg,page,async()=>{});
+    const nodes=Array.from(svg.querySelectorAll('text')),lines=Array.from(nodes.at(-1).querySelectorAll('tspan'));
+    return {lines:lines.map(x=>x.textContent),right:Math.max(...lines.map(x=>{const b=x.getBBox();return b.x+b.width})),
+      size:Number(nodes.at(-1).getAttribute('font-size')),bottom:api.pageHeaderBottom?.({form:'후렴'}),none:api.pageHeaderBottom?.({})};
+  })()`);
+  assert.ok(header.lines.length > 1 && header.right <= 572 && header.size === 20);
+  assert.equal(header.bottom, 60);
+  assert.equal(header.none, 0);
   await writeFile(join(process.env.GRAPHICS_TEST_DIR, 'ok'), 'ok');
   win.destroy();
   app.quit();
