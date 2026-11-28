@@ -58,7 +58,15 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     const score=win.locator('svg [data-id="sample"]');
     await score.waitFor();
     const canvas=win.locator('.score-editor__art');
+    const viewport=win.getByLabel('악보 편집 캔버스',{exact:true});
     const field=win.getByRole('textbox',{name:'악보 텍스트',exact:true});
+    const symbols=button('기호');
+    const symbolMenu=win.getByRole('menu',{name:'기호 선택',exact:true});
+    const symbol=name=>symbolMenu.getByRole('menuitemradio',{name,exact:true});
+    const tooltip=locator=>locator.evaluate(node=>{
+      const {content}=getComputedStyle(node,'::after');
+      return content==='none'?'':content;
+    });
     const at=async(x,y)=>{
       const box=await canvas.boundingBox();
       return {x:box.x+x*box.width/595.28,y:box.y+y*box.height/841.89};
@@ -74,7 +82,85 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await win.mouse.move(b.x,b.y,{steps:8}); await win.mouse.up();
     };
 
+    assert.equal(await symbols.count(),1);
+    const markingTools=win.getByRole('group',{name:'마킹 도구',exact:true});
+    for (const name of ['선택','텍스트','가림','펜','형광펜','지우개','기호']) {
+      const tool=markingTools.getByRole('button',{name,exact:true});
+      assert.equal(await tool.locator('svg[aria-hidden=true]').first().isVisible(),true);
+    }
+    for (const name of ['실행 취소','다시 실행','복사','붙여넣기','삭제','축소','확대','화면 맞춤']) {
+      assert.equal(await button(name).locator('svg[aria-hidden=true]').isVisible(),true);
+    }
+    await button('텍스트').hover();
+    assert.match(await tooltip(button('텍스트')),/텍스트.*T/);
+    await win.keyboard.press('Escape');
+    assert.equal(await tooltip(button('텍스트')),'');
+    await button('선택').hover();
+    await button('선택').focus();
+    await win.keyboard.press('Tab');
+    assert.equal(await button('텍스트').evaluate(node=>document.activeElement===node),true);
+    assert.match(await tooltip(button('텍스트')),/텍스트.*T/);
+    assert.equal(await tooltip(button('선택')),'');
+    await button('펜').hover();
+    assert.match(await tooltip(button('펜')),/펜/);
+    assert.equal(await tooltip(button('텍스트')),'');
+    await button('텍스트').press('Escape');
+    assert.equal(await tooltip(button('펜')),'');
+    assert.equal(await button('텍스트').evaluate(node=>document.activeElement===node),true);
+    await viewport.press('t');
+    assert.equal(await button('텍스트').getAttribute('aria-pressed'),'true');
+    await button('텍스트').hover();
+    assert.match(await tooltip(button('텍스트')),/텍스트.*T/);
+    await viewport.press('Escape');
+    assert.equal(await tooltip(button('텍스트')),'');
+    assert.equal(await button('선택').getAttribute('aria-pressed'),'true');
+    await viewport.press('t');
+
+    await symbols.press('ArrowDown');
+    assert.equal(await symbols.getAttribute('aria-expanded'),'true');
+    assert.equal(await symbol('슬래시').evaluate(node=>document.activeElement===node),true);
+    await symbol('슬래시').press('ArrowDown');
+    assert.equal(await symbol('X').evaluate(node=>document.activeElement===node),true);
+    await symbol('X').press('Escape');
+    assert.equal(await symbols.getAttribute('aria-expanded'),'false');
+    assert.equal(await button('텍스트').getAttribute('aria-pressed'),'true');
+    assert.equal(await symbols.evaluate(node=>document.activeElement===node),true);
+    await symbols.press('ArrowUp');
+    assert.equal(await symbol('화살표').evaluate(node=>document.activeElement===node),true);
+    const slashIcon=await symbols.locator('svg').first().innerHTML();
+    await symbol('화살표').press('Enter');
+    assert.equal(await symbols.getAttribute('aria-pressed'),'true');
+    assert.equal(await symbols.getAttribute('aria-expanded'),'false');
+    assert.equal(await symbols.evaluate(node=>document.activeElement===node),true);
+    assert.notEqual(await symbols.locator('svg').first().innerHTML(),slashIcon);
+    assert.match(await symbols.getAttribute('aria-description'),/화살표/);
+    await symbols.click();
+    assert.equal(await symbol('화살표').getAttribute('aria-checked'),'true');
+    await symbol('화살표').press('Tab');
+    assert.equal(await symbols.getAttribute('aria-expanded'),'false');
+    assert.equal(await button('축소').evaluate(node=>document.activeElement===node),true);
+    await symbols.click();
+    await symbol('화살표').press('Shift+Tab');
+    assert.equal(await symbols.getAttribute('aria-expanded'),'false');
+    assert.equal(await button('지우개').evaluate(node=>document.activeElement===node),true);
+
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(420,760));
+    await win.waitForFunction(()=>window.innerWidth<450);
+    assert.equal(await win.getByRole('group',{name:'편집 도구',exact:true})
+      .evaluate(node=>node.scrollWidth===node.clientWidth),true);
+    await symbols.click();
+    const menuBox=await symbolMenu.boundingBox();
+    assert.ok(menuBox.x>=0 && menuBox.x+menuBox.width<=await win.evaluate(()=>window.innerWidth));
+    await viewport.click({position:{x:8,y:10}});
+    assert.equal(await symbols.getAttribute('aria-expanded'),'false');
+    assert.equal(await symbols.getAttribute('aria-pressed'),'true');
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1000,900));
+    await win.waitForFunction(()=>window.innerWidth>=900);
+    await button('선택').click();
+
     await click(150,210,2);
+    await field.press('t');
+    assert.equal(await field.inputValue(),'t');
     await field.fill('추가 가사 T');
     await field.press('Control+Enter');
     let page=await current();
@@ -101,6 +187,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     await textArt.dblclick();
     await field.fill('취소할 내용');
     assert.equal(await win.evaluate(()=>draftPages.at(-1)?.items[1]?.text),'취소할 내용');
+    await button('텍스트').hover();
     await field.press('Escape');
     assert.equal(await win.evaluate(()=>draftPages.at(-1)?.items[1]?.text),'수정한 가사');
     await textArt.click();
@@ -155,8 +242,27 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     await button('다시 실행').click();
     assert.equal((await current()).items.length,6);
 
+    await button('실행 취소').click();
     await button('선택').click();
     await click(180,400);
+    const beforeMenu=await current();
+    await symbols.click();
+    const checkedSymbol=symbolMenu.getByRole('menuitemradio',{checked:true});
+    await checkedSymbol.press('Delete');
+    assert.deepEqual((await current()).items,beforeMenu.items);
+    await checkedSymbol.press('Control+z');
+    assert.deepEqual((await current()).items,beforeMenu.items);
+    await checkedSymbol.press('Control+y');
+    assert.deepEqual((await current()).items,beforeMenu.items);
+    const blockedPaste=await checkedSymbol.evaluate((node,clipboardText)=>{
+      const data=new DataTransfer();
+      data.setData('text/plain',clipboardText);
+      return !node.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));
+    },token);
+    assert.equal(blockedPaste,true);
+    assert.deepEqual((await current()).items,beforeMenu.items);
+    await checkedSymbol.press('Escape');
+    await button('다시 실행').click();
     await button('자르기').click();
     await drag(135,175,400,480);
     page=await current();
@@ -185,7 +291,8 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     await button('확대').click();
     await button('화면 맞춤').click();
     for (const [name,x] of [['슬래시',280],['X',340],['화살표',400]]) {
-      await button(name).click();
+      await symbols.click();
+      await symbol(name).click();
       const count=(await current()).items.length;
       await drag(x,570,x+18,594);
       assert.equal((await current()).items.length,count+1,errors.join(String.fromCharCode(10)));

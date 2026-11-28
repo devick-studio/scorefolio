@@ -4,10 +4,15 @@ import {
 } from '../domain/editor.mjs';
 import { A4, fontName, markStyle, scoreMatrix, sourceCrop } from '../domain/geometry.mjs';
 import { renderPage } from './scene.mjs';
+import { editorIcon } from './editor-icons.mjs';
 
 const viewBox='0 0 '+A4.width+' '+A4.height;
 const labels={select:'선택',text:'텍스트',mask:'가림',pen:'펜',highlight:'형광펜',
   slash:'슬래시',cross:'X',arrow:'화살표',erase:'지우개'};
+const directTools=['select','text','mask','pen','highlight','erase'];
+const symbolTools=['slash','cross','arrow'];
+const shortcuts={text:['T','T'],undo:['Ctrl+Z','Control+Z'],redo:['Ctrl+Shift+Z / Ctrl+Y','Control+Shift+Z Control+Y'],
+  copy:['Ctrl+C','Control+C'],paste:['Ctrl+V','Control+V'],delete:['Delete','Delete']};
 const isStroke=mode=>mode==='pen' || mode==='highlight';
 const nextId=()=>crypto.randomUUID();
 const isInput=target=>target.closest('input,textarea,select,[contenteditable=true]');
@@ -38,25 +43,49 @@ function bounds(a,b) {
   return {x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w:Math.abs(b.x-a.x),h:Math.abs(b.y-a.y)};
 }
 
+function iconButton(key,label,attributes) {
+  const [hint,shortcut]=shortcuts[key] ?? [];
+  return `<button class="score-editor__icon-button" aria-label="${label}" ${attributes}
+    data-tooltip="${label}${hint?` (${hint})`:''}"${shortcut?` aria-keyshortcuts="${shortcut}"`:''}>${editorIcon(key)}</button>`;
+}
+
+function symbolIcon(key) {
+  return editorIcon(key)+editorIcon('down','score-editor__chevron');
+}
+
 function buildEditor(host) {
   const root=document.createElement('section');
   root.className='score-editor';
   root.setAttribute('aria-label','악보 편집기');
+  const symbolsId='editor-symbols-'+nextId();
   root.innerHTML=`
-    <div class="score-editor__bar" aria-label="편집 도구">
-      <div class="score-editor__cluster">
-        ${Object.entries(labels).map(([key,label])=>`<button data-tool="${key}" aria-pressed="false"${key==='text'?' title="텍스트(T)"':''}>${label}</button>`).join('')}
+    <div class="score-editor__bar score-editor__bar--tools" role="group" aria-label="편집 도구">
+      <div class="score-editor__cluster" role="group" aria-label="마킹 도구">
+        ${directTools.map(key=>iconButton(key,labels[key],`data-tool="${key}" aria-pressed="false"`)).join('')}
+        <div class="score-editor__symbols">
+          <button class="score-editor__icon-button score-editor__symbol-button" data-symbol-button
+            aria-label="기호" aria-description="현재 기호 ${labels.slash}" aria-haspopup="menu" aria-controls="${symbolsId}"
+            aria-pressed="false" aria-expanded="false" data-tooltip="기호 · ${labels.slash}">${symbolIcon('slash')}</button>
+          <div class="score-editor__symbol-menu" id="${symbolsId}" role="menu" aria-label="기호 선택" hidden>
+            ${symbolTools.map(key=>`<button data-tool="${key}" role="menuitemradio" tabindex="-1" aria-checked="false">
+              ${editorIcon(key)}<span>${labels[key]}</span>${editorIcon('check','score-editor__symbol-check')}</button>`).join('')}
+          </div>
+        </div>
       </div>
-      <div class="score-editor__cluster">
-        <button data-act="undo" title="Ctrl+Z">실행 취소</button>
-        <button data-act="redo" title="Ctrl+Shift+Z">다시 실행</button>
-        <button data-act="copy" title="Ctrl+C">복사</button>
-        <button data-act="paste" title="Ctrl+V">붙여넣기</button>
-        <button data-act="delete" title="Delete">삭제</button>
+      <div class="score-editor__cluster" role="group" aria-label="편집 기록">
+        ${iconButton('undo','실행 취소','data-act="undo"')}
+        ${iconButton('redo','다시 실행','data-act="redo"')}
       </div>
-      <div class="score-editor__cluster">
-        <button data-act="minus">축소</button><output class="score-editor__zoom"></output>
-        <button data-act="plus">확대</button><button data-act="fit">화면 맞춤</button>
+      <div class="score-editor__cluster" role="group" aria-label="객체 편집">
+        ${iconButton('copy','복사','data-act="copy"')}
+        ${iconButton('paste','붙여넣기','data-act="paste"')}
+        ${iconButton('delete','삭제','data-act="delete"')}
+      </div>
+      <div class="score-editor__cluster" role="group" aria-label="보기">
+        ${iconButton('minus','축소','data-act="minus"')}
+        <output class="score-editor__zoom" aria-label="확대율"></output>
+        ${iconButton('plus','확대','data-act="plus"')}
+        ${iconButton('fit','화면 맞춤','data-act="fit"')}
       </div>
     </div>
     <div class="score-editor__bar score-editor__bar--options">
@@ -95,18 +124,24 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   const viewport=root.querySelector('.score-editor__viewport');
   const empty=root.querySelector('.score-editor__empty');
   const note=root.querySelector('[data-note]');
+  const toolbar=root.querySelector('.score-editor__bar--tools');
   const zoomLabel=root.querySelector('.score-editor__zoom');
+  const symbolGroup=root.querySelector('.score-editor__symbols');
+  const symbolButton=root.querySelector('[data-symbol-button]');
+  const symbolMenu=root.querySelector('.score-editor__symbol-menu');
   const scoreOptions=root.querySelector('[data-options="score"]');
   const markOptions=root.querySelector('[data-options="mark"]');
   const tools=Object.fromEntries(Array.from(root.querySelectorAll('[data-tool]'),node=>[node.dataset.tool,node]));
   const actions=Object.fromEntries(Array.from(root.querySelectorAll('[data-act]'),node=>[node.dataset.act,node]));
   const options=Object.fromEntries(Array.from(root.querySelectorAll('[data-opt]'),node=>[node.dataset.opt,node]));
+  const symbolItems=symbolTools.map(key=>tools[key]);
   const defaults=Object.fromEntries(Object.keys(labels).filter(kind=>!['select','erase'].includes(kind))
     .map(kind=>[kind,{...markStyle({kind}),font:'나눔고딕'}]));
   let page=null;
   let history=editorHistory();
   const pageHistories=new Map();
   let mode='select';
+  let symbolTool='slash';
   let selectedId=null;
   let clipboard=null;
   let zoom=1;
@@ -139,10 +174,14 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     const editingScore=item?.kind==='score' && (mode==='select' || mode==='crop');
     const style=currentStyle();
     const kind=modelMark()?.kind ?? mode;
-    for (const [key,button] of Object.entries(tools)) {
+    for (const key of directTools) {
+      const button=tools[key];
       button.disabled=!page;
       button.setAttribute('aria-pressed',String(key===mode || (mode==='crop' && key==='select')));
     }
+    symbolButton.disabled=!page;
+    symbolButton.setAttribute('aria-pressed',String(symbolTools.includes(mode)));
+    for (const key of symbolTools) tools[key].setAttribute('aria-checked',String(key===symbolTool));
     for (const button of [actions.minus,actions.plus,actions.fit]) button.disabled=!page;
     actions.undo.disabled=!history.canUndo || !page;
     actions.redo.disabled=!history.canRedo || !page;
@@ -318,14 +357,65 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     redrawOverlay();
   }
 
-  function changeMode(next) {
+  function openSymbols(item) {
+    symbolMenu.hidden=false;
+    symbolButton.setAttribute('aria-expanded','true');
+    item.focus({preventScroll:true});
+  }
+
+  function closeSymbols(restoreFocus=false) {
+    if (symbolMenu.hidden) return;
+    symbolButton.setAttribute('aria-expanded','false');
+    if (restoreFocus) symbolButton.focus({preventScroll:true});
+    symbolMenu.hidden=true;
+  }
+
+  function dismissSymbols(event) {
+    if (!symbolGroup.contains(event.target)) closeSymbols();
+  }
+
+  function positionTooltip(event) {
+    const button=event.target.closest('[data-tooltip]');
+    if (!button) return;
+    if (event.type==='pointerover') toolbar.dataset.tooltipInput='pointer';
+    else if (button.matches(':focus-visible')) toolbar.dataset.tooltipInput='focus';
+    button.removeAttribute('data-tooltip-dismissed');
+    const {left,right}=root.getBoundingClientRect();
+    const box=button.getBoundingClientRect();
+    const alignEnd=box.right-left>right-box.left;
+    button.toggleAttribute('data-tooltip-end',alignEnd);
+    button.style.setProperty('--tooltip-room',`${Math.max(0,(alignEnd?box.right-left:right-box.left)-4)}px`);
+  }
+
+  function dismissTooltip(event) {
+    if (event.key!=='Escape' || event.isComposing || event.keyCode===229 || !symbolMenu.hidden) return;
+    const focused=toolbar.querySelector('[data-tooltip]:focus-visible');
+    const hovered=toolbar.querySelector('[data-tooltip]:hover');
+    const hint=toolbar.dataset.tooltipInput==='focus'?focused ?? hovered:hovered ?? focused;
+    if (!hint || hint.hasAttribute('data-tooltip-dismissed')) return;
+    hint.setAttribute('data-tooltip-dismissed','');
+    focused?.setAttribute('data-tooltip-dismissed','');
+    if (toolbar.contains(event.target)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
+  function changeMode(next,focus=viewport) {
+    closeSymbols();
     finishText();
     cancelDrag();
     mode=next;
+    if (symbolTools.includes(next) && next!==symbolTool) {
+      symbolTool=next;
+      symbolButton.innerHTML=symbolIcon(next);
+      symbolButton.dataset.tooltip=`기호 · ${labels[next]}`;
+      symbolButton.setAttribute('aria-description',`현재 기호 ${labels[next]}`);
+    }
     paper.dataset.mode=mode;
     syncControls();
     redrawOverlay();
-    viewport.focus({preventScroll:true});
+    focus.focus({preventScroll:true});
   }
 
   function deleteItem(item) {
@@ -593,7 +683,41 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     if (item?.kind==='score' && Number.isFinite(value)) updateItem({...item,angle:normalizeAngle(value)},'악보를 회전했습니다.');
   }
 
-  for (const [key,button] of Object.entries(tools)) button.addEventListener('click',()=>changeMode(key));
+  for (const [key,button] of Object.entries(tools)) {
+    const keyboardFocus=symbolTools.includes(key)?symbolButton:button;
+    button.addEventListener('click',event=>changeMode(key,event.detail===0?keyboardFocus:viewport));
+  }
+  toolbar.addEventListener('pointerover',positionTooltip);
+  toolbar.addEventListener('focusin',positionTooltip);
+  symbolButton.addEventListener('click',()=>{
+    if (symbolMenu.hidden) openSymbols(tools[symbolTool]);
+    else closeSymbols(true);
+  });
+  symbolGroup.addEventListener('focusout',event=>{
+    if (!symbolGroup.contains(event.relatedTarget)) closeSymbols();
+  });
+  symbolGroup.addEventListener('keydown',event=>{
+    if (event.isComposing || event.keyCode===229 || event.ctrlKey || event.altKey || event.metaKey) return;
+    const last=symbolItems.length-1;
+    const index=symbolItems.indexOf(event.target);
+    if (symbolMenu.hidden) {
+      if (event.key==='ArrowDown') openSymbols(tools[symbolTool]);
+      else if (event.key==='ArrowUp') openSymbols(symbolItems[last]);
+      else return;
+    } else {
+      switch (event.key) {
+        case 'ArrowDown': symbolItems[(index+1)%symbolItems.length].focus(); break;
+        case 'ArrowUp': symbolItems[index<=0?last:index-1].focus(); break;
+        case 'Home': symbolItems[0].focus(); break;
+        case 'End': symbolItems[last].focus(); break;
+        case 'Tab': closeSymbols(true); return;
+        default: return;
+      }
+    }
+    event.preventDefault();
+  });
+  document.addEventListener('pointerdown',dismissSymbols,true);
+  document.addEventListener('keydown',dismissTooltip,true);
   actions.minus.addEventListener('click',()=>setZoom(1/1.2));
   actions.plus.addEventListener('click',()=>setZoom(1.2));
   actions.fit.addEventListener('click',()=>setZoom(null));
@@ -639,26 +763,32 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   });
   root.addEventListener('copy',event=>{
     if (!page || event.defaultPrevented || isInput(event.target) || !event.clipboardData) return;
+    if (!symbolMenu.hidden) {event.preventDefault(); return;}
     const token=copy();
     if (!token) return;
     event.clipboardData.setData('text/plain',token);
     event.preventDefault();
   });
   root.addEventListener('paste',event=>{
-    if (!page || !clipboard || event.defaultPrevented || isInput(event.target)) return;
+    if (!page || event.defaultPrevented || isInput(event.target)) return;
+    if (!symbolMenu.hidden) {event.preventDefault(); return;}
+    if (!clipboard) return;
     const files=Array.from(event.clipboardData?.files ?? []);
     if (files.some(file=>file.type.startsWith('image/')) || event.clipboardData?.getData('text/plain')!==clipboard.token) return;
     event.preventDefault();
     paste();
   });
   root.addEventListener('keydown',event=>{
-    if (!page || event.defaultPrevented || event.isComposing ||
+    if (!page || event.defaultPrevented || event.isComposing || event.keyCode===229 ||
         isInput(event.target)) return;
     const key=event.key.toLowerCase();
     let handled=true;
-    if (event.ctrlKey && key==='z') goHistory(event.shiftKey?'redo':'undo');
+    if (!symbolMenu.hidden) {
+      if (key==='escape') closeSymbols(true);
+      else handled=event.ctrlKey && ['c','v','z','y'].includes(key);
+    } else if (event.ctrlKey && key==='z') goHistory(event.shiftKey?'redo':'undo');
     else if (event.ctrlKey && key==='y') goHistory('redo');
-    else if (!event.ctrlKey && !event.altKey && key==='t') changeMode('text');
+    else if (!event.ctrlKey && !event.altKey && !event.metaKey && key==='t') changeMode('text');
     else if (key==='delete' && selected()) deleteItem(selected());
     else if (key==='escape' && (drag || selected() || mode!=='select')) {
       changeMode('select');
@@ -703,6 +833,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     if (next) pageHistories.delete(next.id);
     page=next?structuredClone(next):null;
     if (!same) {
+      closeSymbols();
       selectedId=null;
       mode='select';
       fitting=true;
@@ -729,6 +860,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     flush();
     destroyed=true;
     resize.disconnect();
+    document.removeEventListener('pointerdown',dismissSymbols,true);
+    document.removeEventListener('keydown',dismissTooltip,true);
     rendering?.abort();
     root.remove();
   }};

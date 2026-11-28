@@ -40,6 +40,8 @@
   padding-left: 8px;
   border-left: 1px solid var(--edit-border);
 }
+.score-editor__bar--tools { gap: 5px; }
+.score-editor__bar--tools .score-editor__cluster { gap: 2px; }
 .score-editor button,
 .score-editor select,
 .score-editor input:not([type=checkbox]) {
@@ -61,6 +63,88 @@
 .score-editor button:disabled,
 .score-editor input:disabled { opacity: .55; cursor: default; }
 .score-editor :focus-visible { outline: 2px solid var(--edit-accent); outline-offset: 1px; }
+.score-editor .score-editor__icon-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.score-editor .score-editor__icon-button[aria-expanded=true]:not([aria-pressed=true]) {
+  background: var(--hover, #edf0f5);
+}
+.score-editor__icon-button[aria-pressed=true]::before {
+  content: '';
+  position: absolute;
+  inset-inline: 33%;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.score-editor .score-editor__icon-button:disabled { opacity: 1; }
+.score-editor__icon-button svg { pointer-events: none; }
+.score-editor__icon-button:disabled svg { opacity: .45; }
+.score-editor__icon-button::after {
+  pointer-events: none;
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  z-index: 3;
+  width: max-content;
+  max-width: var(--tooltip-room, 200px);
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: var(--edit-ink);
+  color: var(--paper, white);
+  font-size: 12px;
+  font-weight: 400;
+}
+.score-editor__icon-button[data-tooltip-end]::after { right: 0; left: auto; }
+.score-editor__icon-button:is(:hover,:focus-visible):not([data-tooltip-dismissed])::after { content: attr(data-tooltip); }
+.score-editor__bar--tools[data-tooltip-input=pointer]:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after,
+.score-editor__bar--tools[data-tooltip-input=focus]:has([data-tooltip]:focus-visible) [data-tooltip]:not(:focus-visible)::after,
+.score-editor__bar--tools:has([aria-expanded=true]) .score-editor__icon-button::after { content: none; }
+.score-editor__icon { flex: none; display: block; width: 20px; height: 20px; }
+.score-editor__chevron { width: 12px; height: 12px; }
+.score-editor__symbols { position: relative; }
+.score-editor .score-editor__symbol-button { width: 44px; gap: 2px; }
+.score-editor__symbol-menu {
+  display: grid;
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 4;
+  min-width: 137px;
+  padding: 4px;
+  border: 1px solid var(--edit-border);
+  border-radius: 7px;
+  background: var(--paper, white);
+  box-shadow: 0 3px 12px #34405524;
+}
+.score-editor .score-editor__symbol-menu button {
+  display: grid;
+  grid-template-columns: 20px 1fr 14px;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 3px 7px;
+  border: 0;
+  font-weight: 400;
+  text-align: start;
+  white-space: nowrap;
+}
+.score-editor__symbol-check { width: 14px; height: 14px; visibility: hidden; }
+.score-editor .score-editor__symbol-menu [aria-checked=true] {
+  color: var(--accent-ink, #344978);
+  background: var(--accent-surface, #dfe6f6);
+}
+.score-editor__symbol-menu [aria-checked=true] .score-editor__symbol-check { visibility: visible; }
 .score-editor label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .score-editor label + label { margin-left: 5px; }
 .score-editor label :is(input,select) { font-size: 13px; font-weight: 400; }
@@ -160,6 +244,6 @@
 
 @media (max-width: 850px) {
   .score-editor__bar { padding: 5px 8px; }
-  .score-editor__cluster { display: contents; }
+  .score-editor__bar--options .score-editor__cluster { display: contents; }
   .score-editor__viewport { padding: 14px; }
 }
