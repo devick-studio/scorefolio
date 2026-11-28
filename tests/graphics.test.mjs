@@ -71,6 +71,29 @@ async function samplePdf() {
   return document.save();
 }
 
+test('형광펜의 획과 점은 출력 PDF의 검은 악보 잉크를 보존한다', async () => {
+  const raster = createCanvas(100, 100), ink = raster.getContext('2d');
+  ink.fillStyle = 'white';
+  ink.fillRect(0, 0, 100, 100);
+  ink.fillStyle = 'black';
+  ink.fillRect(20, 0, 5, 100);
+  const source = {...score, x:0, y:0, w:100, h:100, nativeWidth:100, nativeHeight:100, crop:{x:0,y:0,w:100,h:100}};
+  const highlight = {kind:'highlight', parentId:score.id, color:'#ffff00', size:12, opacity:.7};
+  const items = [source, {...highlight, points:[[8,30],[90,30]]}, {...highlight, points:[[23,50]]},
+    {...highlight, kind:'pen', points:[[8,70],[90,70]]}];
+  const bytes = await exportPdf([{items}], async()=>({bytes:raster.toBuffer('image/png'), mime:'image/png'}));
+  const pdf = await getDocument({data:bytes}).promise;
+  try {
+    const page = await pdf.getPage(1), ctx = createCanvas(596,842).getContext('2d');
+    await page.render({canvasContext:ctx,viewport:page.getViewport({scale:1})}).promise;
+    const pixel = (x,y)=>[...ctx.getImageData(x,y,1,1).data].slice(0,3);
+    assert.deepEqual(pixel(22,30),[0,0,0]);
+    assert.deepEqual(pixel(22,50),[0,0,0]);
+    assert.ok(pixel(55,30)[2]<100);
+    assert.ok(pixel(22,70)[0]>150);
+  } finally {await pdf.loadingTask.destroy();}
+});
+
 test('파트 도장 세 모양의 텍스트와 악보 여백의 테두리를 PDF에 보존한다', async () => {
   const item={kind:'part',stampStyle:'outline',notation:'letters',text:'A',x:0,y:0,parentId:score.id};
   const pages=[{key:'D',items:[score,item,

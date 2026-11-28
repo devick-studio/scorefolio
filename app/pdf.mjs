@@ -10,6 +10,7 @@ import {
   rectangle,
   clip,
   endPath,
+  BlendMode,
   LineCapStyle,
   setLineJoin,
   LineJoinStyle
@@ -251,9 +252,10 @@ async function paintMark(page, item, getFont) {
     });
     return;
   }
+  const blendMode = item.kind === 'highlight' ? BlendMode.Multiply : undefined;
   const points = strokePoints(item);
   if (points.length === 1) {
-    page.drawCircle({ x: points[0][0], y: points[0][1], size: size / 2, color: pigment, opacity });
+    page.drawCircle({ x: points[0][0], y: points[0][1], size: size / 2, color: pigment, opacity, blendMode });
     return;
   }
   const path = 'M ' + points.map(p => p.join(' ')).join(' L ');
@@ -264,6 +266,7 @@ async function paintMark(page, item, getFont) {
     borderColor: pigment,
     borderOpacity: opacity,
     borderWidth: size,
+    blendMode,
     borderLineCap: LineCapStyle.Round
   });
 }

@@ -67,6 +67,19 @@ async function checkWindow() {
   assert.deepEqual(sample(150, 100), [0, 0, 255]);
   assert.ok(sample(53, 72).every(v => Math.abs(v - 128) <= 1));
   assert.deepEqual(sample(158, 100), [255, 0, 0]);
+  await win.webContents.executeJavaScript(`(async()=>{
+    const {renderPage}=await import(${JSON.stringify(moduleUrl)});
+    const page={items:[{kind:'mask',x:20,y:20,w:5,h:100,color:'#000000'},
+      {kind:'highlight',points:[[8,30],[90,30]],color:'#ffff00',size:12,opacity:.7},
+      {kind:'highlight',points:[[23,50]],color:'#ffff00',size:12,opacity:.7}]};
+    await renderPage(document.querySelector('svg'),page,async()=>{});
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+  })()`);
+  const highlighted=await win.webContents.capturePage(), bitmap=highlighted.toBitmap();
+  const screenPixel=(x,y)=>[...bitmap.subarray((y*highlighted.getSize().width+x)*4,(y*highlighted.getSize().width+x)*4+3)].reverse();
+  assert.deepEqual(screenPixel(22,30),[0,0,0]);
+  assert.deepEqual(screenPixel(22,50),[0,0,0]);
+  assert.ok(screenPixel(55,30)[2]<100);
   const header = await win.webContents.executeJavaScript(`(async()=>{
     const api=await import(${JSON.stringify(moduleUrl)}),svg=document.querySelector('svg');
     const page={items:[],key:'D♭',form:'전주 → 1절 → 후렴 [피아노와 함께] → 2절 → 후렴 [목소리만] → 브리지 → 후렴 → 마지막 종지'};

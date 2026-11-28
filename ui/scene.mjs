@@ -246,6 +246,7 @@ export async function renderPage(svg, page, getAsset, options = {}) {
   for (const { item, owner } of pageLayers(page, pageLabels(page, headerMeasure))) {
     if (options.signal?.aborted || pendingRender.get(svg) !== revision) return;
     const group = element('g');
+    if (item.kind === 'highlight') group.style.mixBlendMode = 'multiply';
     if (owner) group.setAttribute('transform', 'matrix(' + scoreMatrix(owner).join(' ') + ')');
     if (owner && item.kind !== 'part') {
       if (!clips.has(owner.id)) {
