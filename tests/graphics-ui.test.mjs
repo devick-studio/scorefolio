@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +20,18 @@ async function checkWindow() {
   });
   await win.loadFile(join(process.env.GRAPHICS_TEST_DIR, 'scene.html'));
   const moduleUrl = new URL('../ui/scene.mjs', import.meta.url).href;
+  const protectedErrors = await win.webContents.executeJavaScript(`(async () => {
+    const {inspectAsset} = await import(${JSON.stringify(moduleUrl)});
+    const errors = [];
+    for (const name of ['owner-protected.pdf','open-protected.pdf']) {
+      const bytes = new Uint8Array(await (await fetch('./' + name)).arrayBuffer());
+      try { await inspectAsset(bytes, 'application/pdf'); errors.push(''); }
+      catch (error) { errors.push(error.message); }
+    }
+    return errors;
+  })()`);
+  assert.match(protectedErrors[0], /암호화된 PDF/);
+  assert.equal(protectedErrors[1], protectedErrors[0]);
   const result = await win.webContents.executeJavaScript(`(async () => {
     const {renderPage,inspectAsset}=await import(${JSON.stringify(moduleUrl)});
     const bytes=new Uint8Array(await (await fetch('./fixture.pdf')).arrayBuffer());
@@ -83,6 +95,9 @@ if (process.versions.electron) {
       const { rm } = await import('node:fs/promises');
       await rm(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
     });
+    for (const file of ['owner-protected.pdf', 'open-protected.pdf']) {
+      await copyFile(new URL('./fixtures/' + file, import.meta.url), join(dir, file));
+    }
     const pdf = await PDFDocument.create();
     const p = pdf.addPage([150, 140]);
     p.setCropBox(12, 18, 80, 100);

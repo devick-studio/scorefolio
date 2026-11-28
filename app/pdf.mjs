@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import {
   PDFDocument,
+  EncryptedPDFError,
   rgb,
   pushGraphicsState,
   popGraphicsState,
@@ -264,9 +265,19 @@ export async function exportPdf(pages, getAsset) {
     const source = await getAsset(id),
       bytes = new Uint8Array(source.bytes);
     let asset;
-    if (source.mime === 'application/pdf')
-      asset = { pdf: await PDFDocument.load(bytes), bytes, pages: new Map() };
-    else if (source.mime === 'image/png') asset = { image: await doc.embedPng(bytes), orientation: 1 };
+    if (source.mime === 'application/pdf') {
+      try {
+        asset = { pdf: await PDFDocument.load(bytes), bytes, pages: new Map() };
+      } catch (error) {
+        // pdf-lib 1.17은 EncryptedPDFError의 프로토타입을 일반 Error로 반환한다.
+        if (error.message === new EncryptedPDFError().message) {
+          throw new Error(
+            '악보집에 암호화된 PDF가 있습니다. 보호 설정이 없는 원본으로 교체한 후 다시 내보내세요.'
+          );
+        }
+        throw error;
+      }
+    } else if (source.mime === 'image/png') asset = { image: await doc.embedPng(bytes), orientation: 1 };
     else if (source.mime === 'image/jpeg')
       asset = { image: await doc.embedJpg(bytes), orientation: jpegOrientation(bytes) };
     else throw new Error('지원하는 원본은 PDF, PNG, JPEG입니다.');

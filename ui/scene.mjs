@@ -21,8 +21,10 @@ const previewCaches = new WeakMap();
 const loadedFonts = new Map();
 let nextClip = 0;
 
-function openPdf(bytes) {
-  return pdfjs.getDocument({
+const protectedPdfMessage = '암호화된 PDF입니다. 보호 설정이 없는 원본을 선택하세요.';
+
+async function openPdf(bytes) {
+  const task = pdfjs.getDocument({
     data: new Uint8Array(bytes),
     cMapUrl: new URL('cmaps/', pdfDir).href,
     cMapPacked: true,
@@ -30,7 +32,14 @@ function openPdf(bytes) {
     wasmUrl: new URL('wasm/', pdfDir).href,
     iccUrl: new URL('iccs/', pdfDir).href,
     isEvalSupported: false
-  }).promise;
+  });
+  try {
+    return await task.promise;
+  } catch (error) {
+    await task.destroy();
+    if (error instanceof pdfjs.PasswordException) throw new Error(protectedPdfMessage);
+    throw error;
+  }
 }
 
 function imageType(mime) {
@@ -49,6 +58,8 @@ export async function inspectAsset(bytes, mime) {
   }
   const document = await openPdf(bytes);
   try {
+    const { info } = await document.getMetadata();
+    if (info.EncryptFilterName) throw new Error(protectedPdfMessage);
     const pages = [];
     for (let i = 1; i <= document.numPages; i++) {
       const page = await document.getPage(i);

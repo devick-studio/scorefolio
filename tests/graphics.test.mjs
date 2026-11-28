@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { exportPdf } from '../app/pdf.mjs';
 import { inversePoint, scoreMatrix, transformPoint } from '../domain/geometry.mjs';
 import test from 'node:test';
@@ -246,4 +247,13 @@ test('31줄 송폼을 모두 담고 악보 기본 배치의 최상단 한계를 
   const labels = pageLabels({ form }, (text, size) => text.length * size);
   assert.equal(labels[0].text, form);
   assert.ok(headerBottom(labels) <= A4.height - 96, '악보용 96pt를 남겨야 한다');
+});
+test('과거 콘티의 암호화된 원본은 한국어로 이유를 안내하고 출력을 중단한다', async () => {
+  for (const file of ['owner-protected.pdf', 'open-protected.pdf']) {
+    const bytes = await readFile(new URL('./fixtures/' + file, import.meta.url));
+    await assert.rejects(
+      exportPdf([{ items: [score] }], async () => ({ bytes, mime: 'application/pdf' })),
+      /암호화된 PDF/
+    );
+  }
 });
