@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canChangeParent, cropScore, editorHistory, moveItem, pasteItems, resizeMask, resizeScore, scoreAt, stampPoints, switchParent } from '../domain/editor.mjs';
+import { canChangeParent, cropScore, cropScoreHandle, editorHistory, moveItem, pasteItems, recoverScores, resizeMask, resizeScore, scoreAt, stampPoints, switchParent } from '../domain/editor.mjs';
 import { scoreMatrix, transformPoint } from '../domain/geometry.mjs';
 
 const score={id:'score',kind:'score',nativeWidth:120,nativeHeight:100,x:30,y:20,w:100,h:80,angle:90,crop:{x:10,y:20,w:100,h:80}};
@@ -21,6 +21,42 @@ test('회전된 악보를 자른 뒤 연결 마킹은 기존 원본 위치에 �
   near(position(cropped,50,50),position(score,50,50));
   assert.equal(scoreAt([cropped],position(score,20,30)),undefined);
   assert.equal(scoreAt([cropped],position(score,55,50)).id,score.id);
+});
+
+test('회전된 악보의 모서리 핸들 자르기는 반대편과 원본 좌표를 고정한다',()=>{
+  const cropped=cropScoreHandle(score,'ne',position(score,90,40));
+  near(cropped.crop,{x:10,y:40});
+  near({x:cropped.crop.w,y:cropped.crop.h},{x:80,y:60});
+  near(position(cropped,20,50),position(score,20,50));
+  near(position(cropped,10,100),position(score,10,100));
+});
+
+test('변 핸들 자르기는 한 축만 변경하고 현재 자르기 바깥으로 확장하지 않는다',()=>{
+  const cropped=cropScoreHandle(score,'e',position(score,80,40));
+  assert.deepEqual(cropped.crop,{x:10,y:20,w:70,h:80});
+  assert.equal(cropScoreHandle(score,'w',position(score,0,60)),score);
+  const minimum=cropScoreHandle(score,'w',position(score,120,60));
+  assert.equal(minimum.w,4);
+  near(position(minimum,110,60),position(score,110,60));
+});
+
+test('페이지 밖 또는 가장자리에 스친 악보를 회전·자르기·마킹을 유지해 복구한다',()=>{
+  const outside={...score,x:-280};
+  const edge={...score,id:'edge',x:579,y:750};
+  const corner={...score,id:'corner',w:150,h:20,x:-115,y:-61,angle:-45};
+  const visible={...score,id:'visible',x:-30};
+  const before=[outside,line,edge,corner,visible,text];
+  const restored=recoverScores(before);
+  for (const index of [0,2,3]) {
+    const item=restored[index];
+    const original=before[index];
+    assert.deepEqual(item,{...original,x:item.x,y:item.y});
+    const center={x:item.x+item.w/2,y:item.y+item.h/2};
+    assert.equal(scoreAt([item],center),item);
+    assert.ok(center.x>16 && center.x<579 && center.y>16 && center.y<825);
+  }
+  for (const index of [1,4,5]) assert.equal(restored[index],before[index]);
+  assert.equal(recoverScores(restored),restored);
 });
 
 test('회전된 크기 조절에서 반대쪽 고정점과 비율을 유지한다',()=>{

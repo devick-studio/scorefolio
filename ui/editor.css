@@ -129,7 +129,7 @@
 }
 .score-editor .score-editor__symbol-menu button {
   display: grid;
-  grid-template-columns: 20px 1fr 14px;
+  grid-template-columns: 20px 1fr 12px 14px;
   align-items: center;
   gap: 7px;
   min-height: 32px;
@@ -139,6 +139,7 @@
   text-align: start;
   white-space: nowrap;
 }
+.score-editor__symbol-menu kbd { color: var(--edit-muted); font: inherit; font-size: 12px; }
 .score-editor__symbol-check { width: 14px; height: 14px; visibility: hidden; }
 .score-editor .score-editor__symbol-menu [aria-checked=true] {
   color: var(--accent-ink, #344978);

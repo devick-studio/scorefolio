@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
 
-test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변환을 수행한다',{timeout:35000},async()=>{
+test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변환을 수행한다',{timeout:55000},async t=>{
   const dir=await mkdtemp(join(tmpdir(),'scorefolio-editor-'));
   let app;
   try {
@@ -21,7 +21,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     const cssUrl=new URL('../ui/editor.css',import.meta.url).href;
     await writeFile(join(dir,'editor.html'),`<!doctype html><meta charset="utf-8">
       <link rel="stylesheet" href="${cssUrl}">
-      <body style="margin:0"><div id="editor" style="height:100vh"></div><script type="module">
+      <body style="margin:0"><button id="page-list" style="position:absolute;left:-100px">다른 페이지</button><div id="editor" style="height:100vh"></div><script type="module">
         import {mountEditor} from ${JSON.stringify(editorUrl)};
         const score={id:'sample',kind:'score',entryId:'sample-entry',sourcePage:0,assetId:'a',nativeWidth:100,nativeHeight:100,
           x:100,y:140,w:360,h:400,angle:0,crop:{x:0,y:0,w:100,h:100}};
@@ -75,12 +75,162 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       const p=await at(x,y);
       await win.mouse.click(p.x,p.y,{clickCount:count});
     };
-    const drag=async(x1,y1,x2,y2)=>{
+    const beginDrag=async(x1,y1,x2,y2)=>{
       const a=await at(x1,y1);
       const b=await at(x2,y2);
       await win.mouse.move(a.x,a.y); await win.mouse.down();
-      await win.mouse.move(b.x,b.y,{steps:8}); await win.mouse.up();
+      await win.mouse.move(b.x,b.y,{steps:8});
     };
+    const drag=async(...points)=>{await beginDrag(...points); await win.mouse.up();};
+    const initial=await current();
+    const show=async next=>win.evaluate(page=>{window.snapshot=page; editor.show(page);},next);
+
+    await t.test('Shift로 악보의 변 핸들을 드래그하면 이미지의 해당 변을 자른다',async()=>{
+      await show({...initial,id:'shift-crop'});
+      await score.waitFor();
+      await click(280,340);
+      await win.keyboard.down('Shift');
+      try { await drag(460,340,380,360); }
+      finally { await win.keyboard.up('Shift'); }
+      const [cropped]=(await current()).items;
+      assert.ok(Math.abs(cropped.w-280)<2);
+      assert.ok(Math.abs(cropped.crop.w-(280/360*100))<1);
+      assert.deepEqual([cropped.x,cropped.y,cropped.h],[100,140,400]);
+      await button('실행 취소').click();
+      assert.deepEqual((await current()).items,initial.items);
+    });
+
+    await t.test('현재 페이지 밖의 여러 악보를 한 번에 복구하고 취소한다',async()=>{
+      const start=initial.items[0];
+      const before=[{...start,x:-500,angle:25,crop:{x:12,y:15,w:78,h:80}},
+        {id:'mark',kind:'pen',parentId:start.id,points:[[30,30],[50,60]]},
+        {...start,id:'second',x:590,y:235},{...start,id:'visible',x:90,y:230}];
+      await show({...initial,id:'recovery',items:before});
+      const recovery=button('페이지 밖 악보 복구');
+      await recovery.click({timeout:1800});
+      const after=(await current()).items;
+      for (const i of [0,2]) {
+        assert.notEqual(after[i].x,before[i].x);
+        assert.deepEqual(after[i],{...before[i],x:after[i].x,y:after[i].y});
+      }
+      assert.deepEqual([after[1],after[3]],[before[1],before[3]]);
+      assert.equal(await recovery.isHidden(),true);
+      await button('실행 취소').click();
+      assert.deepEqual((await current()).items,before);
+      assert.equal(await recovery.isVisible(),true);
+    });
+
+    await t.test('캔버스 단축키가 도구를 전환하고, 입력·IME 조합·페이지 목록은 보호한다',async()=>{
+      await show({...initial,id:'tool-keys'});
+      for (const [key,name] of [['b','펜'],['h','형광펜'],['e','지우개'],['m','가림'],['v','선택'],['t','텍스트']]) {
+        await viewport.press(key);
+        assert.equal(await button(name).getAttribute('aria-pressed'),'true',name);
+        assert.equal(await button(name).getAttribute('aria-keyshortcuts'),key.toUpperCase());
+      }
+      await click(200,300);
+      await field.press('v');
+      assert.equal(await field.inputValue(),'v');
+      assert.equal(await button('텍스트').getAttribute('aria-pressed'),'true');
+      await field.press('Escape');
+      await win.locator('#page-list').press('b');
+      assert.equal(await button('텍스트').getAttribute('aria-pressed'),'true');
+      await viewport.dispatchEvent('keydown',{key:'ㅠ',code:'KeyB',isComposing:true});
+      assert.equal(await button('텍스트').getAttribute('aria-pressed'),'true');
+      await viewport.dispatchEvent('keydown',{key:'ㅠ',code:'KeyB'});
+      assert.equal(await button('펜').getAttribute('aria-pressed'),'true');
+      await viewport.press('Control+v');
+      assert.equal(await button('펜').getAttribute('aria-pressed'),'true');
+      for (const [key,name] of [['s','슬래시'],['x','X'],['a','화살표'],['u','화살표']]) {
+        await viewport.press(key);
+        assert.match(await symbols.getAttribute('aria-description'),new RegExp(name));
+        assert.equal(await symbols.getAttribute('aria-pressed'),'true');
+      }
+      await symbols.press('ArrowDown');
+      await symbol('화살표').press('s');
+      assert.equal(await symbols.getAttribute('aria-expanded'),'false');
+      assert.match(await symbols.getAttribute('aria-description'),/슬래시/);
+      await viewport.press('v');
+      await click(220,220);
+      await viewport.press('c');
+      assert.equal(await button('자르기').getAttribute('aria-pressed'),'true');
+    });
+
+    await t.test('펜과 형광펜은 이동 중 Shift 입력에 따라 자유형과 직선을 전환한다',async()=>{
+      await show({...initial,id:'stroke'});
+      for (const name of ['펜','형광펜']) {
+        await button(name).click();
+        await beginDrag(220,220,280,242);
+        try {
+          const preview=win.locator('.score-editor__overlay polyline');
+          assert.ok((await preview.getAttribute('points')).split(' ').length>2);
+          await win.keyboard.down('Shift');
+          assert.equal((await preview.getAttribute('points')).split(' ').length,2);
+        } finally {
+          await win.mouse.up();
+          await win.keyboard.up('Shift');
+        }
+        assert.equal((await current()).items.at(-1).points.length,2);
+      }
+    });
+
+    await t.test('연결된 텍스트는 포인터를 따라 이동하고 Esc로 원위치에 돌아온다',async()=>{
+      const before=[{...initial.items[0],angle:25},
+        {id:'moving-text',kind:'text',parentId:'sample',x:30,y:30,font:'나눔고딕',size:8,text:'드래그 중 가사'}];
+      await show({...initial,id:'text-drag',items:before});
+      const textNode=win.locator('.score-editor__art [data-id="moving-text"] text');
+      await textNode.waitFor();
+      const point=await textNode.evaluate(node=>{
+        const box=node.getBBox();
+        const matrix=node.getScreenCTM();
+        return new DOMPoint(box.x+box.width/2,box.y+box.height/2).matrixTransform(matrix).toJSON();
+      });
+      const readText=()=>textNode.evaluate(node=>{
+        const matrix=node.getScreenCTM();
+        return {x:matrix.e,y:matrix.f,visibility:getComputedStyle(node).visibility};
+      });
+      const origin=await readText();
+      await win.mouse.move(point.x,point.y);
+      await win.mouse.down();
+      try {
+        await win.mouse.move(point.x+38,point.y+27,{steps:4});
+        const during=await readText();
+        assert.equal(during.visibility,'visible');
+        assert.ok(Math.abs(during.x-origin.x-38)<1 && Math.abs(during.y-origin.y-27)<1);
+        assert.deepEqual((await current()).items,before);
+      } finally {
+        await win.keyboard.press('Escape');
+        await win.mouse.up();
+      }
+      assert.deepEqual(await readText(),origin);
+      assert.deepEqual((await current()).items,before);
+      await win.mouse.move(point.x,point.y);
+      await win.mouse.down();
+      await win.mouse.move(point.x+38,point.y+27,{steps:4});
+      await win.mouse.up();
+      const [,moved]=(await current()).items;
+      assert.notEqual(moved.x,before[1].x);
+      assert.deepEqual(moved,{...before[1],x:moved.x,y:moved.y});
+      await button('실행 취소').click();
+      assert.deepEqual((await current()).items,before);
+    });
+
+    await t.test('페이지의 송폼 서식을 바꾼 뒤 마킹을 추가해도 새 서식이 유지된다',async()=>{
+      const before={...initial,id:'header-style',form:'1절'};
+      const header=canvas.locator('g:not([data-id]) > text');
+      await show(before);
+      await header.waitFor();
+      const headerStyles={form:{font:'나눔명조',size:22,color:'#102030'}};
+      await show({...before,headerStyles});
+      await win.waitForFunction(()=>document.querySelector('.score-editor__art g:not([data-id]) > text')
+        ?.getAttribute('fill')==='#102030',null,{timeout:1800});
+      await button('펜').click();
+      await drag(220,220,280,242);
+      assert.deepEqual((await current()).headerStyles,headerStyles);
+      assert.equal((await current()).items.length,2);
+      assert.equal(await header.getAttribute('fill'),'#102030');
+    });
+    await show(initial);
+    await score.waitFor();
 
     assert.equal(await symbols.count(),1);
     const markingTools=win.getByRole('group',{name:'마킹 도구',exact:true});
@@ -228,8 +378,9 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     await win.getByLabel('악보에 연결',{exact:true}).check();
     await drag(230,280,290,305);
     await button('형광펜').click();
-    await win.getByRole('combobox',{name:'획 모양',exact:true}).selectOption('straight');
-    await drag(210,340,320,350);
+    await win.keyboard.down('Shift');
+    try { await drag(210,340,320,350); }
+    finally { await win.keyboard.up('Shift'); }
     page=await current();
     assert.equal(page.items[3].kind,'mask');
     assert.equal(page.items[4].kind,'highlight');
@@ -317,7 +468,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal((await current()).items.at(-1).kind,'line');
     }
     await button('펜').click();
-    await win.getByRole('combobox',{name:'획 모양',exact:true}).selectOption('free');
+    assert.equal(await win.getByRole('combobox',{name:'획 모양',exact:true}).count(),0);
     await drag(40,720,160,745);
     const stroke=(await current()).items.at(-1);
     assert.equal(stroke.kind,'pen');
