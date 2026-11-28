@@ -37,7 +37,7 @@
     },
     "win": {
       "target": "nsis",
-      "signAndEditExecutable": false,
+      "signExecutable": false,
       "icon": "assets/scorefolio.ico"
     },
     "nsis": {
@@ -46,6 +46,12 @@
       "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": false
     },
-    "npmRebuild": false
+    "npmRebuild": false,
+    "extraResources": [
+      {
+        "from": "assets/licenses",
+        "to": "licenses"
+      }
+    ]
   }
 }
