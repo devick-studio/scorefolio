@@ -1,4 +1,4 @@
-import { A4, inversePoint, markStyle, scoreMatrix, sourceCrop, transformPoint } from './geometry.mjs';
+import { A4, inversePoint, markStyle, scoreMatrix, sourceCrop, strokePoints, transformPoint } from './geometry.mjs';
 import {defaultPlacement} from './document.mjs';
 
 const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
@@ -157,11 +157,16 @@ export function switchParent(item,previous,next) {
   if (item.parentId===(next?.id ?? null)) return item;
   const convert=point=>localPoint(next,pagePoint(previous,point));
   const converted={...item,parentId:next?.id ?? null};
-  const size=item.kind==='part'?markStyle(item).size:item.size;
+  const size=item.kind==='mask'?item.size:markStyle(item).size;
   if (size!==undefined) converted.size=size*markingScale(previous)/markingScale(next);
-  if (item.points) {
+  if (item.points?.length) {
     converted.points=points(item,convert);
     return converted;
+  }
+  if (['line','pen','highlight'].includes(item.kind)) {
+    const [[x,y],[endX,endY]]=strokePoints(item);
+    const start=convert({x,y}),end=convert({x:endX,y:endY});
+    return {...converted,...start,w:end.x-start.x,h:end.y-start.y};
   }
   if (item.kind==='mask') {
     const xs=[item.x,item.x+item.w];
@@ -182,7 +187,7 @@ export function moveItem(item,parent,from,to) {
   const dx=last.x-first.x;
   const dy=last.y-first.y;
   const translate=({x,y})=>({x:x+dx,y:y+dy});
-  if (item.points) return {...item,points:points(item,translate)};
+  if (item.points?.length) return {...item,points:points(item,translate)};
   return {...item,...translate(item)};
 }
 

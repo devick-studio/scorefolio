@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canChangeParent, cropScore, cropScoreHandle, editorHistory, moveItem, moveSelection, pasteItems, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, stampPoints, switchParent } from '../domain/editor.mjs';
-import { scoreMatrix, transformPoint } from '../domain/geometry.mjs';
+import { scoreMatrix, strokePoints, transformPoint } from '../domain/geometry.mjs';
 
 const score={id:'score',kind:'score',nativeWidth:120,nativeHeight:100,x:30,y:20,w:100,h:80,angle:90,crop:{x:10,y:20,w:100,h:80}};
 const line={id:'line',kind:'line',parentId:'score',points:[[20,30],[50,50]],size:3};
@@ -123,6 +123,22 @@ test('서로 다른 악보의 마킹을 다른 페이지에 붙이면 각 원본
     const original=position(parent,...line.points[0]);
     assert.equal(copies[index].parentId,null);
     near({x:copies[index].points[0][0],y:copies[index].points[0][1]},{x:original.x+9,y:original.y+9});
+  }
+});
+
+test('구형 선의 시작점과 끝점이 그룹 이동 및 다른 장 붙이기에서 같은 변환을 따른다',()=>{
+  const owner={...score,w:200,h:160};
+  for(const shape of [{},{points:[]}]){
+    const old={id:'old',kind:'line',x:10,y:20,w:30,h:0,parentId:owner.id,...shape};
+    const [copy]=pasteItems({items:[old],parents:[owner]},[]);
+    const moved=moveSelection([owner,old],new Set(['old']),{x:0,y:0},{x:9,y:9},true).items[1];
+    assert.equal(copy.size,4);
+    for(const [i,[x,y]] of strokePoints(old).entries()){
+      const original=position(owner,x,y),expected={x:original.x+9,y:original.y+9};
+      const [px,py]=strokePoints(copy)[i];
+      near({x:px,y:py},expected);
+      near(position(owner,...strokePoints(moved)[i]),expected);
+    }
   }
 });
 
