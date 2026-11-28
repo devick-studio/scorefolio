@@ -11,7 +11,7 @@ WPF는 Windows 입력과 설치 환경에 적합하지만 PDF 페이지 재사�
 - 메인은 로컬 파일 대화상자, SQLite, 백업·복원을 소유한다. 격리된 렌더러에는 필요한 명령만 전달한다. 외부 페이지 이동과 새 창은 차단한다.
 - 원본을 SHA-256 키로 식별하고 불변 BLOB으로 보관한다. 같은 내용을 중복 복제하지 않는다. 새 원본을 초안에 넣더라도 라이브러리 항목을 만드는 시점은 콘티 저장 트랜잭션이다. 한 시점의 DB 복사본을 백업하고 복원을 시작하기 전에 무결성과 원본 해시를 검증한다.
 - 콘티 문서에는 id, title, date, time, type, status, entries, pages가 있다. 각 entry에는 영속적인 id, songId, arrangementId, versionId와 title, tags, label, originalKey, key, assetId가 있다. 새 식별자는 초안에서 발급한다. 편곡의 특정 버전과 예배 페이지를 복사해 이력을 재현한다. 삭제는 참조하는 원본을 보존한다.
-- 페이지는 {id, form, key, items}이고 크기는 A4 595.28 × 841.89 pt이다. items는 뒤에서 앞으로 그린다. 악보는 {id,kind:'score',entryId,assetId,sourcePage,nativeWidth,nativeHeight,x,y,w,h,angle,crop}이다. sourcePage는 0부터 시작한다. crop은 원본 좌표의 {x,y,w,h}, x,y,w,h는 자른 결과의 페이지 배치, angle은 배치 사각형 중심 기준 시계 방향 각도이다.
+- 페이지는 {id, form, key, items}이고 크기는 A4 595.28 × 841.89 pt이다. items는 배열의 0번부터 차례로 그린다. 마지막 요소가 전경이다. 부모의 변환·클리핑을 각 마킹에 적용해 연결 여부에 따라 겹침 순서가 달라지지 않게 한다. 악보는 {id,kind:'score',entryId,assetId,sourcePage,nativeWidth,nativeHeight,x,y,w,h,angle,crop}이다. sourcePage는 0부터 시작한다. crop은 원본 좌표의 {x,y,w,h}, x,y,w,h는 자른 결과의 페이지 배치, angle은 배치 사각형 중심 기준 시계 방향 각도이다.
 - 마킹에는 id, kind('text','line','pen','highlight','mask'), parentId(미연결 시 null), x,y,w,h, text, points([[x,y],…]), color, opacity, size, font가 필요한 만큼 들어간다. 연결 마킹은 회전 보정된 원본의 좌표를 사용하고 독립 마킹은 페이지 좌표를 사용한다. 자르기·이동·회전 변환과 클립을 렌더·출력에서 동일하게 적용한다. 송폼과 키는 페이지 독립 표시이고 메들리에서 한 세트만 그린다.
 - 콘티를 기본 화면으로 삼는다. 왼쪽에서 예배·곡과 페이지를 선택하고 중앙에서 편집한다. 도구 옆 한국어 이름, 현재 활성 상태, 키보드 초점과 작업 결과를 표시한다. 악보지는 밝게 유지하고 텍스트 편집에서 앱 단축키가 입력을 가로채지 않도록 한다.
 - 첫 버전의 고정 인터페이스는 새 원본 가져오기, 편곡·버전 스냅샷 만들기와 불러오기, 편집 문서 교체, 현재 페이지 렌더링, 콘티 PDF 출력이다. 사용자 확정 저장과 내부 초안 기록은 별도 명령이다.
@@ -23,3 +23,13 @@ domain/store.mjs의 Store(dbPath)는 동기 인터페이스다. list()는 {servi
 ui/scene.mjs는 renderPage(svg,page,getAsset,options)와 inspectAsset(bytes,mime)를 내보낸다. inspectAsset은 원본 페이지별 [{width,height}]를 반환한다. getAsset(assetId)는 비동기로 {bytes,mime}를 반환한다. renderPage는 SVG 내용을 그리고 마킹·악보에 data-id를 부여한다. 편집기는 scene 함수를 이용한다. app/pdf.mjs의 exportPdf(pages,getAsset)는 PDF 바이트를 반환한다.
 
 ui/editor.mjs의 mountEditor(host,{getAsset,onChange,onStatus})는 {show(page),flush(),destroy()}를 반환한다. host 안에 도구와 편집 캔버스를 제공한다. show(null)은 비운다. 변경한 페이지는 onChange(page)로 즉시 전달한다. 송폼·키와 페이지 목록은 셸이 편집한다. page.form 및 page.key는 출력에 포함한다. 섹션 간 페이지 복사 시 item ID와 parentId는 함께 재발급한다.
+
+
+## Windows 실험 결과
+
+- Windows 11 Pro x64 빌드 26300에서 Electron 45.5.0(Chromium 156.0.8078.109, Node 24.22.3)과 SQLite 3.54.1을 검증했다. PDF.js 6.5.438와 pdf-lib 1.17.1을 사용한다. WPF 대비 무거운 런타임은 개인 PC의 오프라인 배포 용량으로 수용했다.
+- CropBox 원점이 0이 아닌 벡터 악보에 원본 90도·사용자 12도 회전, 비균등 크기 조절과 40% 형광펜을 적용했다. Windows의 Chromium 100·125·150% 렌더 배율에서 기준점이 유지됐다. PDF 폰트 부분 임베딩은 한글 일부를 누락해 나눔고딕·나눔명조 OFL 원본을 문서당 한 번씩 임베딩한다. PDF 페이지의 기존 주석 영역은 최대 300 dpi로 합성하고 나머지 벡터는 보존한다. 가림은 시각적 편집이며 파일에서 원문을 삭제하는 기능이 아니다.
+- 활성 WAL 데이터베이스의 본체만 복사하면 마지막 태그가 누락됐다. VACUUM INTO로 새 파일을 만들고 앱 식별자·스키마·SQLite 무결성·외래 키·문서 및 원본 해시와 페이지 참조를 검증한다. 복원은 새 DB 파일에서 수행하고 성공한 뒤 설정이 가리키는 경로를 바꾼다. 쓰기 도중 프로세스를 종료하고 같은 콘티로 재시도해 중복 등록이 없음을 확인했다.
+- 28.3 MB 원본 한 개를 사용한 실험에서 SQLite BLOB 가져오기는 128 ms, 외부 파일 스트리밍은 25 ms였다. 추가 최대 RSS는 약 85 MiB와 2 MiB였다. 첫 버전은 다중 파일 사이의 불일치 방지와 한 파일 백업을 우선한다. 매우 큰 악보집의 메모리 사용은 후속 측정 대상으로 남긴다.
+- 자동 코드 교체는 후속으로 둔다. 실제 벡터 악보와 19세기 스캔 악보의 서로 다른 위치에 정답 네 코드를 배치한 뒤 Tesseract 5.4.0 eng, PSM 11을 오프라인에서 실행했다. 원문과 기준 좌표 25 px 이내가 동시에 맞은 결과는 3/4(0.27초), 2/4(0.90초)였다. 가사·기호를 포함한 후보 토큰은 71·326개였다. 표본이 작아 일반 정확도를 추정할 수 없고, 수동 입력 대비 교정 시간 이득도 입증되지 않았다. 첫 버전은 입력한 코드의 계산을 제공한다.
+- 시험용 벡터 원본은 [Mutopia의 Amazing Grace](https://www.mutopiaproject.org/ftp/Traditional/amazing-mutopia/amazing-mutopia-a4.pdf), 스캔 원본은 [The New Jubilee Harp의 악보 53번](https://archive.org/details/harpor00bost/page/n40)이다. 시험 자료와 장치별 기록은 릴리스 산출물로 분리한다.
