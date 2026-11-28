@@ -18,7 +18,7 @@ import fontkit from '@pdf-lib/fontkit';
 import {
   A4,
   FONTS,
-  HEADER_FONT,
+  headerStyle,
   pageLabels,
   fontName,
   markStyle,
@@ -295,8 +295,10 @@ export async function exportPdf(pages, getAsset) {
   for (const scene of pages) {
     const page = doc.addPage([A4.width, A4.height]);
     page.pushOperators(matrix(1, 0, 0, -1, 0, A4.height));
-    const headerFont = scene.form || scene.key ? await getFont(HEADER_FONT) : null;
-    const labels = pageLabels(scene, (text, size) => headerFont.widthOfTextAtSize(text, size));
+    for (const part of ['form', 'key']) {
+      if (scene[part]) await getFont(headerStyle(scene, part).font);
+    }
+    const labels = pageLabels(scene, (text, size, name) => fonts.get(name).widthOfTextAtSize(text, size));
     for (const { item, owner } of pageLayers(scene, labels)) {
       page.pushOperators(pushGraphicsState());
       if (owner) {

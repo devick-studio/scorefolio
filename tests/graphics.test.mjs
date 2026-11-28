@@ -34,6 +34,32 @@ const marking = {
   opacity: 0.5
 };
 
+test('송폼과 표시 키의 서로 다른 글꼴·크기·색을 PDF에 보존한다', async () => {
+  const scene = { items: [], form: '후렴', key: 'D♭', headerStyles: {
+    form: { font: '나눔명조', size: 32, color: '#cc0000' },
+    key: { font: '나눔고딕', size: 10, color: '#0000cc' }
+  } };
+  const bytes = await exportPdf([scene], async () => { throw new Error('빈 악보'); });
+  const pdf = await getDocument({ data: bytes }).promise;
+  try {
+    const page = await pdf.getPage(1);
+    const { items } = await page.getTextContent();
+    const form = items.find(i => i.str === scene.form), key = items.find(i => i.str === scene.key);
+    assert.equal(form.height, 32);
+    assert.equal(key.height, 10);
+    assert.notEqual(form.fontName, key.fontName);
+    const viewport = page.getViewport({ scale: 1 });
+    const ctx = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height)).getContext('2d');
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    const pixels = ctx.getImageData(0, 0, Math.ceil(viewport.width), 100).data;
+    for (const [channel, other] of [[0, 2], [2, 0]]) {
+      assert.ok(pixels.some((value, i) => i % 4 === channel && value - pixels[i - channel + other] > 80));
+    }
+  } finally {
+    await pdf.loadingTask.destroy();
+  }
+});
+
 async function samplePdf() {
   const document = await PDFDocument.create();
   const page = document.addPage([150, 140]);

@@ -2,7 +2,7 @@ import * as pdfjs from '../node_modules/pdfjs-dist/build/pdf.mjs';
 import {
   A4,
   FONTS,
-  HEADER_FONT,
+  headerStyle,
   headerBottom,
   pageLabels,
   fontName,
@@ -97,14 +97,15 @@ function loadFont(name) {
   return loadedFonts.get(name);
 }
 
-export async function prepareHeaderFont() {
-  await loadFont(HEADER_FONT);
+export async function prepareHeaderFont(page = {}) {
+  const fonts = new Set(['key', 'form'].map(part => headerStyle(page, part).font));
+  await Promise.all([...fonts].map(loadFont));
 }
 
 let headerContext;
-function headerMeasure(text, size) {
+function headerMeasure(text, size, font) {
   headerContext ??= document.createElement('canvas').getContext('2d');
-  headerContext.font = size + 'px "' + HEADER_FONT + '"';
+  headerContext.font = size + 'px "' + font + '"';
   headerContext.fontKerning = 'none';
   return headerContext.measureText(text).width;
 }
@@ -223,7 +224,7 @@ export async function renderPage(svg, page, getAsset, options = {}) {
   const clips = new Map();
   const viewScale = (svg.getBoundingClientRect().width || A4.width) / A4.width;
   const screenScale = (options.scale ?? viewScale) * window.devicePixelRatio;
-  if (page.form || page.key) await prepareHeaderFont();
+  if (page.form || page.key) await prepareHeaderFont(page);
   for (const { item, owner } of pageLayers(page, pageLabels(page, headerMeasure))) {
     if (options.signal?.aborted || pendingRender.get(svg) !== revision) return;
     const group = element('g');

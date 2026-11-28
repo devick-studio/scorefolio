@@ -106,6 +106,19 @@ try {
   await win.getByLabel('이 페이지 송폼').fill('A×2 → C');
   await btn('곡 전체에 적용').click();await btn('2쪽 · A×2 → C').click();
   await win.getByLabel('이 페이지 송폼').fill('C [목소리로]');
+  await btn('송폼·키 서식').click();
+  const formStyle=win.getByRole('group',{name:'송폼',exact:true});
+  const keyStyle=win.getByRole('group',{name:'표시 키',exact:true});
+  await formStyle.getByLabel('글꼴').selectOption('나눔명조');
+  await formStyle.getByLabel('크기 (pt)').fill('28');
+  await keyStyle.getByLabel('크기 (pt)').fill('16');
+  await win.getByLabel('이 곡의 모든 페이지에 서식 적용').check();
+  await btn('서식 적용').click();
+  await win.locator('#modal').waitFor({state:'hidden'});
+  await btn('송폼·키 서식').click();
+  await formStyle.getByLabel('크기 (pt)').fill('30');
+  await btn('서식 적용').click();
+  await win.locator('#editor svg text[font-family="나눔명조"][font-size="30"]').waitFor();
   await win.evaluate(()=>{
     document.querySelector('#save').click();
     document.querySelector('#entry-edit').click();
@@ -114,7 +127,9 @@ try {
   await win.getByLabel('곡명',{exact:true}).fill('사랑의 노래');
   await btn('콘티에 적용').click();
   await win.waitForFunction(()=>document.getElementById('status').textContent.includes('초안 자동 저장됨'));
-  assert.equal((await win.evaluate(()=>window.folio.loadDraft())).entries[0].title,'사랑의 노래');
+  const styledDraft=await win.evaluate(()=>window.folio.loadDraft());
+  assert.equal(styledDraft.entries[0].title,'사랑의 노래');
+  assert.deepEqual(styledDraft.pages.map(page=>[page.headerStyles.form.size,page.headerStyles.key.size]),[[28,16],[30,16]]);
   await btn('콘티 저장').click();
   await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('콘티 저장됨'));
   await btn('PDF 내보내기').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('PDF 내보내기 완료'));

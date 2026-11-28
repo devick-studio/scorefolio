@@ -3,6 +3,7 @@ import {transpose} from '../domain/chords.mjs';
 import {assetMime} from '../domain/asset-mime.mjs';
 import {inspectAsset,pageHeaderBottom,prepareHeaderFont} from './scene.mjs';
 import {mountEditor} from './editor.mjs';
+import {editHeaderStyles} from './header-styles.mjs';
 import {createLibrary} from './library.mjs';
 import {$,el,button,field,row,dialog,closeDialog,tags,status,handle} from './controls.mjs';
 
@@ -118,7 +119,20 @@ function drawPage(){
     }
     const f=field('이 페이지 송폼',p.form,{oninput:value=>editHeader('form',value)});
     const k=field('표시 키',p.key,{oninput:value=>editHeader('key',value)});
-    bar.append(f.wrap,k.wrap,button('곡 전체에 적용',()=>{
+    const format=button('송폼·키 서식',()=>{
+      editor.flush();
+      const active=currentPage();
+      const sameSong=page=>entryId && page.items.some(item=>item.kind==='score' && item.entryId===entryId);
+      editHeaderStyles(active,Boolean(sameSong(active)),(styles,all)=>{
+        for(const page of doc.pages){
+          if(page.id!==active.id && !(all && sameSong(page)))continue;
+          page.headerStyles=structuredClone(styles);
+          fitDefaultScoreBelowHeader(page,pageHeaderBottom(page));
+        }
+        changed();drawOutline();drawPage();
+      });
+    });
+    bar.append(f.wrap,k.wrap,format,button('곡 전체에 적용',()=>{
       editor.flush();
       for(const page of applyForm(doc,currentPage(),entryId,f.control.value,true))fitDefaultScoreBelowHeader(page,pageHeaderBottom(page));
       changed();drawOutline();drawPage();

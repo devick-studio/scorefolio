@@ -42,6 +42,16 @@ export function fontName(item) {
   return Object.hasOwn(FONTS, item.font) ? item.font : '나눔고딕';
 }
 
+export function headerStyle(page, part) {
+  const style = page.headerStyles?.[part] ?? {};
+  const defaultSize = part === 'key' ? 14 : 20;
+  return {
+    font: Object.hasOwn(FONTS, style.font) ? style.font : HEADER_FONT,
+    size: Number.isFinite(style.size) && style.size >= 6 && style.size <= 96 ? style.size : defaultSize,
+    color: /^#[0-9a-f]{6}$/i.test(style.color) ? style.color : '#111111'
+  };
+}
+
 export function markStyle(item) {
   const highlighter = item.kind === 'highlight';
   return {
@@ -88,21 +98,23 @@ export function pageLabels(page, measure) {
   const left = 24,
     top = 28,
     right = A4.width - 24;
-  const keyWidth = page.key && page.form ? Math.min(105, Math.max(40, measure(page.key, 14))) : right - left;
+  const key = headerStyle(page, 'key'), form = headerStyle(page, 'form');
+  const keyWidth = page.key && page.form ? Math.min(105, Math.max(40, measure(page.key, key.size, key.font))) : right - left;
   const formX = page.key ? left + keyWidth + 14 : left;
-  function add(text, x, y, width, initialSize) {
+  function add(text, x, y, width, style) {
     if (!text) return;
-    let size = initialSize,
-      lines = wrapHeader(text, width, size, measure);
+    const measureText = (value, size) => measure(value, size, style.font);
+    let size = style.size,
+      lines = wrapHeader(text, width, size, measureText);
     // 한 페이지보다 긴 지시는 모든 줄이 들어갈 때만 글자 크기를 줄인다.
     while (y + size + (lines.length - 1) * size * 1.25 + 12 > MAX_HEADER_BOTTOM) {
       size *= 0.9;
-      lines = wrapHeader(text, width, size, measure);
+      lines = wrapHeader(text, width, size, measureText);
     }
-    labels.push({ kind: 'text', text: lines.join('\n'), x, y, size, font: HEADER_FONT });
+    labels.push({ kind: 'text', text: lines.join('\n'), x, y, ...style, size });
   }
-  add(page.key, left, top + (page.form ? 6 : 0), keyWidth, 14);
-  add(page.form, formX, top, right - formX, 20);
+  add(page.key, left, top + (page.form ? Math.max(0, form.size - key.size) : 0), keyWidth, key);
+  add(page.form, formX, top + (page.key ? Math.max(0, key.size - form.size) : 0), right - formX, form);
   return labels;
 }
 
