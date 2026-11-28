@@ -108,7 +108,8 @@ try {
   assert.deepEqual(parts.map(i=>i.stampStyle),styles);
   assert.ok(parts.every(i=>i.parentId===score.id && i.notation==='sections'));
   assert.equal(saved.pages[0].form,form);
-  await button('다시 열기').click();
+  await button('콘티').click();
+  await win.locator('#service-recent').getByRole('button',{name:title,exact:true}).click();
   const marks=target=>Promise.all(parts.map(({id,text})=>target.locator('[data-id="'+id+'"]').getByText(text,{exact:true}).waitFor()));
   await marks(win.locator('#pages .current svg'));
   if(output){

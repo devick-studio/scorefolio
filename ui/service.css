@@ -1,10 +1,14 @@
+.document-heading { display: flex; align-items: baseline; gap: 12px; }
+#save-state { color: var(--muted); font-size: 13px; }
+#save-state.error { color: var(--error); }
+
 .service-home {
   max-width: 900px;
   padding: 24px 25px;
   margin: 0 auto;
 }
 
-:is(#service-current,#service-saved):not(:empty) {
+#service-current:not(:empty) {
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -13,8 +17,8 @@
   overflow-wrap: anywhere;
 }
 
-.service-home :is(#service-current,#service-saved) p { margin: 0; }
-.service-home :is(#service-current,#service-saved) h2 { margin: 3px 0 12px; }
+.service-home #service-current p { margin: 0; }
+.service-home #service-current h2 { margin: 3px 0 12px; }
 
 .service-home__heading {
   display: flex;

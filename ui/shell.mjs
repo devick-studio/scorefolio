@@ -12,7 +12,7 @@ import {$,el,button,field,row,dialog,closeDialog,tags,status,handle} from './con
 const api=window.folio;
 const recentKey='scorefolio-recent-services',recentLimit=6;
 let catalog={songs:[],services:[]}, doc=null,pageId=null,entryId=null,view='service',dirty=false,queue=Promise.resolve(),generation=0,historySong=null;
-let editingService=false,saving=null,lastSavedId=null;
+let editingService=false,saving=null;
 let recentServiceIds=readRecentServices();
 const currentPage=()=>doc?.pages.find(p=>p.id===pageId);
 const currentEntry=()=>doc?.entries.find(e=>e.id===entryId);
@@ -36,9 +36,15 @@ function pageChanged(page){
 }
 const editor=mountEditor($('editor'),{getAsset,onStatus:status,onChange:pageChanged,
   onDraftPage:pageChanged,canPasteScore:id=>!!doc?.entries.some(entry=>entry.id===id)});
+function setSaveState(message){
+  const label=$('save-state');
+  if(label.textContent!==message)label.textContent=message;
+  label.classList.toggle('error',message==='저장 실패');
+}
 function changed(){
   if(!doc)return;
   dirty=true;
+  setSaveState('변경 사항 있음');
   const revision=++generation,snapshot=structuredClone(doc);
   queue=queue.then(async()=>{
     if(revision!==generation)return;
@@ -63,35 +69,34 @@ function rememberService(id){
   recentServiceIds=[id,...recentServiceIds.filter(previous=>previous!==id)].slice(0,recentLimit);
   try{localStorage.setItem(recentKey,JSON.stringify(recentServiceIds));}catch{}
 }
-async function save(showHome=true){
+async function save(){
   editor.flush();
   if(!doc)return;
   const target=doc,revision=generation;
-  if(saving?.target===target&&saving.revision===revision){
-    saving.showHome ||= showHome;
-    return saving.done;
-  }
+  if(saving?.target===target&&saving.revision===revision)return saving.done;
   const snapshot=structuredClone(target);
+  const current=()=>doc===target&&generation===revision;
   const write=queue.then(()=>api.saveService(snapshot));
   queue=write.catch(()=>{});
-  const attempt={target,revision,showHome};
+  const attempt={target,revision};
   saving=attempt;
   $('save').disabled=true;
+  setSaveState('저장 중…');
   status('콘티 저장 중…');
   attempt.done=(async()=>{
     try{
       const data=await write;
       rememberService(data.id);
-      const current=()=>revision===generation&&doc===target;
-      if(current())dirty=false;
-      await refresh();
-      if(!current())return;
-      if(attempt.showHome){
-        lastSavedId=data.id;
-        if(editingService&&!$('modal').open){setDoc(null);$('reopen-service')?.focus();}
-        else if(view==='service')drawServiceHome();
+      if(current()){
+        dirty=false;
+        setSaveState('저장됨');
+        status('콘티 저장됨 · '+serviceDisplayName(data));
       }
-      status('콘티 저장됨 · '+serviceDisplayName(data));
+      try{await refresh();}
+      catch(error){status('콘티 목록을 새로 고치지 못했습니다. '+error.message,true);}
+    }catch(error){
+      if(current())setSaveState('저장 실패');
+      throw error;
     }finally{
       if(saving===attempt){saving=null;$('save').disabled=false;}
     }
@@ -101,13 +106,17 @@ async function save(showHome=true){
 async function canReplace(){
   editor.flush();
   if(dirty && !confirm('현재 콘티를 저장하고 이동할까요? 취소하면 편집을 계속합니다.'))return false;
-  if(dirty)await save(false);
+  if(dirty)await save();
   return !dirty;
 }
-function setDoc(next){
+function setDoc(next,{draft=false}={}){
   editor.show(null);
   if(!next || next.id!==doc?.id || !next.entries.some(e=>e.id===entryId))entryId=next?.entries[0]?.id;
-  doc=next;pageId=doc?.pages[0]?.id;dirty=false;
+  doc=next;pageId=doc?.pages[0]?.id;dirty=draft;
+  if(next){
+    const saved=!draft && catalog.services.some(service=>service.id===next.id);
+    setSaveState(saved?'저장됨':'변경 사항 있음');
+  }
   if(doc){sequence.sync(doc,pageId,entryId,{opening:true});entryId=sequence.entryId;}
   $('metadata').replaceChildren();
   navigate('service',{edit:true});
@@ -120,6 +129,7 @@ function navigate(name,{edit=false}={}){
   for(const k of Object.keys(titles))$(k+'-view').hidden=k!==name;
   document.querySelectorAll('[data-nav]').forEach(b=>b.classList.toggle('active',b.dataset.nav===name));
   $('save').hidden=!editingService;
+  $('save-state').hidden=!editingService;
   $('create').classList.toggle('primary',name==='service'&&!editingService);
   $('service-home').hidden=editingService;
   $('workspace').hidden=!editingService;
@@ -138,16 +148,11 @@ async function openService(id){
   else {await refresh();status('콘티를 찾을 수 없습니다.',true);}
 }
 function drawServiceHome(){
-  const current=$('service-current'),saved=$('service-saved'),recent=$('service-recent');
-  current.replaceChildren();saved.replaceChildren();recent.replaceChildren();
+  const current=$('service-current'),recent=$('service-recent');
+  current.replaceChildren();recent.replaceChildren();
   if(doc){
     current.append(el('p',dirty?'편집 중인 콘티':'열려 있는 콘티','muted'),el('h2',serviceDisplayName(doc)),
       button('편집 계속',()=>navigate('service',{edit:true}),'primary'));
-  }
-  const last=catalog.services.find(service=>service.id===lastSavedId);
-  if(last){
-    const reopen=button('다시 열기',()=>openService(last.id),'primary');reopen.id='reopen-service';
-    saved.append(el('p','저장한 콘티','muted'),el('h2',serviceDisplayName(last)),reopen);
   }
   const byId=new Map(catalog.services.map(service=>[service.id,service]));
   const listed=[...new Set([...recentServiceIds,...byId.keys()])].filter(id=>byId.has(id)).slice(0,recentLimit);
@@ -432,12 +437,12 @@ function chords(){
 function settings(){
   const box=dialog('백업 및 복원');const loc=el('p',null,'muted');api.location().then(p=>loc.textContent=p);
   box.append(loc,row(button('전체 라이브러리 백업',async()=>{editor.flush();await queue;if(await api.backup())status('백업 및 무결성 검사 완료');}),
-    button('다른 폴더로 복원',async()=>{editor.flush();await queue;if(await api.restore()){++generation;lastSavedId=null;closeDialog();await refresh();const restored=await api.loadDraft();setDoc(restored);dirty=!!restored;status('검증된 라이브러리로 전환했습니다.');}})));
+    button('다른 폴더로 복원',async()=>{editor.flush();await queue;if(await api.restore()){++generation;closeDialog();await refresh();const restored=await api.loadDraft();setDoc(restored,{draft:!!restored});status('검증된 라이브러리로 전환했습니다.');}})));
 }
 function enableWorkspace(){
   for(const region of document.querySelectorAll('body > .rail, main > header, main > section'))region.inert=false;
   for(const b of document.querySelectorAll('[data-nav]'))b.onclick=handle(()=>{historySong=null;navigate(b.dataset.nav);});
-  for(const [id,fn] of Object.entries({create,save:()=>save(),import:()=>pickFiles(),choose:()=>navigate('library'),
+  for(const [id,fn] of Object.entries({create,save,import:()=>pickFiles(),choose:()=>navigate('library'),
     'browse-services':()=>{historySong=null;$('history-search').value='';navigate('history');},
     'entry-up':()=>moveEntry(-1),'entry-down':()=>moveEntry(1),'entry-remove':removeEntry,'page-actions':pageActions,chords,settings}))$(id).onclick=handle(fn);
   $('history-search').oninput=drawHistory;
@@ -457,8 +462,7 @@ try{
   await prepareHeaderFont();
   await refresh();
   const draft=await api.loadDraft();
-  setDoc(draft);
-  dirty=!!draft;
+  setDoc(draft,{draft:!!draft});
   enableWorkspace();
   status(draft?'편집 중이던 초안을 복구했습니다.':'준비됨');
 }catch(e){

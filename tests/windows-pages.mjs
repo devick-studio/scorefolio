@@ -64,12 +64,17 @@ try {
   await button('페이지 관리').click();await button('페이지 삭제').click();
   assert.equal(await pages.count(),0);assert.deepEqual(dialogs,[]);
   await win.keyboard.press('Control+z');assert.equal(await pages.count(),4);
+  const selectionBeforeSave=await selected();
+  const activeBeforeSave=await win.locator('#pages [aria-current=page]').getAttribute('data-page-id');
   await button('콘티 저장').click();
   await win.getByRole('status').filter({hasText:'콘티 저장됨'}).waitFor();
+  assert.deepEqual(await selected(),selectionBeforeSave);
+  assert.equal(await win.locator('#pages [aria-current=page]').getAttribute('data-page-id'),activeBeforeSave);
   const saved=await win.evaluate(id=>window.folio.service(id),doc.id);
   assert.deepEqual(saved.pages,[doc.pages[1],doc.pages[3],doc.pages[0],doc.pages[2]]);
   assert.deepEqual(saved.entries,doc.entries);
-  await button('다시 열기').click();
+  await button('콘티').click();
+  await win.locator('#service-recent').getByRole('button',{name:doc.title,exact:true}).click();
   const form=win.getByRole('textbox',{name:'이 페이지 송폼',exact:true});
   await form.fill('새 송폼');
   const active=win.locator('#pages [aria-current=page]');
@@ -104,7 +109,8 @@ try {
   await pages.nth(1).click();
   await button('페이지 관리').click();await button('앞으로 이동').click();
   await button('콘티 저장').click();await win.getByRole('status').filter({hasText:'콘티 저장됨'}).waitFor();
-  await button('다시 열기').click();
+  await button('콘티').click();
+  await win.locator('#service-recent').getByRole('button',{name:doc.title,exact:true}).click();
   await win.locator('#entries button').first().click();
   await win.locator('#pages [aria-current=page]').click({modifiers:['Control']});
   await button('인도 이력').click();await button('열기').click();

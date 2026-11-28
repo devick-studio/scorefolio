@@ -146,7 +146,8 @@ try {
   assert.deepEqual(styledDraft.pages.map(page=>page.headerStyles.form.color),[blueInk,'#703050']);
   await btn('콘티 저장').click();
   await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('콘티 저장됨'));
-  await btn('다시 열기').click();
+  await btn('콘티').click();
+  await win.locator('#service-recent').getByRole('button',{name:'주일 통합예배',exact:true}).click();
   await btn('PDF 내보내기').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('PDF 내보내기 완료'));
   assert.equal((await PDFDocument.load(await fs.readFile(output))).getPageCount(),2);
   await btn('악보 라이브러리').click();await btn('곡 선택 input').click();await btn('편곡 설정').click();

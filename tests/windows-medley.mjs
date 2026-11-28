@@ -167,7 +167,8 @@ try {
   imported.entries[1].modulations='후렴';
   imported.entries[1].transition='다음 곡 A';
   await win.evaluate(record=>window.folio.saveService(record),imported);
-  await button('다시 열기').click();
+  await button('콘티').click();
+  await win.locator('#service-recent').getByRole('button',{name:serviceName,exact:true}).click();
   await pages.nth(3).click();
   await shown(original.id).waitFor();
   await shown(original.id).locator('image').click();
@@ -265,7 +266,8 @@ try {
   assert.equal(await countArrangements(),beforeCount+1);
   await button('콘티 저장').click();
   await status('콘티 저장됨');
-  await button('다시 열기').click();
+  await button('콘티').click();
+  await win.locator('#service-recent').getByRole('button',{name:serviceName,exact:true}).click();
   await button('PDF 내보내기').click();
   await status('PDF 내보내기 완료');
   await verifyPdf(file,positioned);

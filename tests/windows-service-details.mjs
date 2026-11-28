@@ -23,7 +23,8 @@ try {
   const save=async name=>{
     await btn('콘티 저장').click();
     await status.getByText('콘티 저장됨 · '+name,{exact:true}).waitFor();
-    await btn('다시 열기').click();
+    await btn('콘티').click();
+    await win.locator('#service-recent').getByRole('button',{name,exact:true}).click();
   };
   await app.evaluate(({dialog},p)=>{
     globalThis.suggestedPdfNames=[];
