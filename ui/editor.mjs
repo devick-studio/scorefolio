@@ -852,7 +852,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     return page?structuredClone(page):null;
   }
 
-  function show(next) {
+  function show(next,{keepHistory=false}={}) {
     if (destroyed) return;
     if (next && next.id===page?.id && JSON.stringify(next.items)===JSON.stringify(page.items)) {
       if (next.form!==page.form || next.key!==page.key || next.defaultHeaderBottom!==page.defaultHeaderBottom ||
@@ -863,10 +863,14 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
       }
       return;
     }
+    if (!next && !keepHistory) {
+      pageHistories.clear();
+      clipboard=null;
+    }
     if (!next && !page) return;
     const same=next?.id===page?.id;
     flush();
-    if (page && next) {
+    if (page && (next || keepHistory)) {
       pageHistories.set(page.id,{items:page.items,history});
       if (pageHistories.size>20) pageHistories.delete(pageHistories.keys().next().value);
     }
@@ -886,8 +890,6 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     paper.dataset.mode=mode;
     empty.hidden=Boolean(page);
     if (!page) {
-      pageHistories.clear();
-      clipboard=null;
       zoomLabel.value='';
     }
     syncControls();

@@ -6,7 +6,7 @@ export function today() {
   return [now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'), String(now.getDate()).padStart(2,'0')].join('-');
 }
 export function newService() {
-  return {id:uid(),title:'',date:today(),time:'',type:'',status:'준비 중',entries:[],pages:[]};
+  return {id:uid(),title:'',date:today(),time:'',type:'',entries:[],pages:[]};
 }
 export function serviceDisplayName(doc) {
   if(doc.title?.trim())return doc.title;
@@ -67,7 +67,8 @@ export function attachVersion(doc,version) {
   return entry;
 }
 export function duplicateService(source) {
-  const doc={...structuredClone(source),id:uid(),date:today(),status:'준비 중'};
+  const doc={...structuredClone(source),id:uid(),date:today()};
+  delete doc.status;
   if(source.title?.trim())doc.title=source.title+' 복제';
   const ids=new Map();
   for (const entry of doc.entries) {

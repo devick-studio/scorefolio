@@ -35,7 +35,8 @@ try {
   await btn('새 콘티').click();
   assert.equal(await field('콘티 이름').inputValue(),'');
   assert.equal(await field('날짜').inputValue(),today());
-  assert.equal(await field('콘티 이름').getAttribute('placeholder'),'예: 대림절 첫 주일 2부');
+  assert.equal(await field('콘티 이름').getAttribute('placeholder'),'예: 주일 2부');
+  assert.equal(await serviceStatus.count(),0);
   assert.equal(await details.getAttribute('open'),null);
   assert.equal(await field('시간').isVisible(),false);
   const date='2024-12-01';
@@ -60,18 +61,18 @@ try {
   assert.equal(await field('시간').evaluate(control=>document.activeElement===control),true);
   await field('시간').fill('09:30');
   await field('예배 유형').fill('새벽기도회');
-  await serviceStatus.selectOption('인도 완료');
   await summary.press('Space');
   assert.equal(await field('시간').isVisible(),false);
   await status.getByText('초안 자동 저장됨',{exact:true}).waitFor();
   const draft=await win.evaluate(()=>window.folio.loadDraft());
-  assert.deepEqual([draft.type,draft.time,draft.status],['새벽기도회','09:30','인도 완료']);
+  assert.deepEqual([draft.type,draft.time],['새벽기도회','09:30']);
+  assert.equal(Object.hasOwn(draft,'status'),false);
   await win.reload();
   await status.getByText('편집 중이던 초안을 복구했습니다.',{exact:true}).waitFor();
   assert.equal(await field('시간').isVisible(),true);
   assert.equal(await field('시간').inputValue(),'09:30');
   assert.equal(await field('예배 유형').inputValue(),'새벽기도회');
-  assert.equal(await serviceStatus.inputValue(),'인도 완료');
+  assert.equal(await serviceStatus.count(),0);
   assert.equal(await field('콘티 이름').inputValue(),'');
   await save('2024-12-08 새벽기도회');
 
@@ -91,10 +92,10 @@ try {
   assert.equal(await field('콘티 이름').inputValue(),'');
   assert.equal(await field('예배 유형').inputValue(),'새벽기도회');
   assert.equal(await field('시간').inputValue(),'09:30');
-  assert.equal(await serviceStatus.inputValue(),'준비 중');
+  assert.equal(await serviceStatus.count(),0);
   await save(today()+' 새벽기도회');
 
-  const legacy={...newService(),title:'직접 붙인 이전 이름',date:'',time:'10:00',type:'주일예배'};
+  const legacy={...newService(),title:'직접 붙인 이전 이름',date:'',time:'10:00',type:'주일예배',status:'인도 완료'};
   const legacyMark={id:'legacy-mark',kind:'text',x:65,y:100,font:'나눔명조',size:18,text:'마킹'};
   legacy.pages=[{...emptyPage(),form:'A → B',items:[legacyMark]},...Array.from({length:20},()=>emptyPage())];
   await win.evaluate(async record=>{
@@ -106,9 +107,13 @@ try {
   assert.equal(await field('날짜').inputValue(),'');
   assert.equal(await field('콘티 이름').inputValue(),legacy.title);
   assert.equal(await field('시간').inputValue(),legacy.time);
+  assert.equal(await serviceStatus.count(),0);
   await save(legacy.title);
   await btn('인도 이력').click();
+  await field('이력 검색').fill('');
+  assert.deepEqual(await cards.locator('h2').allTextContents(),[today()+' 새벽기도회','2024-12-08 새벽기도회',legacy.title]);
   await field('이력 검색').fill(legacy.title);
+  assert.doesNotMatch(await card(legacy.title).innerText(),/인도 완료/);
   await card(legacy.title).getByRole('button',{name:'열기'}).click();
   assert.equal(await field('날짜').inputValue(),'');
   assert.equal(await field('예배 유형').inputValue(),legacy.type);

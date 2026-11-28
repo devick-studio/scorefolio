@@ -119,6 +119,10 @@ try {
   await formStyle.getByLabel('크기 (pt)').fill('30');
   await btn('서식 적용').click();
   await win.locator('#editor svg text[font-family="나눔명조"][font-size="30"]').waitFor();
+  await btn('송폼·키 서식').click();
+  await formStyle.getByLabel('색상').fill('#703050');
+  await btn('서식 적용').click();
+  await win.locator('#editor svg text[fill="#703050"]').waitFor();
   await win.evaluate(()=>{
     document.querySelector('#save').click();
     document.querySelector('#entry-edit').click();

@@ -214,10 +214,26 @@ try {
 
   await win.locator('#entries').getByRole('button',{name:'2. '+nextSong,exact:true}).click();
   await button('선택한 곡 설정').click();
+  const songSettings=win.locator('#modal');
+  assert.equal(await field('곡명').isVisible(),true);
+  assert.equal(await field('인도 시작 키').isVisible(),true);
+  assert.equal(await field('편곡 라벨').isVisible(),false);
+  assert.equal(await button('새 편곡으로 저장').isVisible(),false);
+  assert.equal(await songSettings.getByRole('button',{name:'곡 앞으로',exact:true}).count(),0);
+  assert.equal(await songSettings.getByRole('button',{name:'콘티에서 곡 제거',exact:true}).count(),0);
+  await field('곡명').fill('닫으면 취소할 이름');
+  await button('닫기').click();
+  await button('선택한 곡 설정').click();
+  assert.equal(await field('곡명').inputValue(),nextSong);
+  await field('인도 시작 키').fill('G');
+  await button('콘티에 적용').click();
+  await draftAfter(doc=>doc.entries[1].key==='G');
+  await button('선택한 곡 설정').click();
+  await songSettings.getByText('추가 곡 설정',{exact:true}).press('Enter');
   await field('편곡 라벨').fill(arrangement);
+  await songSettings.getByText('라이브러리에 저장',{exact:true}).click();
   await button('새 편곡으로 저장').click();
   await win.locator('#modal').waitFor({state:'hidden'});
-  await win.getByRole('combobox',{name:'상태',exact:true}).selectOption('인도 완료');
   await button('콘티 저장').click();
   await status('콘티 저장됨');
   await button('PDF 내보내기').click();
@@ -231,7 +247,7 @@ try {
     await songCard(name).getByRole('button',{name:'이력',exact:true}).click();
     const history=win.locator('#services article').filter({hasText:serviceName});
     await history.getByRole('heading',{name:serviceName,exact:true}).waitFor();
-    assert.match(await history.innerText(),/인도 완료/);
+    assert.match(await history.innerText(),/연결 악보 \(G\)/);
   }
   await button('새 콘티').click();
   await field('콘티 이름').fill('메들리 재사용 검증');
@@ -251,6 +267,18 @@ try {
   assert.equal(note.text,lyric);
   assert.ok(Math.abs(score.x+score.w/2-A4.width/2)<1e-8);
   assert.ok(Math.abs(score.y+score.h/2-A4.height/2)<1e-8);
+  await button('라이브러리에서 추가').click();
+  await songCard(firstSong).getByRole('button',{name:'콘티에 추가',exact:true}).click();
+  const moveUp=button('곡 앞으로');
+  const moveDown=button('곡 뒤로');
+  assert.equal(await moveDown.isDisabled(),true);
+  await moveUp.click();
+  await draftAfter(doc=>doc.entries[0].title===firstSong&&doc.pages[0].items[0].entryId===doc.entries[0].id);
+  assert.equal(await moveUp.isDisabled(),true);
+  await moveDown.click();
+  await draftAfter(doc=>doc.entries[1].title===firstSong&&doc.pages.at(-1).items[0].entryId===doc.entries[1].id);
+  await button('콘티에서 곡 제거').click();
+  await draftAfter(doc=>doc.entries.length===1&&doc.entries[0].title===nextSong&&doc.pages.length===1);
   assert.deepEqual(errors,[]);
   console.log('Windows 메들리 검증 통과 · PDF/이미지 가져오기, 3쪽 송폼, 자르기·배치, PDF 대조, 두 곡 이력, 편곡 재사용');
 } catch (error) {

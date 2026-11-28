@@ -3,6 +3,8 @@ import {transpose} from '../domain/chords.mjs';
 import {assetMime} from '../domain/asset-mime.mjs';
 import {inspectAsset,pageHeaderBottom,prepareHeaderFont} from './scene.mjs';
 import {mountEditor} from './editor.mjs';
+import {PageSequence} from '../domain/page-sequence.mjs';
+import {mountPageList} from './page-list.mjs';
 import {editHeaderStyles} from './header-styles.mjs';
 import {createLibrary} from './library.mjs';
 import {$,el,button,field,row,dialog,closeDialog,tags,status,handle} from './controls.mjs';
@@ -11,11 +13,25 @@ const api=window.folio;
 let catalog={songs:[],services:[]}, doc=null,pageId=null,entryId=null,view='service',dirty=false,queue=Promise.resolve(),generation=0,historySong=null;
 const currentPage=()=>doc?.pages.find(p=>p.id===pageId);
 const currentEntry=()=>doc?.entries.find(e=>e.id===entryId);
+const sequence=new PageSequence();
+const getAsset=id=>api.asset(id);
+const pageList=mountPageList($('pages'),{sequence,getAsset,onError:status,
+  onSelect(id,event){
+    editor.flush();sequence.select(id,event);
+    pageId=sequence.pageId;entryId=sequence.entryId;drawOutline();drawPage();
+  },onAction:editSequence});
+function editSequence(action){
+  editor.flush();
+  if(action()){
+    pageId=sequence.pageId;entryId=sequence.entryId;changed();drawOutline();drawPage();
+  }
+  pageList.focus();
+}
 function pageChanged(page){
   const i=doc?.pages.findIndex(p=>p.id===page.id);
-  if(i>=0){doc.pages[i]=page;changed();}
+  if(i>=0){doc.pages[i]=page;pageList.refreshPage(page);changed();}
 }
-const editor=mountEditor($('editor'),{getAsset:id=>api.asset(id),onStatus:status,onChange:pageChanged,
+const editor=mountEditor($('editor'),{getAsset,onStatus:status,onChange:pageChanged,
   onDraftPage:pageChanged,canPasteScore:id=>!!doc?.entries.some(entry=>entry.id===id)});
 function changed(){
   if(!doc)return;
@@ -51,7 +67,9 @@ async function canReplace(){
 }
 function setDoc(next){
   editor.show(null);
-  doc=next;pageId=doc?.pages[0]?.id;entryId=doc?.entries[0]?.id;dirty=false;
+  if(!next || next.id!==doc?.id || !next.entries.some(e=>e.id===entryId))entryId=next?.entries[0]?.id;
+  doc=next;pageId=doc?.pages[0]?.id;dirty=false;
+  if(doc){sequence.sync(doc,pageId,entryId,{opening:true});entryId=sequence.entryId;}
   $('metadata').replaceChildren();
   navigate('service');
 }
@@ -74,17 +92,16 @@ function drawService(){
   const metaField=(key,label,options)=>field(label,doc[key],{...options,oninput:value=>{doc[key]=value;changed();}});
   const name=metaField('title','콘티 이름');
   name.wrap.classList.add('service-name');
-  name.control.placeholder='예: 대림절 첫 주일 2부';
+  name.control.placeholder='예: 주일 2부';
   name.control.setAttribute('aria-label','콘티 이름');
   name.control.setAttribute('aria-describedby','service-name-optional');
   const optional=el('small',' (선택)','field-optional');optional.id='service-name-optional';
   name.wrap.firstElementChild.append(optional);
   const date=metaField('date','날짜',{type:'date'});
-  const serviceStatus=metaField('status','상태',{choices:['준비 중','준비 완료','인도 완료']});
   const actions=el('div',null,'actions metadata-actions');
   actions.append(button('악보집 미리보기',()=>bookPreview(0)),button('PDF 내보내기',exportService));
   const primary=el('div',null,'metadata-primary');
-  primary.append(name.wrap,date.wrap,serviceStatus.wrap,actions);
+  primary.append(name.wrap,date.wrap,actions);
 
   const details=el('details',null,'service-details');
   details.open=meta.querySelector('details')?.open??Boolean(doc.time||doc.type?.trim());
@@ -99,13 +116,15 @@ function drawService(){
   drawOutline();drawPage();
 }
 function drawOutline(){
-  const entries=$('entries'), pages=$('pages');entries.replaceChildren();pages.replaceChildren();
+  const entries=$('entries');entries.replaceChildren();
+  const selected=doc.entries.findIndex(e=>e.id===entryId);
+  $('entry-up').disabled=selected<=0;
+  $('entry-down').disabled=selected<0||selected===doc.entries.length-1;
+  $('entry-remove').disabled=selected<0;
   doc.entries.forEach((e,i)=>entries.append(button((i+1)+'. '+e.title,()=>{
-    editor.flush();entryId=e.id;const p=doc.pages.find(p=>p.items.some(o=>o.entryId===entryId));if(p)pageId=p.id;drawOutline();drawPage();
+    editor.flush();entryId=e.id;const p=doc.pages.find(p=>p.items.some(o=>o.entryId===entryId));if(p){sequence.select(p.id);pageId=p.id;}drawOutline();drawPage();
   },'list-btn'+(e.id===entryId?' current':''))));
-  doc.pages.forEach((p,i)=>pages.append(button((i+1)+'쪽'+(p.form?' · '+p.form:''),()=>{
-    editor.flush();pageId=p.id;entryId=p.items.find(o=>o.kind==='score')?.entryId??entryId;drawOutline();drawPage();
-  },'list-btn'+(p.id===pageId?' current':''))));
+  sequence.sync(doc,pageId,entryId);pageList.draw();
 }
 function drawPage(){
   const p=currentPage(),bar=$('page-fields');bar.replaceChildren();
@@ -138,7 +157,7 @@ function drawPage(){
       changed();drawOutline();drawPage();
     }));
   }
-  editor.show(p??null);
+  editor.show(p??null,{keepHistory:true});
 }
 async function exportPages(pages,name){editor.flush();if(await api.exportPdf(pages,name))status('PDF 내보내기 완료');}
 function exportService(){return exportPages(doc.pages,servicePdfName(doc));}
@@ -181,44 +200,63 @@ function rearrange(list,index,delta){
 }
 function entrySettings(){
   editor.flush();const e=currentEntry();if(!e)return status('곡을 먼저 선택하세요.');
-  const box=dialog('선택한 곡 설정'), fields=[];
-  for(const [key,label] of [['title','곡명'],['tags','곡 태그 (쉼표로 구분)'],['label','편곡 라벨'],['originalKey','원본 키'],['key','인도 시작 키'],['endKey','종료 키'],['modulations','곡 안의 전조 구간·키'],['transition','다음 곡 연결 키·지시']]){
-    const f=field(label,Array.isArray(e[key])?e[key].join(', '):e[key]);box.append(f.wrap);fields.push([key,f.control]);
+  const box=dialog('선택한 곡 설정',{showClose:false}),fields=[];
+  function addField(container,key,label){
+    const f=field(label,Array.isArray(e[key])?e[key].join(', '):e[key]);
+    container.append(f.wrap);fields.push([key,f.control]);return f.control;
   }
+  const basics=el('div',null,'song-settings-fields song-settings-basic');
+  const title=addField(basics,'title','곡명');
+  addField(basics,'key','인도 시작 키');
+  const details=el('details',null,'song-settings-details');
+  const options=el('div',null,'song-settings-fields');
+  for(const [key,label] of [['tags','곡 태그 (쉼표로 구분)'],['label','편곡 라벨'],['originalKey','원본 키'],['endKey','종료 키'],['modulations','곡 안의 전조 구간·키'],['transition','다음 곡 연결 키·지시']]){
+    addField(options,key,label);
+  }
+  details.append(el('summary','추가 곡 설정'),options);
   function apply(){
-    if(!fields[0][1].value.trim())throw new Error('곡명을 입력하세요.');
+    if(!title.value.trim())throw new Error('곡명을 입력하세요.');
     for(const [key,control] of fields)e[key]=key==='tags'?tags(control.value):control.value.trim();
     changed();drawOutline();
   }
   const versionAction=async method=>{apply();await queue;doc=await api[method](doc,e.id);changed();closeDialog();drawService();await refresh();};
-  box.append(row(button('콘티에 적용',()=>{apply();closeDialog();}),button('새 편곡으로 저장',()=>versionAction('saveArrangement')),button('라이브러리 새 버전으로 저장',()=>versionAction('saveVersion'))));
-  for(const [name,delta] of [['곡 앞으로',-1],['곡 뒤로',1]])box.append(button(name,()=>{
-    if(rearrange(doc.entries,doc.entries.indexOf(e),delta)){
-      const order=new Map(doc.entries.map((en,i)=>[en.id,i]));
-      const priority=p=>Math.min(...p.items.filter(o=>o.kind==='score').map(o=>order.get(o.entryId)));
-      doc.pages.sort((a,b)=>priority(a)-priority(b));changed();drawService();
-    }closeDialog();
-  }));
-  box.append(button('콘티에서 곡 제거',()=>{
-    if(!confirm('이 콘티에서 선택한 곡과 연결 마킹을 제거할까요?'))return;
-    doc.entries=doc.entries.filter(x=>x.id!==e.id);
-    doc.pages=doc.pages.filter(p=>{
-      const ids=new Set(p.items.filter(o=>o.entryId===e.id).map(o=>o.id));
-      p.items=p.items.filter(o=>!ids.has(o.id)&&!ids.has(o.parentId));return !ids.size||p.items.length;
-    });
-    entryId=doc.entries[0]?.id;pageId=doc.pages[0]?.id;closeDialog();changed();drawService();
-  }));
+  const libraryActions=el('details',null,'song-settings-details');
+  libraryActions.append(el('summary','라이브러리에 저장'),row(button('새 편곡으로 저장',()=>versionAction('saveArrangement')),
+    button('라이브러리 새 버전으로 저장',()=>versionAction('saveVersion'))));
+  const actions=row(button('닫기',closeDialog),button('콘티에 적용',()=>{apply();closeDialog();},'primary'));
+  actions.classList.add('song-settings-actions');
+  box.append(basics,details,libraryActions,actions);
+  title.focus();
+}
+function moveEntry(delta){
+  editor.flush();
+  if(!rearrange(doc.entries,doc.entries.findIndex(e=>e.id===entryId),delta))return;
+  const order=new Map(doc.entries.map((e,i)=>[e.id,i]));
+  const priority=p=>Math.min(...p.items.filter(o=>o.kind==='score').map(o=>order.get(o.entryId)));
+  doc.pages.sort((a,b)=>priority(a)-priority(b));changed();drawService();
+}
+function removeEntry(){
+  const e=currentEntry();
+  if(!e||!confirm('이 콘티에서 선택한 곡과 연결 마킹을 제거할까요?'))return;
+  editor.flush();
+  doc.entries=doc.entries.filter(x=>x.id!==e.id);
+  doc.pages=doc.pages.filter(p=>{
+    const ids=new Set(p.items.filter(o=>o.entryId===e.id).map(o=>o.id));
+    p.items=p.items.filter(o=>!ids.has(o.id)&&!ids.has(o.parentId));return !ids.size||p.items.length;
+  });
+  entryId=doc.entries[0]?.id;pageId=doc.pages[0]?.id;changed();drawService();
 }
 function pageActions(){
   editor.flush();const box=dialog('페이지 관리'),p=currentPage(),i=doc.pages.indexOf(p);
   const action=fn=>{fn();closeDialog();changed();drawService();};
+  const listAction=fn=>{closeDialog();editSequence(fn);};
   box.append(button('빈 페이지 추가',()=>action(()=>{const page=emptyPage();doc.pages.splice(i+1,0,page);pageId=page.id;})));
   if(!p)return;
   const margin=field('추가 여백 (mm)',p.margin??0,{type:'number'});
   box.append(row(margin.wrap,button('여백 적용',()=>action(()=>setPageMargin(p,margin.control.valueAsNumber)))));
   box.append(row(button('페이지 복제',()=>action(()=>{const c=clonePage(p);doc.pages.splice(i+1,0,c);pageId=c.id;})),
-    button('앞으로 이동',()=>action(()=>rearrange(doc.pages,i,-1))),button('뒤로 이동',()=>action(()=>rearrange(doc.pages,i,1))),
-    button('페이지 삭제',()=>{if(confirm('선택한 페이지를 삭제할까요?'))action(()=>{doc.pages.splice(i,1);pageId=doc.pages[Math.min(i,doc.pages.length-1)]?.id;});})));
+    button('앞으로 이동',()=>listAction(()=>sequence.step(-1))),button('뒤로 이동',()=>listAction(()=>sequence.step(1))),
+    button('페이지 삭제',()=>listAction(()=>sequence.remove()))));
   if(doc.pages.length>1){
     const list=el('select');list.setAttribute('aria-label','합칠 페이지');
     doc.pages.forEach((other,j)=>{if(j!==i){const opt=el('option',(j+1)+'쪽');opt.value=other.id;list.append(opt);}});
@@ -241,9 +279,10 @@ function drawHistory(){
     if(historySong&&!s.entries.some(e=>e.songId===historySong))continue;
     const name=serviceDisplayName(s);
     if(![name,s.date,s.type,...s.entries.map(e=>e.title)].join(' ').toLowerCase().includes(q))continue;
-    const metadata=s.title?.trim()?[s.date,s.time,s.type,s.status]:[s.time,s.status];
-    const card=el('article',null,'card');card.append(el('h2',name),el('p',metadata.filter(Boolean).join(' · '),'muted'),
-      el('p',s.entries.map(e=>e.title+(e.key?' ('+e.key+')':'')).join(' → ')));
+    const metadata=(s.title?.trim()?[s.date,s.time,s.type]:[s.time]).filter(Boolean).join(' · ');
+    const card=el('article',null,'card');card.append(el('h2',name));
+    if(metadata)card.append(el('p',metadata,'muted'));
+    if(s.entries.length)card.append(el('p',s.entries.map(e=>e.title+(e.key?' ('+e.key+')':'')).join(' → ')));
     card.append(row(button('열기',async()=>{if(await canReplace())setDoc(await api.service(s.id));}),
       button('콘티 복제',async()=>{if(await canReplace()){setDoc(duplicateService(await api.service(s.id)));changed();}}),
       button('삭제',async()=>{if(!confirm('이 콘티를 삭제할까요? 라이브러리 악보는 보존됩니다.'))return;editor.flush();await queue;await api.deleteService(s.id);if(doc?.id===s.id){doc=null;dirty=false;pageId=entryId=null;}await refresh();})));container.append(card);
@@ -265,7 +304,8 @@ function settings(){
     button('다른 폴더로 복원',async()=>{editor.flush();await queue;if(await api.restore()){++generation;closeDialog();await refresh();const restored=await api.loadDraft();setDoc(restored);dirty=!!restored;status('검증된 라이브러리로 전환했습니다.');}})));
 }
 for(const b of document.querySelectorAll('[data-nav]'))b.onclick=handle(()=>{historySong=null;navigate(b.dataset.nav);});
-for(const [id,fn] of Object.entries({create,first:create,save,import:()=>pickFiles(),choose:()=>navigate('library'),'entry-edit':entrySettings,'page-actions':pageActions,chords,settings}))$(id).onclick=handle(fn);
+for(const [id,fn] of Object.entries({create,first:create,save,import:()=>pickFiles(),choose:()=>navigate('library'),'entry-edit':entrySettings,
+  'entry-up':()=>moveEntry(-1),'entry-down':()=>moveEntry(1),'entry-remove':removeEntry,'page-actions':pageActions,chords,settings}))$(id).onclick=handle(fn);
 for(const id of ['library-search','favorites','trash'])$(id).oninput=library.draw;
 $('history-search').oninput=drawHistory;
 window.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();});

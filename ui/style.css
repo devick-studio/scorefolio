@@ -77,6 +77,17 @@ label.field :is(input,select,textarea) { font-size: 14px; font-weight: 400; colo
 .outline .stack { margin: 12px 0 24px; display: grid; gap: 5px; }
 .list-btn { display: block; text-align: left; width: 100%; margin: 3px 0; padding: 7px; }
 .list-btn.current { background: var(--accent-surface); color: var(--accent-ink); border-inline-start: 3px solid var(--accent); padding-inline-start: 5px; }
+#pages { display: grid; gap: 5px; }
+#pages:empty::before { content: "페이지가 없습니다."; color: var(--muted); }
+#pages:focus-visible { outline: 2px solid var(--accent); }
+.page-thumb { position: relative; display: grid; grid-template-columns: 32px 1fr; align-items: start; margin: 0; user-select: none; }
+.page-thumb svg { width: min(100%, 90px); aspect-ratio: 595.28 / 841.89; justify-self: center; background: white; border: 1px solid var(--line); pointer-events: none; }
+.page-thumb[aria-current=page] svg { outline: 2px solid var(--accent); }
+.page-thumb[data-drop]::after { content: ""; position: absolute; inset-inline: 0; height: 3px; background: var(--accent); }
+.page-thumb[data-drop=before]::after { top: -4px; }
+.page-thumb[data-drop=after]::after { bottom: -4px; }
+.entry-actions { display: flex; gap: 4px; margin-top: 6px; }
+.entry-actions button { flex: 1; padding-inline: 3px; white-space: nowrap; }
 .editing { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #editor { display: flex; flex: 1; }
 #editor>.score-editor { flex: 1; height: auto; }
@@ -96,13 +107,13 @@ dialog::backdrop { background: #242d4080; }
 dialog h2 { margin: 0 0 14px; }
 dialog .field { margin-bottom: 9px; }
 dialog .row { margin-top: 8px; }
-.preview-page { background: var(--paper); max-height: 64vh; width: 100%; border: 1px solid var(--line); }
-.thumb-wrap { position: relative; display: inline-flex; width: 76px; height: 104px; flex: none; align-items: center; justify-content: center; padding: 4px; }
 .header-style-group { margin: 8px 0 15px; min-width: 0; padding: 5px 12px; border: 1px solid var(--line); border-radius: 5px; }
 .header-style-group legend { font-weight: 700; }
 .header-style-group select { min-width: 8rem; }
 .header-style-group input[type=number] { width: 5rem; }
 .header-style-group input[type=color] { width: 3rem; height: 32px; padding: 2px; }
+.preview-page { background: var(--paper); max-height: 64vh; width: 100%; border: 1px solid var(--line); }
+.thumb-wrap { position: relative; display: inline-flex; width: 76px; height: 104px; flex: none; align-items: center; justify-content: center; padding: 4px; }
 .thumb { width: 66px; height: 94px; background: var(--paper); border: 1px solid var(--line); }
 .thumb-wrap:hover .thumb,.thumb-wrap:focus-visible .thumb {
   position: absolute;
@@ -138,7 +149,7 @@ dialog .row { margin-top: 8px; }
 .metadata-primary input[type=date] { width: 146px; }
 .metadata-actions { margin-left: auto; }
 .service-details { border-top: 1px solid var(--line); padding-top: 4px; }
-.service-details summary {
+:is(.service-details,.song-settings-details) summary {
   width: fit-content;
   max-width: 100%;
   border-radius: 4px;
@@ -153,6 +164,12 @@ dialog .row { margin-top: 8px; }
 .service-details-fields input[type=time] { width: 118px; }
 .service-details-fields input[type=text] { width: 182px; }
 .service-details-fields p { margin: 0 0 6px; font-size: 12px; }
+.song-settings-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 12px; }
+.song-settings-fields input { width: 100%; min-width: 0; }
+.song-settings-basic { grid-template-columns: minmax(0,2fr) minmax(0,1fr); }
+.song-settings-details { padding: 6px 0; border-top: 1px solid var(--line); }
+.song-settings-details[open] summary { margin-bottom: 8px; }
+.song-settings-actions { justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 12px; }
 
 @media (max-width: 850px) {
   .rail { width: 148px; padding: 18px 8px 10px; }

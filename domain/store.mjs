@@ -185,8 +185,8 @@ export class Store {
       arrangement.headVersionId ??= row.id;
       arrangement.versions.push(readVersion(row));
     }
-    const services = this.#db.prepare('SELECT document FROM services ORDER BY rowid DESC').all().map(row => {
-      const {pages, ...summary} = JSON.parse(row.document);
+    const services = this.#db.prepare("SELECT document FROM services ORDER BY json_extract(document,'$.date') DESC,rowid DESC").all().map(row => {
+      const {pages, status, ...summary} = JSON.parse(row.document);
       return summary;
     });
     return {songs, services};

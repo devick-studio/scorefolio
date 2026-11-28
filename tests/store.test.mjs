@@ -54,6 +54,22 @@ test('초안은 원본을 포함해 복구되며 같은 콘티 재저장은 첫 
   assert.equal(store.loadDraft(),null);
 });
 
+test('저장한 콘티의 이력은 예전 상태와 관계없이 날짜 역순으로 조회된다', t => {
+  const {store,doc} = setup(t);
+  store.saveService({...doc,date:'2026-11-28',status:'인도 완료'});
+  const withoutStatus = structuredClone(doc);
+  delete withoutStatus.status;
+  store.saveService({...withoutStatus,id:'w2',date:'2026-11-29'});
+  store.saveService({...doc,id:'w3',date:'2026-11-27',status:'준비 완료'});
+  store.saveDraft({...withoutStatus,id:'draft',date:'2026-11-30'});
+  const {services} = store.list();
+  assert.deepEqual(services.map(service=>service.id),['w2','w1','w3']);
+  assert.ok(services.every(service=>!Object.hasOwn(service,'status')));
+  assert.ok(services.every(service=>service.entries[0].songId==='s1'));
+  assert.equal(store.service('w1').status,'인도 완료');
+  assert.equal(store.service('w3').status,'준비 완료');
+});
+
 test('중간 저장 실패는 등록을 롤백하고 초안을 유지한다', t => {
   const {store,doc} = setup(t);
   store.saveDraft(doc);

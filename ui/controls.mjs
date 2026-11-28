@@ -22,10 +22,12 @@ export function field(labelText,value='',options={}) {
   return {wrap,control};
 }
 export function closeDialog(){if($('modal').open)$('modal').close();}
-export function dialog(title) {
+export function dialog(title,{showClose=true}={}) {
   const box=$('modal-body');box.replaceChildren();
   const top=el('div',null,'row');top.style.justifyContent='space-between';
-  top.append(el('h2',title),button('닫기',closeDialog));box.append(top);
+  top.append(el('h2',title));
+  if(showClose)top.append(button('닫기',closeDialog));
+  box.append(top);
   if(!$('modal').open)$('modal').showModal();
   return box;
 }
