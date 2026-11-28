@@ -1,4 +1,39 @@
+import { sourceCrop } from './geometry.mjs';
+
 const idPresent = id => typeof id === 'string' && id.length > 0;
+const positive = number => Number.isFinite(number) && number > 0;
+
+function withinSource(offset, length, limit) {
+  // 자르기 도구가 두 좌표의 차로 폭을 계산할 때 생기는 가장자리 반올림을 허용한다.
+  return Number.isFinite(offset) && offset >= 0 && offset < limit && positive(length) &&
+    offset + length - limit <= Number.EPSILON * limit;
+}
+
+function validScore(item) {
+  const crop = sourceCrop(item);
+  return Number.isSafeInteger(item.sourcePage) && item.sourcePage >= 0 &&
+    [item.x, item.y].every(Number.isFinite) && (item.angle === undefined || Number.isFinite(item.angle)) &&
+    [item.w, item.h, item.nativeWidth, item.nativeHeight].every(positive) &&
+    withinSource(crop.x, crop.w, item.nativeWidth) && withinSource(crop.y, crop.h, item.nativeHeight);
+}
+
+function validMark(item) {
+  if (item.size != null && !positive(item.size)) return false;
+  if (item.opacity != null && !(Number.isFinite(item.opacity) && item.opacity >= 0 && item.opacity <= 1)) return false;
+  if (item.color != null && !(typeof item.color === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(item.color))) return false;
+  if ([item.x, item.y, item.w, item.h].some(value => value !== undefined && !Number.isFinite(value))) return false;
+  const positioned = Number.isFinite(item.x) && Number.isFinite(item.y);
+  if (item.kind === 'text') return positioned;
+  if (item.kind === 'mask') return positioned && positive(item.w) && positive(item.h);
+  if (!['line', 'pen', 'highlight'].includes(item.kind)) return false;
+  if (item.points == null) return positioned;
+  if (!Array.isArray(item.points)) return false;
+  if (item.points.length === 0) return positioned;
+  for (const point of item.points) {
+    if (!Array.isArray(point) || point.length !== 2 || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) return false;
+  }
+  return true;
+}
 
 function requireValue(condition) {
   if (!condition) throw new Error('문서에 존재하지 않거나 중복된 항목이 있습니다.');
@@ -23,7 +58,10 @@ export function checkDocument(doc) {
       itemIds.add(item.id);
       if (item.kind === 'score') {
         requireValue(entries.has(item.entryId) && entries.get(item.entryId).assetId === item.assetId);
+        if (!validScore(item)) throw new Error('악보의 페이지 번호, 배치 또는 자르기 영역을 확인해 주세요.');
         scores.add(item.id);
+      } else if (!validMark(item)) {
+        throw new Error('마킹의 종류, 좌표 또는 스타일을 확인해 주세요.');
       }
     }
     for (const item of page.items) {

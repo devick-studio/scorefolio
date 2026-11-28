@@ -21,7 +21,7 @@ function setup(t) {
   const page = {id:'p1', form:'A×2 → B', key:'D', items:[
     {id:'score', kind:'score', entryId:'e1', assetId, sourcePage:0, x:4, y:9, w:110, h:220, angle:0, nativeWidth:110, nativeHeight:220, crop:{x:0,y:0,w:110,h:220}},
     {id:'ink', kind:'highlight', parentId:'score', points:[[2,3],[8,9]]},
-    {id:'note', kind:'text', parentId:null, text:'독립 지시'}
+    {id:'note', kind:'text', parentId:null, x:20, y:40, text:'독립 지시'}
   ]};
   const doc = {id:'w1', title:'주일 예배', date:'2026-11-29', time:'09:00', type:'주일', status:'준비 중', entries:[entry], pages:[page]};
   return {dir, file, store, doc, bytes, assetId};
@@ -219,4 +219,77 @@ test('처음 가져온 파일이 다른 버퍼의 부분 뷰라면 그 바이트
   const {id}=store.putAsset(data.subarray(1,4),'image/png');
   assert.deepEqual([...store.asset(id).bytes],[13,23,31]);
   assert.equal(store.putAsset(Uint8Array.of(13,23,31),'image/png').duplicate,true);
+});
+
+test('잘못된 악보 배치·자르기·페이지 번호는 초안과 확정본을 덮어쓰지 않는다', t => {
+  const {store, doc} = setup(t);
+  store.saveService(doc);
+  store.saveDraft(doc);
+  for (const patch of [
+    {crop:{x:0,y:0,w:0,h:220}}, {crop:{x:-1,y:0,w:10,h:10}},
+    {crop:{x:0,y:210,w:10,h:11}}, {crop:{x:105,y:0,w:6,h:1}},
+    {crop:{x:0,y:0,w:Infinity,h:1}}, {x:NaN}, {y:Infinity}, {angle:-Infinity},
+    {w:0}, {h:-1}, {nativeWidth:0}, {nativeHeight:-1}, {sourcePage:-1},
+    {sourcePage:1.5}, {sourcePage:Number.MAX_SAFE_INTEGER+1}
+  ]) {
+    const invalid=structuredClone(doc);
+    Object.assign(invalid.pages[0].items[0],patch);
+    assert.throws(()=>store.saveDraft(invalid),JSON.stringify(patch));
+    assert.throws(()=>store.saveService(invalid),JSON.stringify(patch));
+    assert.throws(()=>store.saveVersion(invalid,'e1'),JSON.stringify(patch));
+  }
+  assert.deepEqual(store.loadDraft(),doc);
+  assert.deepEqual(store.service('w1'),doc);
+});
+
+test('저장할 수 없는 마킹의 종류와 좌표, 점 목록 및 스타일은 거절한다', t => {
+  const {store,doc}=setup(t);
+  for (const mark of [
+    {kind:'unknown', x:1, y:2}, {kind:'text', x:1}, {kind:'text', x:Infinity,y:0},
+    {kind:'mask', x:0,y:0,w:0,h:10}, {kind:'mask',x:0,y:0,w:5,h:NaN},
+    {kind:'line',x:1,y:2,h:Infinity}, {kind:'pen',points:[[1,2],[3]]},
+    {kind:'highlight',points:[[null,0]]}, {kind:'line',points:'1,2'},
+    {kind:'pen',points:[]}, {kind:'text',x:0,y:0,opacity:2},
+    {kind:'text',x:0,y:0,color:'#nope'}, {kind:'pen',points:[[0,0]],size:-1}
+  ]) {
+    const invalid=structuredClone(doc);
+    invalid.pages[0].items.push({id:'mark',...mark});
+    assert.throws(()=>store.saveService(invalid),JSON.stringify(mark));
+  }
+  assert.deepEqual(store.list(),{services:[],songs:[]});
+});
+
+test('원본 전체·음수 페이지 좌표·한 점 펜과 역방향 선을 포함한 정상 장면은 그대로 복원한다', t => {
+  const {store,doc,dir}=setup(t);
+  const score=doc.pages[0].items[0];
+  delete score.crop;
+  delete score.angle;
+  score.x=-10;
+  doc.pages[0].items.push(
+    {id:'dot',kind:'pen',parentId:'score',points:[[3,4]],opacity:0,size:2},
+    {id:'back',kind:'line',x:9,y:10,w:-5,h:-1,color:'#abc'},
+    {id:'cover',kind:'mask',x:-2,y:-1,w:3,h:1}
+  );
+  store.saveService(doc);
+  const backup=join(dir,'valid.db'), target=join(dir,'relocated.db');
+  store.backup(backup);Store.restoreTo(backup,target);
+  const restored=new Store(target);
+  try { assert.deepEqual(restored.service('w1'),doc); } finally { restored.close(); }
+});
+
+test('해시가 맞아도 그릴 수 없는 악보가 있는 백업은 복원 파일을 만들기 전에 거절한다', t => {
+  const {store,doc,dir}=setup(t);
+  store.saveService(doc);
+  const bad=join(dir,'잘못된 자르기.db'), destination=join(dir,'다른 위치.db');
+  store.backup(bad);
+  const sqlite=new DatabaseSync(bad);
+  try {
+    const invalid=structuredClone(doc);
+    invalid.pages[0].items[0].crop.w=0;
+    const document=JSON.stringify(invalid);
+    sqlite.prepare('UPDATE services SET document=?,digest=?').run(document,createHash('sha256').update(document).digest('hex'));
+  } finally { sqlite.close(); }
+  assert.throws(()=>Store.restoreTo(bad,destination));
+  assert.equal(existsSync(destination),false);
+  assert.deepEqual(store.service('w1'),doc);
 });
