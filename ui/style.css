@@ -49,8 +49,8 @@ button:disabled { opacity: .45; cursor: default; }
 .primary { background: var(--accent); color: var(--paper); border-color: var(--accent); }
 .primary:hover:enabled { background: #43588e; }
 .rail { width: 174px; background: var(--rail-surface); border-inline-end: 1px solid var(--line); padding: 25px 12px 14px; display: flex; flex-direction: column; flex: none; }
-.brand { font-size: 20px; font-weight: 700; line-height: 1.25; white-space: nowrap; margin: 2px 5px 46px; }
-.brandmark { color: var(--accent); }
+.brand { display: flex; align-items: center; gap: 6px; font-size: 20px; font-weight: 700; line-height: 1.25; white-space: nowrap; margin: 2px 5px 46px; }
+.brandmark { flex: none; }
 .rail button { color: inherit; background: transparent; border: 0; text-align: left; width: 100%; padding: 11px 14px; font-size: 14px; }
 .rail button:where(:hover:enabled) { background: #e7ecf4; }
 .rail nav button { border-inline-start: 3px solid transparent; padding-inline-start: 11px; }
