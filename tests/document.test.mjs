@@ -3,6 +3,22 @@ import assert from 'node:assert/strict';
 import {newService,today,serviceDisplayName,servicePdfName,bookLabels,createEntry,sourcePages,attachVersion,duplicateService,
   clonePage,applyForm,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
 import {restoreScore} from '../domain/editor.mjs';
+import {extractPages} from '../domain/store-document.mjs';
+import {createCover} from '../domain/document.mjs';
+
+test('표지는 편집 가능한 실제 첫 장이고 단일 곡의 라이브러리 버전에는 포함되지 않는다',()=>{
+  const doc=newService();
+  doc.title='주일 악보집';
+  const entry=createEntry('첫 곡','asset');
+  doc.entries.push(entry);
+  const cover=createCover(doc);
+  const pages=sourcePages(entry,[{width:400,height:600}]);
+  doc.pages.push(cover,...pages);
+  assert.deepEqual(cover.items.map(item=>item.text),[doc.title,doc.date]);
+  assert.deepEqual(extractPages(doc,entry.id),pages);
+  cover.items.push(...clonePage(pages[0]).items);
+  assert.deepEqual(extractPages(doc,entry.id),pages);
+});
 
 test('새 악보집 이름은 비어 있고 날짜와 라벨로 기본 표시명과 PDF 이름을 만든다',()=>{
   const doc=newService();
@@ -98,6 +114,16 @@ test('가져온 페이지 원본과 곡 연결 및 재사용 ID를 분리한다'
   assert.notEqual(copy.entries[0].id,d.entries[0].id);
   assert.equal(copy.entries[0].versionId,v.id);
   assert.notEqual(clonePage(pages[0]).id,pages[0].id);
+});
+test('버전에 속한 가사 장은 여러 곡에 추가하고 악보집을 복제해도 원래 곡에 남는다',()=>{
+  const doc=newService(),e=createEntry('가사 장','asset'),other=createEntry('합창','asset');
+  doc.entries.push(other);
+  const first={id:'lyrics',items:[{id:'note',kind:'text',x:12,y:50,text:'후렴부터'}]};
+  const linked=attachVersion(doc,{id:e.versionId,entry:e,pages:[first,...sourcePages(e,[{width:100,height:150}])]});
+  assert.deepEqual(extractPages(doc,linked.id),doc.pages);
+  assert.deepEqual(extractPages(doc,other.id),[]);
+  const copy=duplicateService(doc);
+  assert.deepEqual(extractPages(copy,copy.entries[1].id),copy.pages);
 });
 test('개별 송폼과 곡 전체 송폼을 구분한다',()=>{
   const d=newService(), e=createEntry('곡','blob'), other=createEntry('다른 곡','blob2');

@@ -21,6 +21,13 @@ export function servicePdfName(doc) {
   return doc.title?.trim()?[doc.date,doc.title].filter(Boolean).join(' '):serviceDisplayName(doc);
 }
 export function emptyPage() { return {id:uid(),form:'',key:'',items:[]}; }
+export function createCover(doc) {
+  const page={...emptyPage(),kind:'cover'};
+  const title=doc.title?.trim() || '악보집';
+  page.items.push({id:uid(),kind:'text',x:48,y:230,size:30,font:'나눔고딕 굵게',color:'#29364b',text:title});
+  if(doc.date)page.items.push({id:uid(),kind:'text',x:50,y:302,size:16,color:'#56647a',text:doc.date});
+  return page;
+}
 export function createEntry(title,assetId,songId=uid()) {
   return {id:uid(),songId,assetId,title,tags:[],label:'',key:'',originalKey:'',endKey:'',modulations:'',arrangementId:uid(),versionId:uid()};
 }
@@ -56,6 +63,7 @@ export function sourcePages(entry,sizes) {
 export function clonePage(page,entries=new Map()) {
   const copy=structuredClone(page);
   copy.id=uid();
+  if(entries.has(copy.entryId))copy.entryId=entries.get(copy.entryId);
   const ids=new Map(copy.items.map(obj=>[obj.id,uid()]));
   for (const obj of copy.items) {
     obj.id=ids.get(obj.id);
@@ -68,7 +76,11 @@ export function attachVersion(doc,version) {
   const entry={...structuredClone(version.entry),id:uid(),versionId:version.id};
   const ids=new Map([[version.entry.id,entry.id]]);
   doc.entries.push(entry);
-  doc.pages.push(...version.pages.map(p=>clonePage(p,ids)));
+  for(const original of version.pages){
+    const page=clonePage(original,ids);
+    if(!page.items.some(item=>item.kind==='score'))page.entryId=entry.id;
+    doc.pages.push(page);
+  }
   return entry;
 }
 export function duplicateService(source) {
@@ -82,8 +94,13 @@ export function duplicateService(source) {
   doc.pages=source.pages.map(p=>clonePage(p,ids));
   return doc;
 }
+export function pageHasEntry(page,entryId) {
+  if(!entryId||page.kind==='cover')return false;
+  const scores=page.items.filter(item=>item.kind==='score');
+  return scores.length?scores.some(item=>item.entryId===entryId):page.entryId===entryId;
+}
 export function applyForm(doc,page,entryId,value,all) {
-  const affected=doc.pages.filter(p=>p.id===page.id||(all&&entryId&&p.items.some(o=>o.kind==='score'&&o.entryId===entryId)));
+  const affected=doc.pages.filter(p=>p.id===page.id||(all&&pageHasEntry(p,entryId)));
   for(const p of affected)p.form=value;
   return affected;
 }

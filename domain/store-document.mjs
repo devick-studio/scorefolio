@@ -1,3 +1,4 @@
+import { checkVersionFields } from './library-metadata.mjs';
 import { A4, sourceCrop, validPartText } from './geometry.mjs';
 
 const idPresent = id => typeof id === 'string' && id.length > 0;
@@ -49,6 +50,7 @@ export function checkDocument(doc) {
   for (const entry of doc.entries) {
     requireValue([entry.id, entry.songId, entry.arrangementId, entry.versionId, entry.assetId].every(idPresent));
     requireValue(!entries.has(entry.id) && (entry.tags == null || validTags(entry.tags)));
+    checkVersionFields(entry);
     entries.set(entry.id, entry);
   }
   const pageIds = new Set();
@@ -81,9 +83,13 @@ export function validTags(tags) {
 export function extractPages(doc, entryId) {
   const pages = [];
   for (const page of doc.pages) {
+    if (page.kind === 'cover') continue;
     const scores = page.items.filter(item => item.kind === 'score');
     const selected = new Set(scores.filter(item => item.entryId === entryId).map(item => item.id));
-    if (selected.size === 0 && (scores.length > 0 || doc.entries.length !== 1)) continue;
+    if (!selected.size) {
+      if(scores.length)continue;
+      if(page.entryId ? page.entryId!==entryId : doc.entries.length!==1)continue;
+    }
     if (scores.length === selected.size) {
       pages.push(page);
     } else {

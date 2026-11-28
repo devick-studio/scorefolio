@@ -32,6 +32,23 @@ function setup(t) {
   return {dir, file, store, doc, bytes, assetId};
 }
 
+test('악보집에서 버전을 게시한 직후 재시작해도 초안이 같은 버전을 이어 쓴다',t=>{
+  const {doc,store,file}=setup(t);
+  store.saveDraft(doc);
+  const published=store.saveLibrary(doc,'e1','new',{saveDraft:true});
+  const recovered=new Store(file);
+  try{
+    assert.deepEqual(recovered.loadDraft(),published);
+    const saved=recovered.saveService(recovered.loadDraft());
+    assert.equal(recovered.list().songs[0].arrangements.length,1);
+    saved.entries[0].memo='팀 변경';
+    const updated=recovered.saveLibrary(saved,'e1','update',{saveDraft:true});
+    assert.deepEqual(recovered.loadDraft(),updated);
+    recovered.saveLibrary({...updated,id:'독립 라이브러리 편집'},'e1','new');
+    assert.deepEqual(recovered.loadDraft(),updated);
+  }finally{recovered.close();}
+});
+
 test('빈 폴더의 정리된 이름과 생성 순서를 조회하고 삭제한다', t => {
   const {store} = setup(t);
   assert.deepEqual(store.listFolders(),[]);
@@ -142,7 +159,8 @@ test('초안은 원본을 포함해 복구되며 같은 콘티 재저장은 첫 
   assert.equal(services.length,1);
   assert.equal(songs.length,1);
   assert.equal(songs[0].arrangements.length,1);
-  assert.deepEqual(songs[0].tags,['찬양']);
+  assert.deepEqual(songs[0].tags,[]);
+  assert.deepEqual(songs[0].arrangements[0].versions[0].entry.tags,['찬양']);
   assert.deepEqual(songs[0].arrangements[0].versions.map(v=>v.id),['v1']);
   assert.deepEqual(songs[0].arrangements[0].versions[0].pages,doc.pages);
   assert.equal(store.loadDraft(),null);
@@ -433,7 +451,7 @@ test('파트 도장의 표기·모양·연결은 편곡 추출 및 백업 복원
   const part={id:'part1',kind:'part',text:'후렴 2',notation:'sections',stampStyle:'filled',
     x:-4,y:30,parentId:'score',size:18,color:'#1e3a8a',opacity:.9};
   doc.pages[0].items.push(part);
-  doc.entries.push({...doc.entries[0],id:'e2',songId:'s2',arrangementId:'a2',versionId:'v2'});
+  doc.entries.push({...doc.entries[0],id:'e2',songId:'s2',arrangementId:'a2',versionId:'v2',title:'둘째 곡'});
   doc.pages[0].items.push({...doc.pages[0].items[0],id:'score2',entryId:'e2'},
     {...part,id:'part2',stampStyle:'plain',notation:'letters',text:'ABCD',parentId:'score2'},
     {...part,id:'independent',stampStyle:'outline',parentId:null});
@@ -516,13 +534,15 @@ for (const kind of ['song','source','arrangement']) {
     store.purgeTrash(target);
     assert.deepEqual(store.loadDraft(),draft);
     assert.deepEqual(store.service('w1'),doc);
-    store.saveService(draft);
-    store.saveService(doc);
+    const recoveredDraft=store.saveService(draft);
+    const saved=store.saveService(doc);
+    assert.deepEqual(store.saveService(doc),saved);
     const songs=store.list().songs;
-    assert.equal(songs.length,kind==='song'?0:1);
-    if(songs.length){
-      assert.equal(songs[0].sources.length,kind==='source'?0:1);
-      assert.equal(songs[0].arrangements.length,0);
+    assert.equal(songs.length,1);
+    assert.equal(songs[0].sources[0].assetId,assetId);
+    assert.ok(songs[0].arrangements.every(a=>a.id!=='a1'));
+    for (const snapshot of [recoveredDraft,saved]) {
+      assert.ok(songs[0].arrangements.some(a=>a.headVersionId===snapshot.entries[0].versionId));
     }
     assert.throws(()=>store.saveService({...doc,entries:[{...doc.entries[0],songId:'wrong'}]}));
     const backup=join(dir,'backup.sqlite'),targetFile=join(dir,'restored.sqlite');
@@ -530,7 +550,7 @@ for (const kind of ['song','source','arrangement']) {
     Store.restoreTo(backup,targetFile);
     const restored=new Store(targetFile);
     try{
-      assert.deepEqual(restored.service('w1'),doc);
+      assert.deepEqual(restored.service('w1'),saved);
       assert.deepEqual(restored.asset(assetId).bytes,png);
       assert.deepEqual(restored.list(),store.list());
     }finally{restored.close();}
@@ -541,12 +561,12 @@ test('휴지통을 비우면 공유 원본과 현재 항목은 남고 참조 없
   store.saveService(doc);
   const other=structuredClone(doc);
   other.id='w2';
-  Object.assign(other.entries[0],{songId:'s2',arrangementId:'a2',versionId:'v2'});
+  Object.assign(other.entries[0],{songId:'s2',arrangementId:'a2',versionId:'v2',title:'둘째 곡'});
   store.saveService(other);
   const uniqueAsset=store.putAsset(jpeg,'image/jpeg').id;
   const unique=structuredClone(doc);
   unique.id='w3';
-  Object.assign(unique.entries[0],{songId:'s3',arrangementId:'a3',versionId:'v3',assetId:uniqueAsset});
+  Object.assign(unique.entries[0],{songId:'s3',arrangementId:'a3',versionId:'v3',title:'셋째 곡',assetId:uniqueAsset});
   unique.pages[0].items[0].assetId=uniqueAsset;
   store.saveService(unique);
   for(const [service,song] of [['w1','s1'],['w3','s3']]){
@@ -645,7 +665,7 @@ test('편곡 조를 바꾸면 선택한 편곡에만 새 버전을 남기고 원
   assert.deepEqual(store.service(doc.id),doc);
 });
 
-test('기존 곡에 새로 가져온 원본이 초안에만 있을 때도 곡 영구삭제 후 콘티 저장은 곡을 되살리지 않는다',t=>{
+test('영구삭제한 곡에 연결됐던 신규 원본은 초안 저장 시 별개의 곡으로 등록한다',t=>{
   const {store,doc,dir}=setup(t);
   store.saveService(doc);
   const pending=structuredClone(doc);
@@ -656,9 +676,12 @@ test('기존 곡에 새로 가져온 원본이 초안에만 있을 때도 곡 �
   store.saveDraft(pending);
   store.updateSong('s1',{deleted:true});
   store.emptyTrash();
-  store.saveService(pending);
-  assert.deepEqual(store.list().songs,[]);
-  assert.deepEqual(store.service('pending'),pending);
+  const saved=store.saveService(pending);
+  const [registered]=store.list().songs;
+  assert.notEqual(registered.id,'s1');
+  assert.equal(registered.id,saved.entries[0].songId);
+  assert.deepEqual(store.service('pending'),saved);
+  assert.deepEqual(saved.pages,pending.pages);
   store.backup(join(dir,'pending.sqlite'));
 });
 
@@ -746,4 +769,161 @@ test('재시작으로 끝난 가져오기를 정리할 때 영구삭제하지 �
     assert.throws(()=>restarted.asset(assetId));
     assert.deepEqual(restarted.asset(fresh).bytes,jpeg);
   } finally {restarted.close();}
+});
+
+test('첫 등록에서 곡명을 정규화하고 재저장과 명시적 새 버전이 원본을 공유한다', t=>{
+  const {store,doc,assetId,file}=setup(t);
+  doc.entries[0].title='첫  곡 ABC';
+  store.saveService(doc);
+  const other=structuredClone(doc);
+  other.id='w2';
+  Object.assign(other.entries[0],{songId:'other', arrangementId:'other-a', versionId:'other-v', title:'  첫 곡 abc  '});
+  const saved=store.saveService(other);
+  assert.equal(saved.entries[0].songId,'s1');
+  assert.deepEqual(store.saveService(other),saved);
+  assert.deepEqual(store.saveService(saved),saved);
+  const third=structuredClone(other);
+  Object.assign(third.entries[0],{songId:'import',arrangementId:'import-a',versionId:'import-v',label:'합창',key:'',bpm:104,referenceUrl:'https://example.org/song',memo:'리허설'});
+  const published=store.saveLibrary(third,'e1','new');
+  assert.equal(published.entries[0].songId,'s1');
+  assert.deepEqual(store.saveService(published),published);
+  assert.equal(store.list().songs.length,1);
+  assert.equal(store.list().songs[0].arrangements.length,3);
+  assert.deepEqual(store.asset(assetId).bytes,png);
+  const reader=new DatabaseSync(file,{readOnly:true});
+  try { assert.equal(reader.prepare('SELECT count(*) n FROM assets').get().n,1); } finally { reader.close(); }
+});
+
+test('현재 버전만 갱신하고 다른 곡과 오래된 버전은 새 버전으로 게시한다',t=>{
+  const {store,doc}=setup(t);
+  store.saveService(doc);
+  const edited=structuredClone(doc);
+  Object.assign(edited.entries[0],{label:'예배팀',memo:'새 메모'});
+  const next=store.saveLibrary(edited,'e1','update');
+  assert.equal(next.entries[0].arrangementId,'a1');
+  assert.equal(store.list().songs[0].arrangements[0].label,'예배팀');
+  assert.deepEqual(store.service('w1'),doc);
+  assert.throws(()=>store.saveLibrary(doc,'e1','update'),/새 버전/);
+  edited.entries[0].title='다른 곡';
+  assert.throws(()=>store.saveLibrary(edited,'e1','update'),/새 버전/);
+  const created=store.saveLibrary(edited,'e1','new');
+  assert.notEqual(created.entries[0].songId,'s1');
+  assert.equal(store.list().songs.length,2);
+});
+
+test('직접 편집은 선택 항목의 변경 이력을 보존하고 잘못된 입력과 과거 판 갱신을 거절한다',t=>{
+  const {store,doc,dir}=setup(t);
+  store.saveService(doc);
+  for(const patch of [{bpm:0},{bpm:'123'},{bpm:12.5},{referenceUrl:'file:///song'},{referenceUrl:'https://'},{memo:42}]) {
+    assert.throws(()=>store.updateArrangement('a1',patch));
+    assert.throws(()=>store.saveDraft({...doc,entries:[{...doc.entries[0],...patch}]}));
+  }
+  store.updateArrangement('a1',{label:'팀 A',versionId:'v1'});
+  assert.throws(()=>store.updateArrangement('a1',{memo:'낡은 판',versionId:'v1'}),/새 버전/);
+  const fields={key:'',bpm:70,referenceUrl:'https://example.org',memo:'합창'};
+  store.updateArrangement('a1',fields);
+  store.updateArrangement('a1',fields);
+  const [head,first,original]=store.list().songs[0].arrangements[0].versions;
+  assert.equal(head.entry.keyExplicit,true);
+  assert.deepEqual([head.entry.label,first.entry.label,original.entry.label],['팀 A','팀 A','']);
+  assert.deepEqual([head.entry.bpm,head.entry.referenceUrl,head.entry.memo],[70,'https://example.org','합창']);
+  assert.deepEqual(head.entry.tags,['찬양']);
+  assert.deepEqual(store.service(doc.id),doc);
+  store.restoreVersion('a1','v1');
+  assert.equal(store.list().songs[0].arrangements[0].label,'');
+  store.backup(join(dir,'versions.sqlite'));
+});
+
+test('구버전의 중복 곡명은 기존 이름과 식별자를 보존해 구분하고 휴지통에서도 복원할 수 있다',t=>{
+  const {store,doc,file}=setup(t);
+  store.saveService(doc);
+  const other=structuredClone(doc);
+  other.id='w2';
+  Object.assign(other.entries[0],{title:'둘째',songId:'s2',arrangementId:'a2',versionId:'v2'});
+  store.saveService(other);
+  const db=new DatabaseSync(file);
+  try {
+    db.exec("UPDATE songs SET title=' 첫  곡 ' WHERE id='s2'; INSERT INTO songs(id,title,tags) VALUES('s3','첫 곡 (2)','[]')");
+  } finally { db.close(); }
+  const upgraded=new Store(file);
+  try {
+    const songs=upgraded.list().songs;
+    assert.deepEqual(songs.map(s=>s.id),['s1','s2','s3']);
+    assert.equal(songs[0].title,'첫 곡');
+    assert.equal(songs[2].title,'첫 곡 (2)');
+    assert.equal(new Set(songs.map(s=>s.title.trim().replace(/\s+/g,' '))).size,3);
+    assert.deepEqual(upgraded.service(other.id),other);
+    assert.throws(()=>upgraded.updateSong('s2',{title:'첫 곡'}),/같은/);
+    upgraded.updateSong('s2',{deleted:true,title:'첫 곡'});
+    upgraded.updateSong('s2',{deleted:false});
+    const recovered=upgraded.list().songs[1];
+    assert.equal(recovered.deleted,false);
+    assert.equal(recovered.title,'첫 곡 (3)');
+    assert.equal(recovered.id,'s2');
+  } finally { upgraded.close(); }
+});
+
+for (const kind of ['song','source','arrangement']) {
+  test('휴지통에 둔 '+kind+'의 악보집 사본을 다시 등록하면 이전 버전은 숨겨진다',t=>{
+    const {store,doc,assetId}=setup(t);
+    store.saveService(doc);
+    if(kind==='song')store.updateSong('s1',{deleted:true});
+    if(kind==='source')store.updateSource('s1',assetId,{deleted:true});
+    if(kind==='arrangement')store.updateArrangement('a1',{deleted:true});
+    const reconnected=store.saveService(doc);
+    assert.notEqual(reconnected.entries[0].arrangementId,'a1');
+    assert.deepEqual(store.saveService(doc),reconnected);
+    assert.deepEqual(store.saveService(reconnected),reconnected);
+    const visible=store.list().songs.filter(s=>!s.deleted).flatMap(s=>s.arrangements.filter(a=>!a.deleted && s.sources.some(src=>!src.deleted && src.assetId===a.assetId)));
+    assert.deepEqual(visible.map(a=>a.id),[reconnected.entries[0].arrangementId]);
+    assert.equal(visible[0].versions.length,1);
+  });
+}
+
+test('악보집의 실제 첫 페이지와 빈 악보집 표지를 개별 조회한다',t=>{
+  const {store,doc}=setup(t);
+  store.saveService(doc);
+  assert.deepEqual(store.firstPage(doc.id),doc.pages[0]);
+  store.saveService({...doc,id:'empty',entries:[],pages:[]});
+  assert.equal(store.firstPage('empty'),null);
+  assert.equal(store.firstPage('missing'),null);
+});
+
+test('옛 버전의 빈 키는 원본 키를 사용하고 새 버전에서 지운 키는 비워 둔다',async()=>{
+  const {versionKey}=await import('../domain/library-metadata.mjs');
+  assert.equal(versionKey({key:'',originalKey:'C'},'D'),'D');
+  assert.equal(versionKey({key:'',originalKey:'C'}),'C');
+  assert.equal(versionKey({key:'',originalKey:'C',keyExplicit:true},'D'),'');
+  assert.equal(versionKey({key:'F',originalKey:'C'},'D'),'F');
+});
+
+test('삭제 실행 취소가 보유한 원본은 마지막 초안을 지워도 복구할 수 있다',t=>{
+  const {store,doc,assetId}=setup(t);
+  store.saveService(doc);
+  store.saveDraft({...doc,id:'draft'});
+  store.updateSong('s1',{deleted:true});
+  store.emptyTrash();
+  store.deleteService(doc.id);
+  store.holdAsset(assetId,'undo-1');
+  assert.throws(()=>store.holdAsset('누락','undo-2'));
+  store.saveDraft({...doc,id:'draft',entries:[],pages:[]});
+  assert.deepEqual(store.asset(assetId).bytes,png);
+  store.saveDraft({...doc,id:'draft'});
+  store.cancelImport('undo-1');
+  assert.deepEqual(store.asset(assetId).bytes,png);
+  store.saveDraft(null);
+  assert.throws(()=>store.asset(assetId),/원본/);
+});
+
+test('기존 버전의 명시적 게시가 같은 원본의 다른 가져오기 보류를 해제하지 않는다',t=>{
+  const {store,doc,assetId}=setup(t);
+  store.saveService(doc);
+  store.putAsset(png,'image/png');
+  store.saveLibrary(doc,'e1','new');
+  store.deleteService(doc.id);
+  store.updateSong('s1',{deleted:true});
+  store.emptyTrash();
+  assert.deepEqual(store.asset(assetId).bytes,png);
+  store.cancelImport('asset:'+assetId);
+  assert.throws(()=>store.asset(assetId),/원본/);
 });

@@ -31,6 +31,7 @@ export class PageSequence {
     const page=this.doc.pages.find(p=>p.id===this.pageId);
     const scores=page?.items.filter(item=>item.kind==='score')??[];
     if(scores.length && !scores.some(item=>item.entryId===this.entryId))this.entryId=scores[0].entryId;
+    else if(!scores.length&&page?.entryId)this.entryId=page.entryId;
   }
 
   select(id,{shiftKey,ctrlKey}={}) {
