@@ -23,6 +23,10 @@ try {
         button.focus();
         window.startupFocus=document.activeElement===button;
       }
+      if(sessionStorage.getItem('simulate-startup-failure')){
+        sessionStorage.removeItem('simulate-startup-failure');
+        return Promise.reject(new Error('시작 실패 재현'));
+      }
       return load.apply(this,args);
     };
   });
@@ -58,6 +62,16 @@ try {
   await recent.nth(1).click();
   await win.getByRole('button',{name:'콘티',exact:true}).click();
   assert.deepEqual(await recent.allTextContents(),['편집 중인 콘티','지난 예배 콘티']);
+  await win.getByRole('button',{name:'새 콘티',exact:true}).click();
+  await win.getByLabel('콘티 이름',{exact:true}).fill('복구할 초안');
+  await win.waitForFunction(async()=>(await window.folio.loadDraft())?.title==='복구할 초안');
+  await win.evaluate(()=>sessionStorage.setItem('simulate-startup-failure','1'));
+  await win.reload();
+  await win.getByRole('status').filter({hasText:'시작 실패 재현'}).waitFor();
+  assert.equal(await win.locator('#create').evaluate(button=>{button.focus();return document.activeElement===button;}),false);
+  await win.getByRole('button',{name:'다시 시도',exact:true}).click();
+  await win.getByLabel('콘티 이름',{exact:true}).waitFor();
+  assert.equal(await win.getByLabel('콘티 이름',{exact:true}).inputValue(),'복구할 초안');
   assert.deepEqual(errors,[]);
   console.log('Windows 콘티 홈 검증 통과 · Ctrl+S와 버튼 저장, 다시 열기, 편집 계속, 최근 콘티 순서와 이력 탐색');
 } finally {await app.close();}

@@ -434,31 +434,37 @@ function settings(){
   box.append(loc,row(button('전체 라이브러리 백업',async()=>{editor.flush();await queue;if(await api.backup())status('백업 및 무결성 검사 완료');}),
     button('다른 폴더로 복원',async()=>{editor.flush();await queue;if(await api.restore()){++generation;lastSavedId=null;closeDialog();await refresh();const restored=await api.loadDraft();setDoc(restored);dirty=!!restored;status('검증된 라이브러리로 전환했습니다.');}})));
 }
+function enableWorkspace(){
+  for(const region of document.querySelectorAll('body > .rail, main > header, main > section'))region.inert=false;
+  for(const b of document.querySelectorAll('[data-nav]'))b.onclick=handle(()=>{historySong=null;navigate(b.dataset.nav);});
+  for(const [id,fn] of Object.entries({create,save:()=>save(),import:()=>pickFiles(),choose:()=>navigate('library'),
+    'browse-services':()=>{historySong=null;$('history-search').value='';navigate('history');},
+    'entry-up':()=>moveEntry(-1),'entry-down':()=>moveEntry(1),'entry-remove':removeEntry,'page-actions':pageActions,chords,settings}))$(id).onclick=handle(fn);
+  $('history-search').oninput=drawHistory;
+  window.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();});
+  window.addEventListener('drop',handle(async e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();if($('modal').open)return;const files=await Promise.all([...e.dataTransfer.files].map(async f=>({name:f.name,bytes:await f.arrayBuffer()})));await importFiles(files);}));
+  window.addEventListener('paste',handle(async e=>{
+    if($('modal').open||e.target.closest?.('input,textarea,select,[contenteditable=true]'))return;
+    const files=[...(e.clipboardData?.files??[])].filter(f=>f.type.startsWith('image/'));
+    if(!files.length||e.defaultPrevented)return;e.preventDefault();
+    await importFiles(await Promise.all(files.map(async f=>({name:f.name||'클립보드 악보',bytes:await f.arrayBuffer()}))));
+  }));
+  window.addEventListener('keydown',handle(async e=>{
+    if(e.ctrlKey&&e.key.toLowerCase()==='s'&&!$('modal').open){e.preventDefault();await save();}
+  }));
+}
 try{
   await prepareHeaderFont();
   await refresh();
   const draft=await api.loadDraft();
   setDoc(draft);
   dirty=!!draft;
+  enableWorkspace();
   status(draft?'편집 중이던 초안을 복구했습니다.':'준비됨');
 }catch(e){
-  status(e.message,true);
-}finally{
-  for(const region of document.querySelectorAll('body > .rail, main > header, main > section'))region.inert=false;
+  status('라이브러리를 열지 못했습니다. '+e.message,true);
+  $('status').after(
+    button('다시 시도',()=>location.reload()),
+    button('백업에서 복원',async()=>{if(await api.restore())location.reload();})
+  );
 }
-for(const b of document.querySelectorAll('[data-nav]'))b.onclick=handle(()=>{historySong=null;navigate(b.dataset.nav);});
-for(const [id,fn] of Object.entries({create,save:()=>save(),import:()=>pickFiles(),choose:()=>navigate('library'),
-  'browse-services':()=>{historySong=null;$('history-search').value='';navigate('history');},
-  'entry-up':()=>moveEntry(-1),'entry-down':()=>moveEntry(1),'entry-remove':removeEntry,'page-actions':pageActions,chords,settings}))$(id).onclick=handle(fn);
-$('history-search').oninput=drawHistory;
-window.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();});
-window.addEventListener('drop',handle(async e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();if($('modal').open)return;const files=await Promise.all([...e.dataTransfer.files].map(async f=>({name:f.name,bytes:await f.arrayBuffer()})));await importFiles(files);}));
-window.addEventListener('paste',handle(async e=>{
-  if($('modal').open||e.target.closest?.('input,textarea,select,[contenteditable=true]'))return;
-  const files=[...(e.clipboardData?.files??[])].filter(f=>f.type.startsWith('image/'));
-  if(!files.length||e.defaultPrevented)return;e.preventDefault();
-  await importFiles(await Promise.all(files.map(async f=>({name:f.name||'클립보드 악보',bytes:await f.arrayBuffer()}))));
-}));
-window.addEventListener('keydown',handle(async e=>{
-  if(e.ctrlKey&&e.key.toLowerCase()==='s'&&!$('modal').open){e.preventDefault();await save();}
-}));
