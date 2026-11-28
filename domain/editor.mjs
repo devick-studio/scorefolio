@@ -186,6 +186,20 @@ export function moveItem(item,parent,from,to) {
   return {...item,...translate(item)};
 }
 
+export function moveSelection(items,ids,from,to,drop) {
+  const outside=new Set();
+  const moved=items.map(item=>{
+    if (!ids.has(item.id) || ids.has(item.parentId)) return item;
+    const parent=item.parentId && items.find(other=>other.id===item.parentId);
+    const next=moveItem(item,parent,from,to);
+    if (next.kind==='score' && !scoreOverlapsPage(next)) outside.add(next.id);
+    return next;
+  });
+  if (!outside.size) return {items:moved,removed:false};
+  if (!drop) return {items,removed:false};
+  return {items:moved.filter(item=>!outside.has(item.id) && !outside.has(item.parentId)),removed:true};
+}
+
 export function pasteItems(clipboard,items,generate=()=>crypto.randomUUID()) {
   const ids=new Map(clipboard.items.map(item=>[item.id,generate()]));
   const from={x:0,y:0};
@@ -194,7 +208,7 @@ export function pasteItems(clipboard,items,generate=()=>crypto.randomUUID()) {
     let copy={...item,id:ids.get(item.id)};
     if (ids.has(item.parentId)) return {...copy,parentId:ids.get(item.parentId)};
     const parent=items.find(other=>other.id===item.parentId);
-    if (item.parentId && !parent) copy=switchParent(copy,clipboard.parent);
+    if (item.parentId && !parent) copy=switchParent(copy,clipboard.parents?.find(other=>other.id===item.parentId) ?? clipboard.parent);
     return moveItem(copy,parent,from,to);
   });
 }

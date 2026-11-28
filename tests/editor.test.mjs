@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canChangeParent, cropScore, cropScoreHandle, editorHistory, moveItem, pasteItems, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, stampPoints, switchParent } from '../domain/editor.mjs';
+import { canChangeParent, cropScore, cropScoreHandle, editorHistory, moveItem, moveSelection, pasteItems, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, stampPoints, switchParent } from '../domain/editor.mjs';
 import { scoreMatrix, transformPoint } from '../domain/geometry.mjs';
 
 const score={id:'score',kind:'score',nativeWidth:120,nativeHeight:100,x:30,y:20,w:100,h:80,angle:90,crop:{x:10,y:20,w:100,h:80}};
@@ -99,6 +99,31 @@ test('붙여 넣은 악보와 연결 마킹은 새 식별자로 함께 이동한
   assert.equal(orphan.parentId,null);
   const p=position(score,...line.points[0]);
   assert.ok(orphan.points[0][0]>p.x && orphan.points[0][1]>p.y);
+});
+
+test('다중 이동은 부모의 이동과 자식의 원본 좌표 이동을 중복 적용하지 않는다',()=>{
+  const other={...score,id:'other',w:200,h:40,angle:-15};
+  const another={...line,id:'another',parentId:other.id};
+  const from={x:24,y:20},to={x:33,y:18};
+  const result=moveSelection([score,line,other,another,text],new Set([score.id,line.id,another.id,text.id]),from,to,true);
+  const [moved,child,unchanged,indirect,free]=result.items;
+  assert.deepEqual(child,line);
+  near(moved,{x:39,y:18});
+  assert.equal(unchanged,other);
+  const start=position(other,...another.points[0]);
+  near(position(other,...indirect.points[0]),{x:start.x+9,y:start.y-2});
+  near(free,{x:text.x+9,y:text.y-2});
+});
+
+test('서로 다른 악보의 마킹을 다른 페이지에 붙이면 각 원본의 변환을 보존한다',()=>{
+  const other={...score,id:'other',w:80,h:110,angle:-40};
+  const another={...line,id:'another',parentId:other.id};
+  const copies=pasteItems({items:[line,another],parents:[score,other]},[]);
+  for (const [index,parent] of [score,other].entries()) {
+    const original=position(parent,...line.points[0]);
+    assert.equal(copies[index].parentId,null);
+    near({x:copies[index].points[0][0],y:copies[index].points[0][1]},{x:original.x+9,y:original.y+9});
+  }
 });
 
 test('실행 취소와 다시 실행은 객체 목록을 복구하고 새 분기에서 다시 실행을 비운다',()=>{

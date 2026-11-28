@@ -25,7 +25,9 @@
   background: var(--paper, white);
 }
 .score-editor__bar--options {
-  min-height: 44px;
+  height: 80px;
+  align-content: safe center;
+  overflow: auto;
   box-sizing: border-box;
   background: var(--surface, #f7f8fa);
 }
@@ -223,6 +225,8 @@
   touch-action: none;
   user-select: none;
 }
+.score-editor__stage { width: max-content; min-width: 100%; box-sizing: border-box; }
+.score-editor__stage[data-anchored] .score-editor__paper { margin: 0; }
 .score-editor__paper[data-mode=text] { cursor: text; }
 .score-editor__paper[data-mode=pen],
 .score-editor__paper[data-mode=highlight],
