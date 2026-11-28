@@ -12,8 +12,10 @@ try {
   const win=await app.firstWindow();
   const errors=[];
   win.on('pageerror', err=>errors.push(err.message));
-  await win.getByRole('button',{name:'새 예배',exact:true}).click();
-  await win.getByLabel('예배 이름',{exact:true}).fill('통합 검증 예배');
+  await win.getByRole('heading',{name:'콘티',exact:true}).waitFor();
+  await win.getByRole('button',{name:'새 콘티',exact:true}).waitFor();
+  await win.getByRole('button',{name:'첫 콘티 만들기',exact:true}).click();
+  await win.getByLabel('콘티 이름',{exact:true}).fill('통합 검증 예배');
   await win.getByRole('button',{name:'콘티 저장',exact:true}).click();
   await win.getByRole('button',{name:'인도 이력',exact:true}).click();
   await win.getByText('통합 검증 예배',{exact:true}).first().waitFor();

@@ -89,7 +89,7 @@ function validateFile(path) {
     }
     for (const row of db.prepare('SELECT id,document,digest FROM services').iterate()) {
       const doc = verifiedDocument(row);
-      if (row.id !== doc.id) throw new Error('예배 식별자가 일치하지 않습니다.');
+      if (row.id !== doc.id) throw new Error('콘티 식별자가 일치하지 않습니다.');
       checkReferences(db, doc, false);
     }
     const draft = db.prepare('SELECT document,digest FROM draft WHERE slot=1').get();

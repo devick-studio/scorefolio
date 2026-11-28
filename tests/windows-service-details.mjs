@@ -32,27 +32,27 @@ try {
     };
   },path.join(folder,'output.pdf'));
 
-  await btn('새 예배').click();
-  assert.equal(await field('예배 이름').inputValue(),'');
+  await btn('새 콘티').click();
+  assert.equal(await field('콘티 이름').inputValue(),'');
   assert.equal(await field('날짜').inputValue(),today());
-  assert.equal(await field('예배 이름').getAttribute('placeholder'),'예: 대림절 첫 주일 2부');
+  assert.equal(await field('콘티 이름').getAttribute('placeholder'),'예: 대림절 첫 주일 2부');
   assert.equal(await details.getAttribute('open'),null);
   assert.equal(await field('시간').isVisible(),false);
   const date='2024-12-01';
   await field('날짜').fill(date);
-  await save(date+' 예배');
+  await save(date+' 콘티');
   await btn('페이지 관리').click();
   await btn('빈 페이지 추가').click();
   await status.getByText('초안 자동 저장됨',{exact:true}).waitFor();
-  await save(date+' 예배');
+  await save(date+' 콘티');
   await btn('PDF 내보내기').click();
   await status.getByText('PDF 내보내기 완료',{exact:true}).waitFor();
   await btn('인도 이력').click();
-  await field('이력 검색').fill('예배');
-  await card(date+' 예배').getByRole('button',{name:'열기'}).click();
-  assert.equal(await field('예배 이름').inputValue(),'');
+  await field('이력 검색').fill('콘티');
+  await card(date+' 콘티').getByRole('button',{name:'열기'}).click();
+  assert.equal(await field('콘티 이름').inputValue(),'');
   await field('날짜').fill('2024-12-08');
-  await save('2024-12-08 예배');
+  await save('2024-12-08 콘티');
 
   await summary.focus();
   await summary.press('Enter');
@@ -72,7 +72,7 @@ try {
   assert.equal(await field('시간').inputValue(),'09:30');
   assert.equal(await field('예배 유형').inputValue(),'새벽기도회');
   assert.equal(await serviceStatus.inputValue(),'인도 완료');
-  assert.equal(await field('예배 이름').inputValue(),'');
+  assert.equal(await field('콘티 이름').inputValue(),'');
   await save('2024-12-08 새벽기도회');
 
   await btn('PDF 내보내기').click();
@@ -81,14 +81,14 @@ try {
   await win.locator('#modal').getByRole('button',{name:'PDF 내보내기',exact:true}).click();
   await btn('닫기').click();
   assert.deepEqual(await app.evaluate(()=>globalThis.suggestedPdfNames),[
-    '2024-12-01 예배.pdf','2024-12-08 새벽기도회.pdf','2024-12-08 새벽기도회.pdf',
+    '2024-12-01 콘티.pdf','2024-12-08 새벽기도회.pdf','2024-12-08 새벽기도회.pdf',
   ]);
 
   await btn('인도 이력').click();
   await field('이력 검색').fill('새벽기도회');
   await card('2024-12-08 새벽기도회').getByRole('button',{name:'콘티 복제'}).click();
   assert.equal(await field('날짜').inputValue(),today());
-  assert.equal(await field('예배 이름').inputValue(),'');
+  assert.equal(await field('콘티 이름').inputValue(),'');
   assert.equal(await field('예배 유형').inputValue(),'새벽기도회');
   assert.equal(await field('시간').inputValue(),'09:30');
   assert.equal(await serviceStatus.inputValue(),'준비 중');
@@ -104,7 +104,7 @@ try {
   await win.reload();
   await status.getByText('편집 중이던 초안을 복구했습니다.',{exact:true}).waitFor();
   assert.equal(await field('날짜').inputValue(),'');
-  assert.equal(await field('예배 이름').inputValue(),legacy.title);
+  assert.equal(await field('콘티 이름').inputValue(),legacy.title);
   assert.equal(await field('시간').inputValue(),legacy.time);
   await save(legacy.title);
   await btn('인도 이력').click();

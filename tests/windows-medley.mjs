@@ -136,8 +136,8 @@ try {
     },{event,name,type,bytes:Array.from(bytes)});
   };
 
-  await button('새 예배').click();
-  await field('예배 이름').fill(serviceName);
+  await button('새 콘티').click();
+  await field('콘티 이름').fill(serviceName);
   await addFile('drop',firstSong+'.pdf','application/pdf',input.pdf);
   await pages.nth(2).waitFor();
   await form.fill(commonForm);
@@ -233,8 +233,8 @@ try {
     await history.getByRole('heading',{name:serviceName,exact:true}).waitFor();
     assert.match(await history.innerText(),/인도 완료/);
   }
-  await button('새 예배').click();
-  await field('예배 이름').fill('메들리 재사용 검증');
+  await button('새 콘티').click();
+  await field('콘티 이름').fill('메들리 재사용 검증');
   await button('라이브러리에서 추가').click();
   const reused=songCard(nextSong).locator('.version-row').filter({hasText:arrangement});
   await reused.getByRole('button',{name:'콘티에 추가',exact:true}).click();

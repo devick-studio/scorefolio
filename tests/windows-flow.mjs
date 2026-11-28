@@ -46,7 +46,7 @@ try {
     dialog.showSaveDialog=async (_win,opts)=>({canceled:false,filePath:opts.filters[0].extensions[0]==='pdf'?p.output:p.backup});
   },{folder,backup,pdfPath,output});
   const btn=s=>win.getByRole('button',{name:s,exact:true});
-  await btn('새 예배').click();await win.getByLabel('예배 이름',{exact:true}).fill('주일 통합예배');
+  await btn('새 콘티').click();await win.getByLabel('콘티 이름',{exact:true}).fill('주일 통합예배');
   await btn('새 악보 가져오기').click();
   await win.locator('#pages button').nth(1).waitFor();
   await win.getByLabel('이 페이지 송폼').fill('A×2 → C');
@@ -70,7 +70,7 @@ try {
   await btn('버전 · 설정').click();await btn('* 지정').click();
   await win.locator('#songs strong').filter({hasText:'*'}).waitFor();
   await btn('악보 미리보기').click();await btn('다음 장').click();await btn('닫기').click();
-  await btn('인도 이력').click();await btn('콘티 복제').click();await win.getByLabel('예배 이름',{exact:true}).fill('다음 예배');
+  await btn('인도 이력').click();await btn('콘티 복제').click();await win.getByLabel('콘티 이름',{exact:true}).fill('다음 예배');
   await btn('콘티 저장').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('콘티 저장됨'));
   await btn('조옮김 계산기').click();await win.getByLabel('코드 진행').fill('C G/B Am F');
   assert.equal(await win.getByLabel('계산 결과').inputValue(),'D A/C♯ Bm G');await btn('닫기').click();
@@ -83,8 +83,8 @@ try {
   await win.waitForFunction(()=>document.querySelectorAll('#services article').length===1);
   await btn('악보 라이브러리').click();assert.equal(await win.locator('#songs article').count(),1);
   await win.screenshot({path:path.join(folder,'library.png')});
-  await btn('새 예배').click();
-  await win.getByLabel('예배 이름',{exact:true}).fill('저장할 이름');
+  await btn('새 콘티').click();
+  await win.getByLabel('콘티 이름',{exact:true}).fill('저장할 이름');
   await win.evaluate(()=>{
     document.querySelector('#save').click();
     const title=document.querySelector('#metadata input');

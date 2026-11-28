@@ -56,7 +56,7 @@ function setDoc(next){
 }
 function navigate(name){
   editor.flush();view=name;
-  const titles={service:'예배 콘티',library:'악보 라이브러리',history:'인도 이력'};
+  const titles={service:'콘티',library:'악보 라이브러리',history:'인도 이력'};
   $('heading').textContent=titles[name];
   for(const k of Object.keys(titles))$(k+'-view').hidden=k!==name;
   document.querySelectorAll('[data-nav]').forEach(b=>b.classList.toggle('active',b.dataset.nav===name));
@@ -71,10 +71,10 @@ function drawService(){
   if(!doc){editor.show(null);return;}
   const meta=$('metadata');
   const metaField=(key,label,options)=>field(label,doc[key],{...options,oninput:value=>{doc[key]=value;changed();}});
-  const name=metaField('title','예배 이름');
+  const name=metaField('title','콘티 이름');
   name.wrap.classList.add('service-name');
   name.control.placeholder='예: 대림절 첫 주일 2부';
-  name.control.setAttribute('aria-label','예배 이름');
+  name.control.setAttribute('aria-label','콘티 이름');
   name.control.setAttribute('aria-describedby','service-name-optional');
   const optional=el('small',' (선택)','field-optional');optional.id='service-name-optional';
   name.wrap.firstElementChild.append(optional);
@@ -232,9 +232,9 @@ function drawHistory(){
       el('p',s.entries.map(e=>e.title+(e.key?' ('+e.key+')':'')).join(' → ')));
     card.append(row(button('열기',async()=>{if(await canReplace())setDoc(await api.service(s.id));}),
       button('콘티 복제',async()=>{if(await canReplace()){setDoc(duplicateService(await api.service(s.id)));changed();}}),
-      button('삭제',async()=>{if(!confirm('이 예배 기록을 삭제할까요? 라이브러리 악보는 보존됩니다.'))return;editor.flush();await queue;await api.deleteService(s.id);if(doc?.id===s.id){doc=null;dirty=false;pageId=entryId=null;}await refresh();})));container.append(card);
+      button('삭제',async()=>{if(!confirm('이 콘티를 삭제할까요? 라이브러리 악보는 보존됩니다.'))return;editor.flush();await queue;await api.deleteService(s.id);if(doc?.id===s.id){doc=null;dirty=false;pageId=entryId=null;}await refresh();})));container.append(card);
   }
-  if(!container.children.length)container.append(el('p','조건에 맞는 예배 기록이 없습니다.','muted'));
+  if(!container.children.length)container.append(el('p','조건에 맞는 콘티가 없습니다.','muted'));
 }
 const library=createLibrary({api,refresh,catalog:()=>catalog,addVersion,importSong:pickFiles,exportPages,
   history:id=>{historySong=id;$('history-search').value='';navigate('history');}});

@@ -10,7 +10,7 @@ export function newService() {
 }
 export function serviceDisplayName(doc) {
   if(doc.title?.trim())return doc.title;
-  return [doc.date,doc.type?.trim()||'예배'].filter(Boolean).join(' ');
+  return [doc.date,doc.type?.trim()||'콘티'].filter(Boolean).join(' ');
 }
 export function servicePdfName(doc) {
   return doc.title?.trim()?[doc.date,doc.title].filter(Boolean).join(' '):serviceDisplayName(doc);

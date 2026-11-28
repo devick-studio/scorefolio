@@ -4,19 +4,19 @@ import {newService,today,serviceDisplayName,servicePdfName,createEntry,sourcePag
   clonePage,applyForm,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
 import {restoreScore} from '../domain/editor.mjs';
 
-test('새 예배 이름은 비어 있고 날짜와 유형으로 기본 표시명과 PDF 이름을 만든다',()=>{
+test('새 콘티 이름은 비어 있고 날짜와 유형으로 기본 표시명과 PDF 이름을 만든다',()=>{
   const doc=newService();
   assert.equal(doc.title,'');
   assert.equal(doc.date,today());
   doc.date='2024-12-01';
-  assert.equal(serviceDisplayName(doc),'2024-12-01 예배');
-  assert.equal(servicePdfName(doc),'2024-12-01 예배');
+  assert.equal(serviceDisplayName(doc),'2024-12-01 콘티');
+  assert.equal(servicePdfName(doc),'2024-12-01 콘티');
   doc.type='주일예배';
   assert.equal(serviceDisplayName(doc),'2024-12-01 주일예배');
   assert.equal(servicePdfName(doc),'2024-12-01 주일예배');
   doc.date='';
   doc.type='   ';
-  assert.equal(serviceDisplayName(doc),'예배');
+  assert.equal(serviceDisplayName(doc),'콘티');
 });
 
 test('비어 있는 복제 이름은 새 날짜를 따르고 직접 붙인 이름은 기존 규칙으로 복제한다',()=>{
