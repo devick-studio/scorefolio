@@ -1,23 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newService,today,serviceDisplayName,servicePdfName,createEntry,sourcePages,attachVersion,duplicateService,
+import {newService,today,serviceDisplayName,servicePdfName,bookLabels,createEntry,sourcePages,attachVersion,duplicateService,
   clonePage,applyForm,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
 import {restoreScore} from '../domain/editor.mjs';
 
-test('새 콘티 이름은 비어 있고 날짜와 유형으로 기본 표시명과 PDF 이름을 만든다',()=>{
+test('새 악보집 이름은 비어 있고 날짜와 라벨로 기본 표시명과 PDF 이름을 만든다',()=>{
   const doc=newService();
   assert.equal(doc.title,'');
   assert.equal(doc.date,today());
   assert.equal(Object.hasOwn(doc,'status'),false);
   doc.date='2024-12-01';
-  assert.equal(serviceDisplayName(doc),'2024-12-01 콘티');
-  assert.equal(servicePdfName(doc),'2024-12-01 콘티');
+  assert.equal(serviceDisplayName(doc),'2024-12-01 악보집');
+  assert.equal(servicePdfName(doc),'2024-12-01 악보집');
   doc.type='주일예배';
+  assert.deepEqual(bookLabels(doc),['주일예배']);
   assert.equal(serviceDisplayName(doc),'2024-12-01 주일예배');
   assert.equal(servicePdfName(doc),'2024-12-01 주일예배');
+  doc.labels=['연습','2부'];
+  assert.deepEqual(bookLabels(doc),['연습','2부']);
+  assert.equal(serviceDisplayName(doc),'2024-12-01 연습');
+  assert.equal(servicePdfName(doc),'2024-12-01 연습');
+  doc.labels=[];
+  assert.deepEqual(bookLabels(doc),[]);
+  assert.equal(serviceDisplayName(doc),'2024-12-01 악보집');
   doc.date='';
-  doc.type='   ';
-  assert.equal(serviceDisplayName(doc),'콘티');
+  assert.equal(serviceDisplayName(doc),'악보집');
+  assert.equal(doc.type,'주일예배');
 });
 
 test('비어 있는 복제 이름은 새 날짜를 따르고 직접 붙인 이름은 기존 규칙으로 복제한다',()=>{
@@ -34,6 +42,17 @@ test('비어 있는 복제 이름은 새 날짜를 따르고 직접 붙인 이�
   assert.equal(serviceDisplayName(doc),'주일 2부');
   assert.equal(servicePdfName(doc),'2024-12-01 주일 2부');
   assert.equal(duplicateService(doc).title,'주일 2부 복제');
+});
+
+test('악보집을 복제하면 폴더와 라벨을 이어받고 라벨을 독립적으로 수정한다',()=>{
+  const doc={...newService(),folderId:'folder',labels:['연습']};
+  const copy=duplicateService(doc);
+  assert.notEqual(copy.id,doc.id);
+  assert.equal(copy.folderId,doc.folderId);
+  assert.deepEqual(bookLabels(copy),['연습']);
+  copy.labels.pop();
+  assert.deepEqual(bookLabels(copy),[]);
+  assert.deepEqual(bookLabels(doc),['연습']);
 });
 
 test('자른 악보의 외곽이 기본 위치와 같아도 보존하고 원본 복원은 현재 송폼을 따른다',()=>{

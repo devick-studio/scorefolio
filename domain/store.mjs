@@ -6,10 +6,11 @@ import { assetMime } from './asset-mime.mjs';
 import { checkDocument, extractPages, validTags } from './store-document.mjs';
 
 const APP_ID = 1397116748;
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const retiredSchema = `CREATE TABLE retired_versions (
   id TEXT PRIMARY KEY, song_id TEXT NOT NULL, asset_id TEXT NOT NULL, arrangement_id TEXT NOT NULL
 ) STRICT;`;
+const folderSchema = 'CREATE TABLE book_folders (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE) STRICT;';
 const importSchema = `CREATE TABLE IF NOT EXISTS pending_imports (
   token TEXT PRIMARY KEY, asset_id TEXT NOT NULL REFERENCES assets
 ) STRICT;
@@ -17,6 +18,7 @@ CREATE INDEX IF NOT EXISTS pending_imports_by_asset ON pending_imports(asset_id)
 CREATE INDEX IF NOT EXISTS retired_versions_by_asset ON retired_versions(asset_id);`;
 const schema = `
   ${retiredSchema}
+  ${folderSchema}
   CREATE TABLE assets (id TEXT PRIMARY KEY, mime TEXT NOT NULL, bytes BLOB NOT NULL) STRICT;
   CREATE TABLE songs (id TEXT PRIMARY KEY, title TEXT NOT NULL, tags TEXT NOT NULL, favorite INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0) STRICT;
   CREATE TABLE sources (song_id TEXT NOT NULL REFERENCES songs, asset_id TEXT NOT NULL REFERENCES assets, original_key TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(song_id,asset_id)) STRICT;
@@ -41,7 +43,7 @@ function checkAssetMime(bytes, mime) {
 function checkHeader(db) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
   if (db.prepare('PRAGMA application_id').get().application_id !== APP_ID ||
-      ![1, SCHEMA_VERSION].includes(version)) {
+      ![1, 2, SCHEMA_VERSION].includes(version)) {
     throw new Error('지원하는 ScoreFolio 라이브러리 형식이 아닙니다.');
   }
   return version;
@@ -59,8 +61,15 @@ function verifiedDocument(row) {
   return JSON.parse(row.document);
 }
 
-function checkReferences(db, doc, draft, includeRetired=true) {
+function checkFolderReference(db, doc, includeFolders=true) {
+  if (doc.folderId != null && (!includeFolders || !db.prepare('SELECT 1 FROM book_folders WHERE id=?').get(doc.folderId))) {
+    throw new Error('악보집 폴더를 찾을 수 없습니다.');
+  }
+}
+
+function checkReferences(db, doc, {draft=false, includeRetired=true, includeFolders=true}={}) {
   checkDocument(doc);
+  checkFolderReference(db, doc, includeFolders);
   for (const entry of doc.entries) {
     if (!db.prepare('SELECT 1 FROM assets WHERE id=?').get(entry.assetId)) {
       throw new Error('악보 원본을 찾을 수 없습니다.');
@@ -74,12 +83,20 @@ function checkReferences(db, doc, draft, includeRetired=true) {
 function validateFile(path) {
   const db = new DatabaseSync(path, { readOnly:true });
   try {
-    const includeRetired = checkHeader(db) >= 2;
+    const version = checkHeader(db);
+    const includeRetired = version >= 2, includeFolders = version >= 3;
     if (includeRetired) db.prepare(retiredOwner);
     const integrity = db.prepare('PRAGMA integrity_check').all();
     if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok' ||
         db.prepare('PRAGMA foreign_key_check').get()) {
       throw new Error('라이브러리의 구조 또는 참조가 손상되었습니다.');
+    }
+    if (includeFolders) {
+      for (const {id,name} of db.prepare('SELECT id,name FROM book_folders').iterate()) {
+        if (typeof id !== 'string' || !id || typeof name !== 'string' || !name || name !== name.trim()) {
+          throw new Error('악보집 폴더 이름 또는 식별자가 손상되었습니다.');
+        }
+      }
     }
     for (const row of db.prepare('SELECT id,mime,bytes FROM assets').iterate()) {
       if (sha(row.bytes) !== row.id) throw new Error('악보 원본의 해시가 일치하지 않습니다.');
@@ -99,15 +116,15 @@ function validateFile(path) {
       if (entry.versionId !== row.id || entry.arrangementId !== row.arrangement_id) {
         throw new Error('보관된 편곡 버전을 확인할 수 없습니다.');
       }
-      checkReferences(db, {id:row.id, entries:[entry], pages}, false, false);
+      checkReferences(db, {id:row.id, entries:[entry], pages}, {includeRetired:false});
     }
     for (const row of db.prepare('SELECT id,document,digest FROM services').iterate()) {
       const doc = verifiedDocument(row);
-      if (row.id !== doc.id) throw new Error('콘티 식별자가 일치하지 않습니다.');
-      checkReferences(db, doc, false, includeRetired);
+      if (row.id !== doc.id) throw new Error('악보집 식별자가 일치하지 않습니다.');
+      checkReferences(db, doc, {includeRetired, includeFolders});
     }
     const draft = db.prepare('SELECT document,digest FROM draft WHERE slot=1').get();
-    if (draft) checkReferences(db, verifiedDocument(draft), true, includeRetired);
+    if (draft) checkReferences(db, verifiedDocument(draft), {draft:true, includeRetired, includeFolders});
   } finally { db.close(); }
 }
 
@@ -142,8 +159,10 @@ export class Store {
         db.exec(schema);
         db.exec('PRAGMA application_id=' + APP_ID + '; PRAGMA user_version=' + SCHEMA_VERSION);
       });
-      if (checkHeader(db) === 1) this.#write(() => {
-        if (checkHeader(db) === 1) db.exec(retiredSchema + ' PRAGMA user_version=' + SCHEMA_VERSION);
+      if (checkHeader(db) < SCHEMA_VERSION) this.#write(() => {
+        const version = checkHeader(db);
+        if (version === 1) db.exec(retiredSchema);
+        if (version < SCHEMA_VERSION) db.exec(folderSchema + ' PRAGMA user_version=' + SCHEMA_VERSION);
       });
       db.exec(importSchema);
       db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
@@ -212,6 +231,28 @@ export class Store {
     return {songs, services};
   }
 
+  listFolders() {
+    return this.#db.prepare('SELECT id,name FROM book_folders ORDER BY rowid').all().map(({id,name})=>({id,name}));
+  }
+
+  createFolder(name) {
+    const trimmed = typeof name === 'string' ? name.trim() : '';
+    if (!trimmed) throw new Error('폴더 이름을 입력해 주세요.');
+    const id = randomUUID();
+    const result = this.#db.prepare('INSERT INTO book_folders VALUES(?,?) ON CONFLICT(name) DO NOTHING').run(id,trimmed);
+    if (!result.changes) throw new Error('같은 이름의 폴더가 있습니다.');
+    return {id,name:trimmed};
+  }
+
+  deleteFolder(id) {
+    this.#write(() => {
+      const inUse = this.#db.prepare(`SELECT 1 FROM services WHERE document->>'$.folderId'=?
+        UNION ALL SELECT 1 FROM draft WHERE document->>'$.folderId'=? LIMIT 1`).get(id,id);
+      if (inUse) throw new Error('이 폴더의 악보집과 초안을 다른 폴더로 옮긴 뒤 삭제해 주세요.');
+      this.#db.prepare('DELETE FROM book_folders WHERE id=?').run(id);
+    });
+  }
+
   service(id) {
     const row = this.#db.prepare('SELECT document FROM services WHERE id=?').get(id);
     return row ? JSON.parse(row.document) : null;
@@ -272,7 +313,7 @@ export class Store {
 
   saveDraft(doc) {
     this.#write(()=>{
-      if(doc!=null)checkReferences(this.#db,doc,true);
+      if(doc!=null)checkReferences(this.#db,doc,{draft:true});
       const removed=this.#replacedAssets(null,doc);
       if(doc==null)this.#db.exec('DELETE FROM draft');
       else {
@@ -300,6 +341,7 @@ export class Store {
   saveService(doc) {
     checkDocument(doc);
     return this.#write(() => {
+      checkFolderReference(this.#db,doc);
       const removed=this.#replacedAssets(doc.id,doc);
       for (const entry of doc.entries) {
         const owner = this.#db.prepare(versionOwner).get(entry.versionId) || this.#db.prepare(retiredOwner).get(entry.versionId);

@@ -32,6 +32,100 @@ function setup(t) {
   return {dir, file, store, doc, bytes, assetId};
 }
 
+test('빈 폴더의 정리된 이름과 생성 순서를 조회하고 삭제한다', t => {
+  const {store} = setup(t);
+  assert.deepEqual(store.listFolders(),[]);
+  const first=store.createFolder("  연습 '자료'  ");
+  const second=store.createFolder('공연');
+  assert.equal(first.name,"연습 '자료'");
+  assert.notEqual(first.id,second.id);
+  assert.deepEqual(store.listFolders(),[first,second]);
+  assert.deepEqual(store.list(),{songs:[],services:[]});
+  assert.throws(()=>store.createFolder('   '),/폴더 이름/);
+  assert.throws(()=>store.createFolder("연습 '자료' "),/같은 이름/);
+  store.deleteFolder(first.id);
+  assert.deepEqual(store.listFolders(),[second]);
+});
+
+test('잘못된 분류로 저장하면 이전 초안과 곡 목록을 그대로 두고 재시도할 수 있다', t => {
+  const {store,doc} = setup(t);
+  const folder=store.createFolder('연습');
+  const book={...doc,folderId:folder.id,labels:['정기','2부']};
+  store.saveDraft(book);
+  for(const [classification,message] of [
+    [{folderId:'없는 폴더'},/폴더/],
+    [{folderId:[]},/폴더/],
+    [{labels:'정기'},/라벨/],
+    [{labels:[2]},/라벨/]
+  ]){
+    const invalid={...book,...classification};
+    assert.throws(()=>store.saveDraft(invalid),message);
+    assert.throws(()=>store.saveService(invalid),message);
+  }
+  assert.deepEqual(store.list(),{songs:[],services:[]});
+  assert.deepEqual(store.loadDraft(),book);
+  assert.deepEqual(store.saveService(book),book);
+  assert.deepEqual(store.service(book.id),book);
+  const [summary]=store.list().services;
+  assert.equal(summary.folderId,folder.id);
+  assert.deepEqual(summary.labels,book.labels);
+  assert.equal(store.loadDraft(),null);
+});
+
+test('최근 저장 문서 또는 복구 초안이 참조하는 폴더는 옮긴 뒤 삭제한다', t => {
+  const {store,file,doc} = setup(t);
+  const folder=store.createFolder('연습');
+  const writer=new Store(file);
+  try {
+    writer.saveService({...doc,folderId:folder.id});
+    assert.throws(()=>store.deleteFolder(folder.id),/옮긴 뒤/);
+    writer.saveDraft({...doc,id:'draft',folderId:folder.id});
+    writer.saveService({...doc,folderId:null});
+    assert.throws(()=>store.deleteFolder(folder.id),/옮긴 뒤/);
+    writer.saveDraft(null);
+    store.deleteFolder(folder.id);
+    assert.deepEqual(store.listFolders(),[]);
+  } finally { writer.close(); }
+});
+
+test('백업과 복원은 빈 폴더와 저장 악보집 및 초안의 분류를 보존한다', t => {
+  const {store,dir,doc} = setup(t);
+  const folder=store.createFolder('공연');
+  const empty=store.createFolder('빈 폴더');
+  const book={...doc,folderId:folder.id,labels:[]};
+  const draft={...book,id:'draft',labels:['리허설']};
+  store.saveService(book);
+  store.saveDraft(draft);
+  const backup=join(dir,'classified.sqlite'), target=join(dir,'restored.sqlite');
+  store.backup(backup);
+  Store.restoreTo(backup,target);
+  const restored=new Store(target);
+  try {
+    assert.deepEqual(restored.listFolders(),[folder,empty]);
+    assert.deepEqual(restored.service(book.id),book);
+    assert.deepEqual(restored.loadDraft(),draft);
+  } finally { restored.close(); }
+});
+
+test('백업 복원은 해시가 맞아도 저장 악보집 또는 초안의 누락 폴더 참조를 거절한다', t => {
+  const {store,dir,doc} = setup(t);
+  store.saveService(doc);
+  store.saveDraft(doc);
+  const backup=join(dir,'valid.sqlite');
+  store.backup(backup);
+  for(const table of ['services','draft']){
+    const broken=join(dir,`${table}.sqlite`), target=join(dir,`${table}-restored.sqlite`);
+    copyFileSync(backup,broken);
+    const db=new DatabaseSync(broken);
+    try {
+      const document=JSON.stringify({...doc,folderId:'없는 폴더'});
+      db.prepare(`UPDATE ${table} SET document=?,digest=?`).run(document,createHash('sha256').update(document).digest('hex'));
+    } finally { db.close(); }
+    assert.throws(()=>Store.restoreTo(broken,target),/폴더/);
+    assert.equal(existsSync(target),false);
+  }
+});
+
 test('초안은 원본을 포함해 복구되며 같은 콘티 재저장은 첫 편곡을 한 번만 등록한다', t => {
   const {store, doc, bytes, assetId, file} = setup(t);
   assert.deepEqual(store.putAsset(bytes,'image/png'), {id:assetId,duplicate:true});
@@ -473,17 +567,65 @@ test('이전 형식의 백업 복원 및 열기는 편곡·이력을 보존한 �
   const backup=join(dir,'v1.sqlite'),target=join(dir,'restored.sqlite');
   store.backup(backup);
   const db=new DatabaseSync(backup);
-  db.exec('DROP TABLE IF EXISTS pending_imports; DROP TABLE IF EXISTS retired_versions; PRAGMA user_version=1');
+  db.exec('DROP TABLE IF EXISTS pending_imports; DROP TABLE IF EXISTS retired_versions; DROP TABLE IF EXISTS book_folders; PRAGMA user_version=1');
   db.close();
   Store.restoreTo(backup,target);
   const restored=new Store(target);
   try{
+    assert.deepEqual(restored.listFolders(),[]);
     assert.deepEqual(restored.list(),store.list());
     restored.updateSong('s1',{deleted:true});
     restored.emptyTrash();
     assert.deepEqual(restored.list().songs,[]);
     assert.deepEqual(restored.service(doc.id),doc);
   }finally{restored.close();}
+});
+
+test('버전 2 라이브러리는 저장 문서와 초안의 JSON과 해시를 그대로 두고 폴더를 추가한다', t => {
+  const {store,dir,doc} = setup(t);
+  const legacy=join(dir,'v2.sqlite'), target=join(dir,'v2-restored.sqlite');
+  store.saveService(doc);
+  const draft={...doc,id:'draft'};
+  store.saveDraft(draft);
+  store.backup(legacy);
+  const db=new DatabaseSync(legacy);
+  const documents=sqlite=>['services','draft'].map(table=>sqlite.prepare(`SELECT document,digest FROM ${table}`).get());
+  let previous;
+  try {
+    db.exec('DROP TABLE IF EXISTS book_folders; PRAGMA user_version=2');
+    previous=documents(db);
+  } finally { db.close(); }
+
+  Store.restoreTo(legacy,target);
+  const restored=new Store(target);
+  try {
+    assert.deepEqual(restored.listFolders(),[]);
+    assert.deepEqual(restored.service(doc.id),doc);
+    assert.deepEqual(restored.loadDraft(),draft);
+    restored.createFolder('다음 주');
+  } finally { restored.close(); }
+  const upgraded=new DatabaseSync(target,{readOnly:true});
+  try {
+    assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version,3);
+    assert.deepEqual(documents(upgraded),previous);
+  } finally { upgraded.close(); }
+});
+
+test('저장 문서가 없는 이전 백업을 복원해 빈 폴더를 만들 수 있다', t => {
+  const {store,dir} = setup(t);
+  const backup=join(dir,'empty-v2.sqlite'),target=join(dir,'empty-restored.sqlite');
+  store.backup(backup);
+  const db=new DatabaseSync(backup);
+  try { db.exec('DROP TABLE IF EXISTS book_folders; PRAGMA user_version=2'); }
+  finally { db.close(); }
+  Store.restoreTo(backup,target);
+  const restored=new Store(target);
+  try {
+    assert.deepEqual(restored.list(),{songs:[],services:[]});
+    assert.deepEqual(restored.listFolders(),[]);
+    const folder=restored.createFolder('새 폴더');
+    assert.deepEqual(restored.listFolders(),[folder]);
+  } finally { restored.close(); }
 });
 
 test('편곡 조를 바꾸면 선택한 편곡에만 새 버전을 남기고 원본 조와 과거 기록을 보존한다',t=>{

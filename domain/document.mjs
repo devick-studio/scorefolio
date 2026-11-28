@@ -8,9 +8,14 @@ export function today() {
 export function newService() {
   return {id:uid(),title:'',date:today(),time:'',type:'',entries:[],pages:[]};
 }
+export function bookLabels(doc) {
+  if(Array.isArray(doc.labels))return doc.labels;
+  const type=typeof doc.type==='string'?doc.type.trim():'';
+  return type?[type]:[];
+}
 export function serviceDisplayName(doc) {
   if(doc.title?.trim())return doc.title;
-  return [doc.date,doc.type?.trim()||'콘티'].filter(Boolean).join(' ');
+  return [doc.date,bookLabels(doc)[0]||'악보집'].filter(Boolean).join(' ');
 }
 export function servicePdfName(doc) {
   return doc.title?.trim()?[doc.date,doc.title].filter(Boolean).join(' '):serviceDisplayName(doc);
