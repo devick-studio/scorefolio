@@ -47,8 +47,62 @@ try {
   },{folder,backup,pdfPath,output});
   const btn=s=>win.getByRole('button',{name:s,exact:true});
   await btn('새 콘티').click();await win.getByLabel('콘티 이름',{exact:true}).fill('주일 통합예배');
+  await btn('PDF 내보내기').click();
+  await win.getByRole('status').getByText('내보낼 페이지를 추가하세요.').waitFor();
+  const warning=await win.locator('#status').evaluate(node=>getComputedStyle(node).color);
   await btn('새 악보 가져오기').click();
   await win.locator('#pages button').nth(1).waitFor();
+  await win.locator('.score-editor__art image').waitFor();
+  const select=btn('선택');
+  await select.hover();
+  await select.press('Tab');
+  const appearance=await win.evaluate(()=>{
+    const style=selector=>getComputedStyle(document.querySelector(selector));
+    const rail=style('.rail'), save=style('#save'), focus=style('.score-editor :focus-visible');
+    const paper=style('.score-editor__paper');
+    const selection=['[data-nav].active','#entries .current','#pages .current','[data-tool][aria-pressed=true]']
+      .map(style).map(({backgroundColor,color,borderLeftColor})=>({backgroundColor,color,borderLeftColor}));
+    return {
+      rail:rail.backgroundColor,
+      railTitle:style('.brand').color,
+      workbench:style('.score-editor__viewport').backgroundColor,
+      save:save.backgroundColor,
+      saveText:save.color,
+      toolbar:style('.score-editor__bar').backgroundColor,
+      selection,
+      focus:{color:focus.outlineColor,width:parseFloat(focus.outlineWidth)},
+      paper:paper.backgroundColor,
+      paperShadow:paper.boxShadow,
+    };
+  });
+  const channels=color=>color.match(/\d+/g).slice(0,3).map(Number);
+  const blue=color=>{const [r,g,b]=channels(color);return b>g&&g>r;};
+  const lightBlueGray=color=>blue(color)&&Math.min(...channels(color))>=225;
+  const brightness=color=>channels(color).reduce((sum,channel,index)=>{
+    const value=channel/255;
+    return sum+[.2126,.7152,.0722][index]*(value<=.04045?value/12.92:((value+.055)/1.055)**2.4);
+  },.05);
+  const contrast=(a,b)=>Math.max(brightness(a),brightness(b))/Math.min(brightness(a),brightness(b));
+  assert.ok(lightBlueGray(appearance.rail)&&lightBlueGray(appearance.workbench),
+    `탐색과 작업대의 바탕은 밝은 청회색이어야 합니다: ${appearance.rail}, ${appearance.workbench}`);
+  assert.ok(blue(appearance.save)&&appearance.saveText==='rgb(255, 255, 255)'&&contrast(appearance.saveText,appearance.save)>=4.5,
+    `저장 버튼은 흰 글자가 읽히는 파란색이어야 합니다: ${appearance.save} / ${appearance.saveText}`);
+  assert.ok(contrast(appearance.railTitle,appearance.rail)>=4.5);
+  for(const {backgroundColor,color,borderLeftColor} of appearance.selection){
+    assert.ok(blue(backgroundColor)&&blue(borderLeftColor)&&contrast(borderLeftColor,backgroundColor)>=3
+      &&contrast(color,backgroundColor)>=4.5,`현재 선택의 배경과 글자, 선택선이 구분되어야 합니다: ${color} / ${backgroundColor} / ${borderLeftColor}`);
+  }
+  assert.ok(blue(appearance.focus.color)&&appearance.focus.width>=2&&contrast(appearance.focus.color,appearance.toolbar)>=3);
+  assert.deepEqual([appearance.paper,appearance.toolbar],['rgb(255, 255, 255)','rgb(255, 255, 255)']);
+  assert.equal(appearance.paperShadow,'none');
+  const [red,green,blueChannel]=channels(warning);
+  assert.ok(red>green&&red>blueChannel,`오류는 경고색으로 표시되어야 합니다: ${warning}`);
+  await btn('악보 라이브러리').press('Tab');
+  const railFocus=await btn('인도 이력').evaluate(node=>{
+    const style=getComputedStyle(node);
+    return {visible:node.matches(':focus-visible'),color:style.outlineColor,width:parseFloat(style.outlineWidth)};
+  });
+  assert.ok(railFocus.visible&&railFocus.width>=2&&blue(railFocus.color)&&contrast(railFocus.color,appearance.rail)>=3);
   await win.getByLabel('이 페이지 송폼').fill('A×2 → C');
   await btn('곡 전체에 적용').click();await btn('2쪽 · A×2 → C').click();
   await win.getByLabel('이 페이지 송폼').fill('C [목소리로]');
@@ -82,7 +136,17 @@ try {
   await win.locator('#services article').filter({hasText:'다음 예배'}).getByRole('button',{name:'삭제',exact:true}).click();
   await win.waitForFunction(()=>document.querySelectorAll('#services article').length===1);
   await btn('악보 라이브러리').click();assert.equal(await win.locator('#songs article').count(),1);
+  const thumbnail=win.locator('#songs .thumb');
+  await thumbnail.locator('image').waitFor();
   await win.screenshot({path:path.join(folder,'library.png')});
+  await btn('이력').press('Tab');
+  const thumbFocus=await thumbnail.evaluate(node=>{
+    const style=getComputedStyle(node);
+    return {visible:node.parentElement.matches(':focus-visible'),color:style.outlineColor,
+      width:parseFloat(style.outlineWidth),shadow:style.boxShadow};
+  });
+  assert.ok(thumbFocus.visible&&thumbFocus.width>=2&&blue(thumbFocus.color)&&thumbFocus.shadow==='none',
+    `확대 썸네일의 키보드 초점이 보여야 합니다: ${JSON.stringify(thumbFocus)}`);
   await btn('새 콘티').click();
   await win.getByLabel('콘티 이름',{exact:true}).fill('저장할 이름');
   await win.evaluate(()=>{
