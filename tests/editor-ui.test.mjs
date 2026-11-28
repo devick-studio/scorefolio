@@ -156,7 +156,16 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await toggle(125,180);
       assert.equal(await outlines.count(),2);
       await toggle(125,180);
-      await drag(125,180,150,195);
+      const drawnIds=['sample','child','free'];
+      const positions=()=>Promise.all(drawnIds.map(id=>canvas.locator('[data-id="'+id+'"]').boundingBox()));
+      const beforeDrag=await positions();
+      await beginDrag(125,180,150,195);
+      const duringDrag=await positions();
+      for(let i=0;i<drawnIds.length;i++){
+        assert.ok(duringDrag[i].x>beforeDrag[i].x+3 && duringDrag[i].y>beforeDrag[i].y+3,
+          '여러 객체를 끌면 악보와 마킹이 포인터를 따라 화면에서 이동합니다.');
+      }
+      await win.mouse.up();
       const moved=(await current()).items;
       assert.ok(Math.abs(moved[0].x-125)<2);
       assert.deepEqual(moved[1],child);

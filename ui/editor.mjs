@@ -185,6 +185,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   let drag=null;
   let typing=null;
   let movingText=null;
+  let movingNodes=[];
   let partTextComposing=false;
   let partTextDraft=null;
   let linked=true;
@@ -313,12 +314,25 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     overlay.replaceChildren();
     const movingGroup=drag?.type==='move' && selectedIds.size>1;
     overlay.style.mixBlendMode=drag?.preview?.kind==='highlight' && !movingGroup?'multiply':'';
+    for (const node of movingNodes) node.style.removeProperty('translate');
+    movingNodes=[];
     syncRenderedText();
     if (typing) return;
     if (movingGroup && drag.preview) {
       const group=svg('g',{transform:`translate(${drag.to.x-drag.from.x} ${drag.to.y-drag.from.y})`});
       overlay.append(group);
       for (const id of selectedIds) outline(group,itemById(id),true);
+      const items=new Map(page.items.map(item=>[item.id,item]));
+      for (const node of art.querySelectorAll(':scope > [data-id]')) {
+        const item=items.get(node.dataset.id);
+        if (!item || (!selectedIds.has(item.id) && !selectedIds.has(item.parentId))) continue;
+        // 악보만 남아 있으면 자르기 경계를 고정한 채 자식 마킹만 원본 좌표에서 이동한다.
+        const fixedParent=item.parentId && !selectedIds.has(item.parentId) && items.get(item.parentId);
+        const target=fixedParent?node.firstElementChild:node;
+        const from=localPoint(fixedParent,drag.from),to=localPoint(fixedParent,drag.to);
+        target.style.translate=(to.x-from.x)+'px '+(to.y-from.y)+'px';
+        movingNodes.push(target);
+      }
       return;
     }
     if (drag?.preview) {
