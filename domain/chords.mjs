@@ -20,10 +20,15 @@ export function transpose(source, from, to) {
     const accidental = mod(original.pitch + end.pitch - start.pitch - naturals[letter] + 6, 12) - 6;
     return letters[letter] + (accidental < 0 ? '♭' : '♯').repeat(Math.abs(accidental));
   }
-  return source.split(/(\s+|[,|→]+)/u).map(token => {
+  const suffix = /^(?:maj|min|dim|aug|m|M|Δ|ø|°|\+|-)?(?:6\/9|13|11|9|7|6|5|2|4)?(?:sus[24]?)?(?:(?:add|omit|no|[#♯b♭])(?:13|11|9|7|6|5|4|3|2))*(?:\((?:(?:add|omit|no)?[#♯b♭]?(?:13|11|9|7|6|5|4|3|2))(?:,(?:add|omit|no)?[#♯b♭]?(?:13|11|9|7|6|5|4|3|2))*\))?$/u;
+  let count = 0;
+  const result = source.split(/(\s+|[|→]+|,(?![^()]*\)))/u).map(token => {
     if (!token || /^[\s,|→]+$/u.test(token)) return token;
-    const chord = /^([A-G][#♯b♭]?)((?:(?:maj|min|dim|aug|sus|add|omit|no|m|M|Δ|ø|°|[0-9+#♯b♭()\-]))*)(?:\/([A-G][#♯b♭]?))?$/u.exec(token);
-    if (!chord) throw new Error('코드 표기를 확인하세요: ' + token);
+    const chord = /^([A-G][#♯b♭]?)(.*?)(?:\/([A-G][#♯b♭]?))?$/u.exec(token);
+    if (!chord || !suffix.test(chord[2])) throw new Error('코드 표기를 확인하세요: ' + token);
+    count++;
     return convert(chord[1]) + chord[2] + (chord[3] ? '/' + convert(chord[3]) : '');
   }).join('');
+  if (!count) throw new Error('계산할 코드를 입력하세요.');
+  return result;
 }

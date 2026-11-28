@@ -1,0 +1,34 @@
+export const $=id=>document.getElementById(id);
+export function el(tag,text,cls) {
+  const node=document.createElement(tag);
+  if(text!=null)node.textContent=text;
+  if(cls)node.className=cls;
+  return node;
+}
+export function status(text,error=false) { $('status').textContent=text; $('status').classList.toggle('error',error); }
+export function handle(fn) {
+  return async event=>{try {await fn(event);}catch(e){status(e.message,true);}};
+}
+export function button(text,fn,cls) {const b=el('button',text,cls);b.onclick=handle(fn);return b;}
+export function field(labelText,value='',options={}) {
+  const wrap=el('label',null,'field');
+  wrap.append(el('span',labelText));
+  const control=el(options.choices?'select':options.multi?'textarea':'input');
+  if(options.choices) for(const choice of options.choices) {
+    const opt=el('option',choice);opt.value=choice;control.append(opt);
+  } else if (!options.multi) control.type=options.type||'text';
+  control.value=value??'';wrap.append(control);
+  if(options.oninput)control.oninput=()=>options.oninput(control.value);
+  return {wrap,control};
+}
+export function closeDialog(){if($('modal').open)$('modal').close();}
+export function dialog(title) {
+  const box=$('modal-body');box.replaceChildren();
+  const top=el('div',null,'row');top.style.justifyContent='space-between';
+  top.append(el('h2',title),button('닫기',closeDialog));box.append(top);
+  if(!$('modal').open)$('modal').showModal();
+  return box;
+}
+export function row(...children){const r=el('div',null,'row');r.append(...children);return r;}
+export function tags(text){return [...new Set(text.split(',').map(x=>x.trim()).filter(Boolean))];}
+export function svg(){return document.createElementNS('http://www.w3.org/2000/svg','svg');}

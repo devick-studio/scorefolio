@@ -1,0 +1,229 @@
+import {newService,createEntry,sourcePages,emptyPage,attachVersion,duplicateService,clonePage,applyForm,setPageMargin} from '../domain/document.mjs';
+import {transpose} from '../domain/chords.mjs';
+import {inspectAsset} from './scene.mjs';
+import {mountEditor} from './editor.mjs';
+import {createLibrary} from './library.mjs';
+import {$,el,button,field,row,dialog,closeDialog,tags,status,handle} from './controls.mjs';
+
+const api=window.folio;
+let catalog={songs:[],services:[]}, doc=null,pageId=null,entryId=null,view='service',dirty=false,queue=Promise.resolve(),generation=0,historySong=null;
+const currentPage=()=>doc?.pages.find(p=>p.id===pageId);
+const currentEntry=()=>doc?.entries.find(e=>e.id===entryId);
+const editor=mountEditor($('editor'),{getAsset:id=>api.asset(id),onStatus:status,onChange:page=>{
+  const i=doc?.pages.findIndex(p=>p.id===page.id);
+  if(i>=0){doc.pages[i]=page;changed();}
+}});
+function changed(){
+  if(!doc)return;
+  dirty=true;
+  const revision=++generation,snapshot=structuredClone(doc);
+  queue=queue.then(async()=>{
+    if(revision!==generation)return;
+    await api.saveDraft(snapshot);
+    if(revision===generation)status('초안 자동 저장됨');
+  }).catch(e=>status('초안 저장 실패 · '+e.message,true));
+}
+async function refresh(){
+  catalog=await api.list();
+  if(view==='library')library.draw();
+  if(view==='history')drawHistory();
+}
+async function save(){
+  editor.flush();
+  if(!doc)return;
+  const rev=generation;
+  await queue;
+  const data=await api.saveService(doc);
+  if(rev===generation){doc=data;dirty=false;}
+  await refresh();status('콘티 저장됨 · '+data.title);
+}
+async function canReplace(){
+  editor.flush();
+  if(dirty && !confirm('현재 콘티를 저장하고 이동할까요? 취소하면 편집을 계속합니다.'))return false;
+  if(dirty)await save();
+  return true;
+}
+function setDoc(next){
+  doc=next;pageId=doc?.pages[0]?.id;entryId=doc?.entries[0]?.id;dirty=false;
+  navigate('service');
+}
+function navigate(name){
+  editor.flush();view=name;
+  const titles={service:'예배 콘티',library:'악보 라이브러리',history:'인도 이력'};
+  $('heading').textContent=titles[name];
+  for(const k of Object.keys(titles))$(k+'-view').hidden=k!==name;
+  document.querySelectorAll('[data-nav]').forEach(b=>b.classList.toggle('active',b.dataset.nav===name));
+  $('save').hidden=name!=='service'||!doc;
+  if(name==='service')drawService();
+  if(name==='library')library.draw();
+  if(name==='history')drawHistory();
+}
+async function create(){if(await canReplace()){setDoc(newService());changed();$('metadata').querySelector('input')?.focus();}}
+function drawService(){
+  $('empty').hidden=!!doc;$('workspace').hidden=!doc;
+  if(!doc){editor.show(null);return;}
+  const meta=$('metadata');meta.replaceChildren();
+  for(const [key,title,options] of [['title','예배 이름',{}],['date','날짜',{type:'date'}],['time','시간',{type:'time'}],['type','예배 유형',{}],['status','상태',{choices:['준비 중','준비 완료','인도 완료']}]])
+    meta.append(field(title,doc[key],{...options,oninput:v=>{doc[key]=v;changed();}}).wrap);
+  meta.append(button('악보집 미리보기',()=>bookPreview(0)),button('PDF 내보내기',()=>exportPages(doc.pages,doc.date+' '+doc.title)));
+  drawOutline();drawPage();
+}
+function drawOutline(){
+  const entries=$('entries'), pages=$('pages');entries.replaceChildren();pages.replaceChildren();
+  doc.entries.forEach((e,i)=>entries.append(button((i+1)+'. '+e.title,()=>{
+    editor.flush();entryId=e.id;const p=doc.pages.find(p=>p.items.some(o=>o.entryId===entryId));if(p)pageId=p.id;drawOutline();drawPage();
+  },'list-btn'+(e.id===entryId?' current':''))));
+  doc.pages.forEach((p,i)=>pages.append(button((i+1)+'쪽'+(p.form?' · '+p.form:''),()=>{
+    editor.flush();pageId=p.id;entryId=p.items.find(o=>o.kind==='score')?.entryId??entryId;drawOutline();drawPage();
+  },'list-btn'+(p.id===pageId?' current':''))));
+}
+function drawPage(){
+  const p=currentPage(),bar=$('page-fields');bar.replaceChildren();
+  if(p){
+    const f=field('이 페이지 송폼',p.form,{oninput:value=>{editor.flush();currentPage().form=value;changed();editor.show(currentPage());drawOutline();}});
+    const k=field('표시 키',p.key,{oninput:value=>{editor.flush();currentPage().key=value;changed();editor.show(currentPage());}});
+    bar.append(f.wrap,k.wrap,button('곡 전체에 적용',()=>{editor.flush();applyForm(doc,currentPage(),entryId,f.control.value,true);changed();drawOutline();drawPage();}));
+  }
+  editor.show(p??null);
+}
+async function exportPages(pages,name){editor.flush();if(await api.exportPdf(pages,name))status('PDF 내보내기 완료');}
+async function bookPreview(index){
+  editor.flush();if(!doc.pages.length)return status('먼저 악보를 추가하세요.');
+  const {renderPage}=await import('./scene.mjs'), box=dialog('악보집 미리보기');
+  const sheet=document.createElementNS('http://www.w3.org/2000/svg','svg');sheet.classList.add('preview-page');
+  box.append(sheet);const prev=button('이전 장',()=>bookPreview(index-1)),next=button('다음 장',()=>bookPreview(index+1));
+  prev.disabled=!index;next.disabled=index===doc.pages.length-1;
+  box.append(row(prev,el('span',(index+1)+' / '+doc.pages.length),next,button('PDF 내보내기',()=>exportPages(doc.pages,doc.date+' '+doc.title))));
+  await renderPage(sheet,doc.pages[index],id=>api.asset(id));
+}
+function mimeOf(bytes){
+  if(bytes[0]===0x89&&bytes[1]===0x50)return 'image/png';
+  if(bytes[0]===255&&bytes[1]===216)return 'image/jpeg';
+  if(new TextDecoder().decode(bytes.subarray(0,1024)).includes('%PDF-'))return 'application/pdf';
+  throw new Error('PDF, PNG 또는 JPEG 악보를 선택하세요.');
+}
+async function importFiles(files,song){
+  if(!files.length)return;
+  if(!doc)setDoc(newService());
+  else navigate('service');
+  editor.flush();
+  const target=doc;
+  let duplicates=0;
+  for(const file of files){
+    const bytes=new Uint8Array(file.bytes), mime=mimeOf(bytes);
+    const sizes=await inspectAsset(bytes,mime);
+    if(!sizes.length)throw new Error('악보에 읽을 수 있는 페이지가 없습니다.');
+    if(target!==doc)throw new Error('콘티가 변경되어 가져오기를 중단했습니다.');
+    const asset=await api.putAsset(bytes,mime);
+    if(target!==doc)throw new Error('콘티가 변경되어 가져오기를 중단했습니다.');
+    if(asset.duplicate)duplicates++;
+    const e=createEntry(song?.title??file.name.replace(/\.[^.]+$/,''),asset.id,song?.id);
+    if(song)e.tags=[...song.tags];
+    const pp=sourcePages(e,sizes);doc.entries.push(e);doc.pages.push(...pp);entryId=e.id;pageId=pp[0].id;changed();
+    drawOutline();drawPage();
+  }
+  await queue;status(duplicates?'이미 등록한 파일의 원본을 재사용했습니다.':'악보를 추가했습니다. 콘티를 저장하면 라이브러리에 등록됩니다.');
+}
+async function pickFiles(song){const files=await api.pickFiles();if(files.length){closeDialog();await importFiles(files,song);}}
+function rearrange(list,index,delta){
+  const next=index+delta;if(index<0||next<0||next>=list.length)return false;
+  [list[index],list[next]]=[list[next],list[index]];return true;
+}
+function entrySettings(){
+  editor.flush();const e=currentEntry();if(!e)return status('곡을 먼저 선택하세요.');
+  const box=dialog('선택한 곡 설정'), fields=[];
+  for(const [key,label] of [['title','곡명'],['tags','곡 태그 (쉼표로 구분)'],['label','편곡 라벨'],['originalKey','원본 키'],['key','인도 시작 키'],['endKey','종료 키'],['modulations','전조 구간·키 또는 연결 지시']]){
+    const f=field(label,Array.isArray(e[key])?e[key].join(', '):e[key]);box.append(f.wrap);fields.push([key,f.control]);
+  }
+  function apply(){
+    if(!fields[0][1].value.trim())throw new Error('곡명을 입력하세요.');
+    for(const [key,control] of fields)e[key]=key==='tags'?tags(control.value):control.value.trim();
+    changed();drawOutline();
+  }
+  const versionAction=async method=>{apply();await queue;doc=await api[method](doc,e.id);changed();closeDialog();drawService();await refresh();};
+  box.append(row(button('콘티에 적용',()=>{apply();closeDialog();}),button('새 편곡으로 저장',()=>versionAction('saveArrangement')),button('라이브러리 새 버전으로 저장',()=>versionAction('saveVersion'))));
+  for(const [name,delta] of [['곡 앞으로',-1],['곡 뒤로',1]])box.append(button(name,()=>{
+    if(rearrange(doc.entries,doc.entries.indexOf(e),delta)){
+      const order=new Map(doc.entries.map((en,i)=>[en.id,i]));
+      const priority=p=>Math.min(...p.items.filter(o=>o.kind==='score').map(o=>order.get(o.entryId)));
+      doc.pages.sort((a,b)=>priority(a)-priority(b));changed();drawService();
+    }closeDialog();
+  }));
+  box.append(button('콘티에서 곡 제거',()=>{
+    if(!confirm('이 콘티에서 선택한 곡과 연결 마킹을 제거할까요?'))return;
+    doc.entries=doc.entries.filter(x=>x.id!==e.id);
+    doc.pages=doc.pages.filter(p=>{
+      const ids=new Set(p.items.filter(o=>o.entryId===e.id).map(o=>o.id));
+      p.items=p.items.filter(o=>!ids.has(o.id)&&!ids.has(o.parentId));return !ids.size||p.items.length;
+    });
+    entryId=doc.entries[0]?.id;pageId=doc.pages[0]?.id;closeDialog();changed();drawService();
+  }));
+}
+function pageActions(){
+  editor.flush();const box=dialog('페이지 관리'),p=currentPage(),i=doc.pages.indexOf(p);
+  const action=fn=>{fn();closeDialog();changed();drawService();};
+  box.append(button('빈 페이지 추가',()=>action(()=>{const page=emptyPage();doc.pages.splice(i+1,0,page);pageId=page.id;})));
+  if(!p)return;
+  const margin=field('추가 여백 (mm)',p.margin??0,{type:'number'});
+  box.append(row(margin.wrap,button('여백 적용',()=>action(()=>setPageMargin(p,margin.control.valueAsNumber)))));
+  box.append(row(button('페이지 복제',()=>action(()=>{const c=clonePage(p);doc.pages.splice(i+1,0,c);pageId=c.id;})),
+    button('앞으로 이동',()=>action(()=>rearrange(doc.pages,i,-1))),button('뒤로 이동',()=>action(()=>rearrange(doc.pages,i,1))),
+    button('페이지 삭제',()=>{if(confirm('선택한 페이지를 삭제할까요?'))action(()=>{doc.pages.splice(i,1);pageId=doc.pages[Math.min(i,doc.pages.length-1)]?.id;});})));
+  if(doc.pages.length>1){
+    const list=el('select');list.setAttribute('aria-label','합칠 페이지');
+    doc.pages.forEach((other,j)=>{if(j!==i){const opt=el('option',(j+1)+'쪽');opt.value=other.id;list.append(opt);}});
+    box.append(row(list,button('선택한 페이지를 현재 장에 합치기',()=>action(()=>{
+      const source=doc.pages.find(other=>other.id===list.value);
+      const incoming=clonePage(source);p.items.push(...incoming.items);
+      doc.pages=doc.pages.filter(other=>other!==source);
+    }))));
+  }
+}
+async function addVersion(song,a,v){
+  if(!doc)setDoc(newService());
+  editor.flush();const e=attachVersion(doc,v);e.title=song.title;e.tags=[...song.tags];e.label=a.label;e.originalKey=song.sources.find(src=>src.assetId===a.assetId)?.originalKey??e.originalKey;
+  entryId=e.id;pageId=doc.pages.find(p=>p.items.some(o=>o.entryId===e.id))?.id;
+  closeDialog();navigate('service');changed();
+}
+function drawHistory(){
+  const container=$('services');container.replaceChildren();const q=$('history-search').value.toLowerCase();
+  for(const s of catalog.services){
+    if(historySong&&!s.entries.some(e=>e.songId===historySong))continue;
+    if(![s.title,s.date,s.type,...s.entries.map(e=>e.title)].join(' ').toLowerCase().includes(q))continue;
+    const card=el('article',null,'card');card.append(el('h2',s.title),el('p',[s.date,s.time,s.type,s.status].filter(Boolean).join(' · '),'muted'),
+      el('p',s.entries.map(e=>e.title+(e.key?' ('+e.key+')':'')).join(' → ')));
+    card.append(row(button('열기',async()=>{if(await canReplace())setDoc(await api.service(s.id));}),
+      button('콘티 복제',async()=>{if(await canReplace()){setDoc(duplicateService(await api.service(s.id)));changed();}}),
+      button('삭제',async()=>{if(!confirm('이 예배 기록을 삭제할까요? 라이브러리 악보는 보존됩니다.'))return;editor.flush();await queue;await api.deleteService(s.id);if(doc?.id===s.id){doc=null;dirty=false;pageId=entryId=null;}await refresh();})));container.append(card);
+  }
+  if(!container.children.length)container.append(el('p','조건에 맞는 예배 기록이 없습니다.','muted'));
+}
+const library=createLibrary({api,refresh,catalog:()=>catalog,addVersion,importSong:pickFiles,exportPages,
+  history:id=>{historySong=id;$('history-search').value='';navigate('history');}});
+function chords(){
+  const box=dialog('조옮김 계산기'),from=field('원래 조','C'),to=field('인도할 조','D'),input=field('코드 진행','',{multi:true}),output=field('계산 결과','',{multi:true});
+  input.control.placeholder='C  G/B  Am  F';output.control.readOnly=true;
+  const show=()=>{try{output.control.value=input.control.value.trim()?transpose(input.control.value,from.control.value,to.control.value):'';}catch(e){output.control.value='';status(e.message,true);}};
+  for(const f of [from,to,input])f.control.oninput=show;
+  box.append(row(from.wrap,to.wrap),input.wrap,output.wrap,button('결과 복사',async()=>{if(output.control.value){await navigator.clipboard.writeText(output.control.value);status('코드 진행을 복사했습니다.');}}),el('p','계산 결과는 코드에만 적용됩니다. 오선의 음표와 조표는 원본을 유지합니다.','muted'));input.control.focus();
+}
+function settings(){
+  const box=dialog('백업 및 복원');const loc=el('p',null,'muted');api.location().then(p=>loc.textContent=p);
+  box.append(loc,row(button('전체 라이브러리 백업',async()=>{editor.flush();await queue;if(await api.backup())status('백업 및 무결성 검사 완료');}),
+    button('다른 폴더로 복원',async()=>{editor.flush();await queue;if(await api.restore()){++generation;closeDialog();await refresh();const restored=await api.loadDraft();setDoc(restored);dirty=!!restored;status('검증된 라이브러리로 전환했습니다.');}})));
+}
+for(const b of document.querySelectorAll('[data-nav]'))b.onclick=handle(()=>{historySong=null;navigate(b.dataset.nav);});
+for(const [id,fn] of Object.entries({create,first:create,save,import:()=>pickFiles(),choose:()=>navigate('library'),'entry-edit':entrySettings,'page-actions':pageActions,chords,settings}))$(id).onclick=handle(fn);
+for(const id of ['library-search','favorites','trash'])$(id).oninput=library.draw;
+$('history-search').oninput=drawHistory;
+window.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();});
+window.addEventListener('drop',handle(async e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();const files=await Promise.all([...e.dataTransfer.files].map(async f=>({name:f.name,bytes:await f.arrayBuffer()})));await importFiles(files);}));
+window.addEventListener('paste',handle(async e=>{
+  const files=[...(e.clipboardData?.files??[])].filter(f=>f.type.startsWith('image/'));
+  if(!files.length||e.defaultPrevented)return;e.preventDefault();
+  await importFiles(await Promise.all(files.map(async f=>({name:f.name||'클립보드 악보',bytes:await f.arrayBuffer()}))));
+}));
+window.addEventListener('keydown',handle(async e=>{
+  if(e.ctrlKey&&e.key.toLowerCase()==='s'&&!$('modal').open){e.preventDefault();await save();}
+}));
+try{await refresh();const draft=await api.loadDraft();setDoc(draft);dirty=!!draft;status(draft?'편집 중이던 초안을 복구했습니다.':'준비됨');}catch(e){status(e.message,true);}

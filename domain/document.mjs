@@ -51,3 +51,20 @@ export function applyForm(doc,page,entryId,value,all) {
     if (p.id===page.id || (all && entryId && p.items.some(o=>o.kind==='score' && o.entryId===entryId))) p.form=value;
   }
 }
+
+export function setPageMargin(page, millimetres) {
+  if (!Number.isFinite(millimetres) || millimetres < 0 || millimetres > 60) throw new Error('여백은 0~60 mm로 입력하세요.');
+  const width=595.28, height=841.89;
+  const scale=m=>(width-2*m*72/25.4)/width;
+  const ratio=scale(millimetres)/scale(page.margin??0);
+  const x=value=>width/2+(value-width/2)*ratio;
+  const y=value=>height/2+(value-height/2)*ratio;
+  for (const item of page.items) {
+    if(item.parentId)continue;
+    if(Number.isFinite(item.x))item.x=x(item.x);
+    if(Number.isFinite(item.y))item.y=y(item.y);
+    for(const key of ['w','h','size'])if(Number.isFinite(item[key]))item[key]*=ratio;
+    if(item.points)item.points=item.points.map(([px,py])=>[x(px),y(py)]);
+  }
+  page.margin=millimetres;
+}

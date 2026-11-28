@@ -14,3 +14,8 @@ test('알 수 없는 코드와 잘못된 키를 거부한다', () => {
   for (const input of ['C rubbish','C/Z','Cfoo','']) assert.throws(() => transpose(input,'C','D'));
   assert.throws(() => transpose('C','Q','D'));
 });
+
+test('분수 텐션과 변형음은 보존하고 깨진 표기는 거부한다',()=>{
+  assert.equal(transpose('C6/9 G7(b9,#11)/B','C','D'),'D6/9 A7(b9,#11)/C♯');
+  for(const source of ['Cmajmaj','C7(','C#b','C)','|']) assert.throws(()=>transpose(source,'C','D'));
+});
