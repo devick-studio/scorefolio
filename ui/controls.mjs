@@ -23,13 +23,24 @@ export function field(labelText,value='',options={}) {
 }
 export function closeDialog(){if($('modal').open)$('modal').close();}
 export function dialog(title,{showClose=true}={}) {
-  const box=$('modal-body');box.replaceChildren();
+  const box=$('modal-body');box.onkeydown=null;box.replaceChildren();
   const top=el('div',null,'row');top.style.justifyContent='space-between';
   const heading=el('h2',title);heading.id='modal-heading';top.append(heading);
   if(showClose)top.append(button('닫기',closeDialog));
   box.append(top);
   if(!$('modal').open)$('modal').showModal();
   return box;
+}
+export function pagePreviewKeys(box,previous,next){
+  box.onkeydown=event=>{
+    if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+    const target={ArrowLeft:previous,ArrowUp:previous,ArrowRight:next,ArrowDown:next}[event.key];
+    if(target){
+      event.preventDefault();
+      if(!target.disabled)target.click();
+    }
+  };
+  box.querySelector('button').focus({preventScroll:true});
 }
 export function row(...children){const r=el('div',null,'row');r.append(...children);return r;}
 export function tags(text){return [...new Set(text.split(',').map(x=>x.trim()).filter(Boolean))];}

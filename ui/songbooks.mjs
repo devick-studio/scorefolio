@@ -44,7 +44,17 @@ async function saveFolderChange(panel,save) {
   }
 }
 
-export function createSongbooks(host,{catalog,openBook,editClassification,duplicateBook,deleteBook,createFolder,deleteFolder}) {
+export function createSongbooks(host,{catalog,openBook,editClassification,duplicateBook,deleteBook,createFolder,deleteFolder,paintCover}) {
+  const covers=new IntersectionObserver(changes=>{
+    for(const {target,isIntersecting} of changes){
+      if(!isIntersecting)continue;
+      covers.unobserve(target);
+      const sheet=target.querySelector('svg'),hint=target.querySelector('small');
+      Promise.resolve(paintCover?.(sheet,target.dataset.bookId)).then(painted=>{
+        if(!painted)hint.textContent='페이지 없음';
+      }).catch(()=>{hint.textContent='미리보기를 열 수 없음';});
+    }
+  },{rootMargin:'120px'});
   let view='list';
   try {if(localStorage.getItem(viewKey)==='covers')view='covers';}
   catch { /* 설정을 읽을 수 없는 프로필은 목록으로 연다. */ }
@@ -154,7 +164,7 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
   function bookItem(doc,index,folderNames) {
     const name=serviceDisplayName(doc);
     const item=el('li',null,'book-item');
-    item.dataset.tone=String(doc.id.charCodeAt(doc.id.length-1)%3);
+    item.dataset.bookId=doc.id;
     const open=button('',()=>openBook(doc.id,songId),'book-open');
     open.setAttribute('aria-label',name+' 열기');
     const date=el('time',doc.date,'book-date');
@@ -173,6 +183,13 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     description.forEach((node,i)=>{node.id='book-info-'+index+'-'+i;});
     const ids=description.map(node=>node.id).join(' ');
     open.setAttribute('aria-describedby',ids);open.append(date,info,context);
+    if(view==='covers'){
+      const preview=el('span',null,'book-page-thumb');
+      preview.dataset.bookId=doc.id;
+      preview.setAttribute('aria-hidden','true');
+      preview.append(svg(),el('small',''));
+      open.prepend(preview);covers.observe(preview);
+    }
     const more=button('',event=>moreActions(doc,name,index,event.currentTarget),'book-more');
     more.setAttribute('aria-label',name+' 더보기');more.title='더보기';more.setAttribute('aria-haspopup','dialog');more.append(icon('more'));
     more.setAttribute('aria-describedby',ids);
@@ -201,6 +218,7 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     count.append(document.createTextNode(filtered?'검색 결과':'전체 악보집'),el('span',matches.length+'권','book-count'));
     results.dataset.view=view;
     for(const [mode,toggle] of viewButtons)toggle.setAttribute('aria-pressed',String(mode===view));
+    covers.disconnect();
     results.replaceChildren(...matches.map((doc,i)=>bookItem(doc,i,folderNames)));
     results.hidden=!matches.length;empty.hidden=Boolean(matches.length);
     if(!matches.length) {

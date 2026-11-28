@@ -13,4 +13,17 @@
 #service-current strong { display: block; overflow-wrap: anywhere; }
 #service-current button { flex: none; }
 
+#entries { display: grid; gap: 4px; }
+#entries:focus-visible { outline: 2px solid var(--accent); }
+.entry-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
+.entry-row .list-btn { margin: 0; overflow-wrap: anywhere; user-select: none; }
+.entry-row[data-drop]::after { content: ""; position: absolute; inset-inline: 0; height: 3px; background: var(--accent); }
+.entry-row[data-drop=before]::after { top: -3px; }
+.entry-row[data-drop=after]::after { bottom: -3px; }
+.entry-rename { width: 100%; min-width: 0; }
+.entry-more { align-self: stretch; padding-inline: 6px; border-color: transparent; background: transparent; }
+.entry-more:hover:enabled,.entry-more[aria-expanded=true] { background: var(--hover); }
 .entry-key { display: inline-block; margin-inline-start: 7px; color: var(--muted); font-weight: 500; }
+.entry-menu { position: fixed; inset: auto; margin: 0; padding: 4px; color: var(--ink); background: var(--paper); border: 1px solid var(--control-line); border-radius: 7px; }
+.entry-menu:popover-open { display: grid; }
+.entry-menu button { border: 0; text-align: start; }

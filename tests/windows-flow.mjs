@@ -142,7 +142,7 @@ try {
   await win.locator('#editor svg text[fill="#703050"]').waitFor();
   await win.evaluate(()=>{
     document.querySelector('#save').click();
-    document.querySelector('#entries button').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+    document.querySelector('#entries button').dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}));
   });
   await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('악보집 저장됨'));
   await win.getByLabel('곡명',{exact:true}).fill('사랑의 노래');
@@ -154,16 +154,16 @@ try {
   assert.deepEqual(styledDraft.pages.map(page=>page.headerStyles.form.color),[blueInk,'#703050']);
   await btn('악보집 저장').click();
   await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('악보집 저장됨'));
-  await btn('악보집').click();
+  await btn('악보집 목록으로').click();
   await btn('주일 통합예배 열기').click();
   await btn('PDF 내보내기').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('PDF 내보내기 완료'));
   assert.equal((await PDFDocument.load(await fs.readFile(output))).getPageCount(),2);
-  await btn('곡 라이브러리').click();await btn('곡 선택 input').click();await btn('편곡 설정').click();
-  await win.getByLabel('편곡 라벨').fill('첫 예배');await btn('변경 저장').click();
-  await btn('편곡 설정').click();await btn('우선 편곡 지정').click();
+  await btn('곡 라이브러리').click();await btn('곡 선택 input').click();await btn('버전 설정').click();
+  await win.getByLabel('버전 이름').fill('첫 예배');await btn('변경 저장').click();
+  await btn('버전 설정').click();await btn('우선 버전 지정').click();
   await win.locator('#songs .library-arrangement-title').filter({hasText:'*'}).waitFor();
   await btn('악보 미리보기').click();await btn('다음 장').click();await btn('닫기').click();
-  await btn('악보집').click();await btn('주일 통합예배 더보기').click();await btn('악보집 복제').click();
+  await btn('악보집').click();await btn('악보집 목록으로').click();await btn('주일 통합예배 더보기').click();await btn('악보집 복제').click();
   await win.getByLabel('악보집 이름',{exact:true}).fill('다음 예배');
   await btn('악보집 저장').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('악보집 저장됨'));
   await btn('조옮김 계산기').click();await win.getByLabel('코드 진행').fill('C G/B Am F');

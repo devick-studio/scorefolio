@@ -46,7 +46,7 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onError}
         observer.observe(button);
       }
       const {button,label}=row;
-      label.textContent=(index+1)+'쪽';
+      label.textContent=(index+1)+'쪽'+(page.kind==='cover'?' · 표지':'');
       button.setAttribute('aria-label',label.textContent+(page.form?' · '+page.form:''));
       button.setAttribute('aria-pressed',String(sequence.selected.has(page.id)));
       if(page.id===sequence.pageId)button.setAttribute('aria-current','page');
@@ -67,6 +67,14 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onError}
   host.addEventListener('keydown',handle(e=>{
     if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.metaKey||e.altKey)return;
     const key=e.key.toLowerCase();
+    if((key==='arrowup'||key==='arrowdown')&&!e.ctrlKey) {
+      const pages=sequence.doc.pages;
+      const index=pages.findIndex(page=>page.id===sequence.pageId);
+      const next=pages[index+(key==='arrowdown'?1:-1)];
+      e.preventDefault();
+      if(next){onSelect(next.id,e);focus();}
+      return;
+    }
     let action;
     if(key==='delete'&&!e.ctrlKey&&!e.shiftKey)action=()=>sequence.remove();
     if(e.ctrlKey && key==='z')action=()=>sequence.replay(e.shiftKey?'redo':'undo');

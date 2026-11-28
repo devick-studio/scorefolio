@@ -63,18 +63,18 @@ try {
   assert.equal(await win.evaluate(()=>window.sawSaving),true,'저장 중 상태를 표시해야 합니다.');
   assert.equal(await title.evaluate(input=>document.activeElement===input),true,'Ctrl+S 뒤 입력 포커스를 유지해야 합니다.');
 
-  await home.click();
+  await button('악보집 목록으로').click();
   await saveState('저장됨').waitFor({state:'hidden'});
   await open('통합 검증 예배').click();
   assert.equal(await title.inputValue(),'통합 검증 예배');
   await saveState('저장됨').waitFor();
   await title.fill('편집 중인 악보집');
   await saveState('변경 사항 있음').waitFor();
-  await home.click();
+  await button('악보집 목록으로').click();
   await win.keyboard.press('Control+s');
   await open('통합 검증 예배').click();
   assert.equal(await title.inputValue(),'편집 중인 악보집');
-  await home.click();
+  await button('악보집 목록으로').click();
   await button('곡 라이브러리').click();
   await win.keyboard.press('Control+s');
   await home.click();
@@ -98,7 +98,7 @@ try {
   await saveState('저장됨').waitFor();
   assert.equal(await title.isVisible(),true,'버튼으로 저장한 뒤에도 악보집 편집 화면이 유지되어야 합니다.');
   assert.equal(await title.inputValue(),'편집 중인 악보집');
-  await home.click();
+  await button('악보집 목록으로').click();
   const renamed=open('편집 중인 악보집');
   await renamed.waitFor();
   assert.equal(await renamed.count(),1);
@@ -126,7 +126,7 @@ try {
   const expectedOrder=['편집 중인 악보집 열기','지난 예배 악보집 열기'];
   assert.deepEqual(await names(),expectedOrder);
   await open('지난 예배 악보집').click();
-  await home.click();
+  await button('악보집 목록으로').click();
   assert.deepEqual(await names(),expectedOrder);
   await button('새 악보집').click();
   await title.fill('복구할 초안');

@@ -191,7 +191,7 @@ try {
   const [main,piece]=edited.pages[2].items;
   assert.equal(main.assetId,imported.pages[2].items[0].assetId);
   assert.deepEqual(piece.crop,crop);
-  await shown(piece.id).waitFor();
+  await shown(piece.id).locator('image').waitFor();
   const grab={x:piece.x+piece.w*.4,y:piece.y+piece.h*.35};
   await drag(grab.x,grab.y,130+piece.w*.4,520+piece.h*.35);
   edited=await draftAfter(doc=>doc.pages[2].items[1].y>510);
@@ -214,6 +214,8 @@ try {
 
   await button('악보집 미리보기').click();
   const preview=win.locator('#modal .preview-page');
+  await button('이전 장').click();
+  await button('이전 장').click();
   await preview.getByText(commonForm,{exact:true}).waitFor();
   await button('다음 장').click();
   await preview.getByText(commonForm,{exact:true}).waitFor();
@@ -224,42 +226,44 @@ try {
 
   const songRow=win.locator('#entries').getByRole('button',{name:'2. '+nextSong,exact:true});
   await songRow.click({button:'right'});
+  const entryMenu=win.getByRole('menu',{name:'곡 작업',exact:true});
+  await entryMenu.getByRole('menuitem',{name:'곡 설정',exact:true}).click();
   const songSettings=win.locator('#modal');
-  assert.equal(await field('곡명').isVisible(),true);
-  assert.equal(await field('원본 키').isVisible(),true);
-  for(const obsolete of ['인도 시작 키','종료 키','곡 안의 전조 구간·키','다음 곡 연결 키·지시']){
-    assert.equal(await field(obsolete).count(),0);
+  const songTitle=songSettings.getByLabel('곡명',{exact:true});
+  assert.equal(await songTitle.isVisible(),true);
+  assert.equal(await field('키').inputValue(),'G');
+  for(const obsolete of ['원본 키','인도 시작 키','종료 키','곡 안의 전조 구간·키','다음 곡 연결 키·지시']){
+    assert.equal(await songSettings.getByLabel(obsolete,{exact:true}).count(),0);
   }
-  assert.equal(await field('편곡 라벨').isVisible(),false);
-  assert.equal(await button('새 편곡으로 저장').isVisible(),false);
+  assert.equal(await field('버전 이름').isVisible(),true);
+  assert.equal(await button('현재 버전 업데이트').isEnabled(),true);
   assert.equal(await songSettings.getByRole('button',{name:'곡 앞으로',exact:true}).count(),0);
   assert.equal(await songSettings.getByRole('button',{name:'악보집에서 곡 제거',exact:true}).count(),0);
-  await field('곡명').fill('닫으면 취소할 이름');
+  await songTitle.fill('닫으면 취소할 이름');
   await button('닫기').click();
   await songRow.dblclick();
-  assert.equal(await field('곡명').inputValue(),nextSong);
-  await field('원본 키').fill('F');
+  assert.equal(await songTitle.inputValue(),nextSong);
+  await field('키').fill('F');
   await button('악보집에 적용').click();
-  const legacyEdit=await draftAfter(doc=>doc.entries[1].originalKey==='F');
-  const {key,endKey,modulations,transition}=legacyEdit.entries[1];
-  assert.deepEqual([key,endKey,modulations,transition],['G','A','후렴','다음 곡 A']);
+  const legacyEdit=await draftAfter(doc=>doc.entries[1].key==='F');
+  const {originalKey,endKey,modulations,transition}=legacyEdit.entries[1];
+  assert.deepEqual([originalKey,endKey,modulations,transition],['','A','후렴','다음 곡 A']);
   assert.equal(legacyEdit.pages[2].key,'G → A');
+  const inlineTitle=win.locator('#entries').getByLabel('곡명',{exact:true});
   await songRow.press('F2');
-  await win.getByRole('dialog',{name:'곡 이름 변경',exact:true}).waitFor();
-  await field('곡명').fill(nextSong+' 변경');
-  await field('곡명').press('Enter');
+  await inlineTitle.fill(nextSong+' 변경');
+  await inlineTitle.press('Enter');
   const renamed=win.locator('#entries').getByRole('button',{name:'2. '+nextSong+' 변경',exact:true});
   assert.equal(await renamed.evaluate(node=>node===document.activeElement),true);
   await renamed.press('F2');
-  await field('곡명').fill(nextSong);
-  await button('이름 변경').click();
+  await inlineTitle.fill(nextSong);
+  await inlineTitle.press('Enter');
   await songRow.press('Shift+F10');
-  await songSettings.getByText('추가 곡 설정',{exact:true}).press('Enter');
-  await field('편곡 라벨').fill(arrangement);
-  await songSettings.getByText('라이브러리에 저장',{exact:true}).click();
+  await entryMenu.getByRole('menuitem',{name:'곡 설정',exact:true}).click();
+  await field('버전 이름').fill(arrangement);
   const countArrangements=()=>win.evaluate(async()=>(await window.folio.list()).songs.reduce((n,s)=>n+s.arrangements.length,0));
   const beforeCount=await countArrangements();
-  const blocksCancel=await button('새 편곡으로 저장').evaluate(b=>{
+  const blocksCancel=await button('새 버전으로 저장').evaluate(b=>{
     b.click();b.click();
     return !b.closest('dialog').dispatchEvent(new Event('cancel',{cancelable:true}));
   });
@@ -268,44 +272,43 @@ try {
   assert.equal(await countArrangements(),beforeCount+1);
   await button('악보집 저장').click();
   await status('악보집 저장됨');
-  await button('악보집').click();
+  await button('악보집 목록으로').click();
   await button(serviceName+' 열기').click();
   await button('PDF 내보내기').click();
   await status('PDF 내보내기 완료');
   await verifyPdf(file,positioned);
 
-  const other={...newService(),title:'동명이곡 연습'};
-  const sameTitle=createEntry(nextSong,original.assetId);
-  sameTitle.tags=['동명이곡'];
-  other.entries.push(sameTitle);
-  other.pages.push(...sourcePages(sameTitle,[{width:400,height:480}]));
+  const other={...newService(),title:'후속곡 연습'};
+  const similarTitle=createEntry(nextSong+' 후속',original.assetId);
+  other.entries.push(similarTitle);
+  other.pages.push(...sourcePages(similarTitle,[{width:400,height:480}]));
   await win.evaluate(record=>window.folio.saveService(record),other);
   await win.reload();
   await status('준비됨');
   const search=win.getByRole('searchbox',{name:'악보집 검색',exact:true});
-  const scoreTitle=name=>button('곡 선택 '+name).filter({hasNotText:'동명이곡'});
+  const scoreTitle=name=>button('곡 선택 '+name);
   const currentPage=win.locator('#pages [aria-current=page]');
   for (const [name,pageIndex] of [[firstSong,0],[nextSong,2]]) {
-    await button('악보집').click();
+    if(await button('악보집 목록으로').isVisible())await button('악보집 목록으로').click();
     await search.fill('일치하지 않는 제목');
     await button('곡 라이브러리').click();
     await scoreTitle(name).click();
     await button('이 곡을 쓴 악보집').click();
     await button(serviceName+' 열기').waitFor();
     assert.equal(await search.inputValue(),'');
-    assert.equal(await button(other.title+' 열기').count(),0,'같은 이름의 다른 곡은 곡 ID 필터에 포함하지 않습니다.');
+    assert.equal(await button(other.title+' 열기').count(),0,'이름이 비슷한 다른 곡은 곡 ID 필터에 포함하지 않습니다.');
     await button(serviceName+' 열기').click();
     await currentPage.waitFor();
     assert.equal(await currentPage.getAttribute('data-page-id'),imported.pages[pageIndex].id);
     assert.equal(await form.inputValue(),pageIndex===2?medleyForm:commonForm);
     if(pageIndex===2){
       const key=win.locator('#entries .current .entry-key');
-      assert.equal(await key.textContent({timeout:2000}),'G','곡별 결과에서 당시 편곡 조를 확인할 수 있어야 합니다.');
+      assert.equal(await key.textContent({timeout:2000}),'F','곡별 결과에서 당시 버전 키를 확인할 수 있어야 합니다.');
       assert.equal(await field('표시 키').inputValue(),'G → A');
     }
   }
   await button('곡 라이브러리').click();
-  await button('곡 선택 '+nextSong).filter({hasText:'동명이곡'}).click();
+  await scoreTitle(similarTitle.title).click();
   await button('이 곡을 쓴 악보집').click();
   await button(other.title+' 열기').waitFor();
   assert.equal(await button(serviceName+' 열기').count(),0);
@@ -317,10 +320,10 @@ try {
   await button('조건 해제').click();
   await button('새 악보집').click();
   await field('악보집 이름').fill('메들리 재사용 검증');
-  await button('라이브러리에서 추가').click();
+  await button('곡 라이브러리').click();
   await scoreTitle(nextSong).click();
-  await button('편곡 선택 '+arrangement).click();
-  await button('악보집에 추가').click();
+  await button('버전 선택 '+arrangement).click();
+  await button('「메들리 재사용 검증」에 추가').click();
   await art.getByText(lyric,{exact:true}).waitFor();
   const reusedDoc=await draftAfter(doc=>doc.title==='메들리 재사용 검증' && doc.pages.length===1);
   const [page]=reusedDoc.pages;
@@ -334,21 +337,18 @@ try {
   assert.equal(note.text,lyric);
   assert.ok(Math.abs(score.x+score.w/2-A4.width/2)<1e-8);
   assert.ok(Math.abs(score.y+score.h/2-A4.height/2)<1e-8);
-  await button('라이브러리에서 추가').click();
+  await button('곡 라이브러리').click();
   await button('곡 선택 '+firstSong).click();
-  await button('악보집에 추가').click();
-  const moveUp=button('곡 앞으로');
-  const moveDown=button('곡 뒤로');
-  assert.equal(await moveDown.isDisabled(),true);
-  await moveUp.click();
+  await button('「메들리 재사용 검증」에 추가').click();
+  await button('2. '+firstSong).press('Alt+ArrowUp');
   await draftAfter(doc=>doc.entries[0].title===firstSong&&doc.pages[0].items[0].entryId===doc.entries[0].id);
-  assert.equal(await moveUp.isDisabled(),true);
-  await moveDown.click();
+  await button('1. '+firstSong).press('Alt+ArrowDown');
   await draftAfter(doc=>doc.entries[1].title===firstSong&&doc.pages.at(-1).items[0].entryId===doc.entries[1].id);
-  await button('악보집에서 곡 제거').click();
+  await button(firstSong+' 더보기').click();
+  await entryMenu.getByRole('menuitem',{name:'제거',exact:true}).click();
   await draftAfter(doc=>doc.entries.length===1&&doc.entries[0].title===nextSong&&doc.pages.length===1);
   assert.deepEqual(errors,[]);
-  console.log('Windows 메들리 검증 통과 · PDF/이미지 가져오기, 3쪽 송폼, 자르기·배치, PDF 대조, 곡별 악보집과 동명이곡, 편곡 재사용');
+  console.log('Windows 메들리 검증 통과 · PDF/이미지 가져오기, 3쪽 송폼, 자르기·배치, PDF 대조, 곡별 악보집, 버전 재사용');
 } catch (error) {
   if (win) console.error((await win.locator('body').innerText()).slice(-2200));
   throw error;

@@ -163,6 +163,11 @@ try {
   await button('표지 보기').press('Enter');
   assert.equal(await button('표지 보기').getAttribute('aria-pressed'),'true');
   assert.deepEqual(await shown(),list);
+  const moreWithin=await button(updated+' 더보기').evaluate(button=>{
+    const action=button.getBoundingClientRect(),item=button.closest('.book-item').getBoundingClientRect();
+    return action.top>=item.top && action.bottom<=item.bottom;
+  });
+  assert.ok(moreWithin,'더보기 버튼은 해당 악보집의 표지와 제목 영역 안에 표시한다.');
   await win.screenshot({path:join(output,'qa-songbooks-covers.png')});
   await button(updated+' 더보기').press('Enter');
   await win.getByRole('dialog',{name:'악보집 작업',exact:true}).waitFor();

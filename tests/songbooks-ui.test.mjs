@@ -34,6 +34,7 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
           {id:'same',title:'같은 날짜',date:'2026-11-28',labels:[],entries:[]}
         ]};
       window.browser=module.createSongbooks(document.querySelector('#books'),{catalog:()=>catalog,
+        paintCover:(sheet,id)=>{sheet.textContent='첫 장 '+id;return true;},
         openBook:(id,songId)=>{window.opened=[id,songId];},
         editClassification:id=>{window.classified=id;},
         deleteBook:id=>{catalog.services=catalog.services.filter(doc=>doc.id!==id);browser.draw();return true;},
@@ -57,9 +58,9 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
     assert.match(description,/동명이곡/);
     assert.match(description,/주일 · 예배/);
     await button('표지 보기').click();
-    const initialTone=await older.evaluate(node=>getComputedStyle(node).backgroundColor);
+    await older.locator('.book-page-thumb svg').filter({hasText:'첫 장 older'}).waitFor({state:'attached'});
     await search.fill('이전');
-    assert.equal(await older.evaluate(node=>getComputedStyle(node).backgroundColor),initialTone);
+    await older.locator('.book-page-thumb svg').filter({hasText:'첫 장 older'}).waitFor({state:'attached'});
     await button('목록 보기').click();
     await search.fill('noV');
     assert.deepEqual(await shown(),['November 열기']);

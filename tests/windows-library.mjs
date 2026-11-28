@@ -56,10 +56,27 @@ try {
   await btn('곡 선택 기쁨의 노래').click();
   assert.equal((await win.locator('#songs').innerText()).includes(asset.id.slice(0,8)),false);
   assert.equal(await btn('영구 삭제').count(),0);
-  await btn('편곡 설정').click();
-  await field('편곡 조').fill('G');
+  await btn('악보 미리보기').click();
+  await win.keyboard.press('ArrowRight');
+  await modal.getByText('2 / 2쪽',{exact:true}).waitFor();
+  await win.keyboard.press('ArrowLeft');
+  await modal.getByText('1 / 2쪽',{exact:true}).waitFor();
+  await btn('닫기').click();
+  await btn('버전 설정').click();
+  await field('버전 이름').fill('청년부 반주');
+  await field('키').fill('G');
+  await win.getByRole('spinbutton',{name:'BPM',exact:true}).fill('0');
+  await btn('변경 저장').click();
+  await modal.getByRole('alert').filter({hasText:'양의 정수'}).waitFor();
+  await win.getByRole('spinbutton',{name:'BPM',exact:true}).fill('116');
+  await field('레퍼런스 URL').fill('file:///example');
+  await btn('변경 저장').click();
+  await modal.getByRole('alert').filter({hasText:'HTTP'}).waitFor();
+  await field('레퍼런스 URL').fill('https://example.org/listen');
+  await field('메모').fill('둘째 장 뒤에 한 번 반복');
   await btn('변경 저장').click();
   await modal.waitFor({state:'hidden'});
+  assert.equal(await btn('「작업 중인 악보집」에 추가').count(),1);
   await btn('악보 편집').click();
   await modal.getByRole('combobox',{name:'편집 페이지'}).selectOption('1');
   const longForm='후렴 → 브리지 → '.repeat(25);
@@ -68,7 +85,11 @@ try {
   await modal.locator('.score-editor__art').click({position:{x:60,y:75}});
   await field('악보 텍스트').fill('둘째 장 연습');
   await field('악보 텍스트').press('Control+Enter');
-  const lock=await btn('새 버전 저장').evaluate(save=>{
+  await modal.getByText('버전 정보',{exact:true}).click();
+  await field('버전 이름').fill('라이브 연주');
+  await field('키').fill('Ab');
+  await field('메모').fill('마지막 장 한 번 반복');
+  const lock=await btn('현재 버전 업데이트').evaluate(save=>{
     save.click();
     const modal=document.querySelector('#modal'),input=modal.querySelector('input');
     input.focus();
@@ -91,13 +112,72 @@ try {
   assert.deepEqual(lock,{inputFocused:false,cancelPrevented:true});
   assert.equal(versions[0].pages[1].items.filter(o=>o.text==='둘째 장 연습').length,1);
   assert.equal(versions[1].pages[1].items.some(o=>o.text==='둘째 장 연습'),false);
-  assert.deepEqual(versions.map(v=>v.entry.key),['G','G','D']);
+  assert.deepEqual(versions.map(v=>v.entry.key),['Ab','G','D']);
+  assert.deepEqual(versions.map(v=>v.entry.label),['라이브 연주','청년부 반주','주일 반주']);
+  for (const version of versions.slice(0,2)) {
+    assert.equal(version.entry.bpm,116);
+    assert.equal(version.entry.referenceUrl,'https://example.org/listen');
+  }
+  assert.equal(versions[0].entry.memo,'마지막 장 한 번 반복');
+  assert.equal(versions[1].entry.memo,'둘째 장 뒤에 한 번 반복');
+  await btn('변경 이력').click();
+  await modal.getByText('주일 반주',{exact:true}).waitFor();
+  await modal.getByText('116',{exact:true}).first().waitFor();
+  await btn('닫기').click();
   assert.deepEqual(await win.evaluate(id=>window.folio.service(id),history.id),history);
+  await btn('「작업 중인 악보집」에 추가').click();
+  const outlineEntry=btn('1. 기쁨의 노래');
+  await outlineEntry.dblclick();
+  const title=modal.getByRole('combobox',{name:'곡명'});
+  await btn('현재 버전 업데이트').waitFor();
+  await title.fill('쁨의');
+  await modal.getByRole('option',{name:'기쁨의 노래'}).waitFor();
+  await btn('새 곡으로 저장').waitFor();
+  assert.equal(await title.evaluate(input=>{
+    input.dispatchEvent(new CompositionEvent('compositionstart'));
+    return input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+  }),true);
+  assert.equal(await modal.getByRole('option',{name:'기쁨의 노래'}).count(),0);
+  assert.equal(await title.inputValue(),'쁨의');
+  await title.evaluate(input=>input.dispatchEvent(new CompositionEvent('compositionend')));
+  await title.press('ArrowDown');
+  await title.press('Enter');
+  assert.equal(await title.inputValue(),'기쁨의 노래');
+  await btn('새 버전으로 저장').waitFor();
+  const memo=field('메모');
+  await memo.fill('저장 충돌 뒤 다시 시도');
+  await win.evaluate(async()=>{
+    const song=(await window.folio.list()).songs[0];
+    await window.folio.updateArrangement(song.arrangements[0].id,{key:'A'});
+  });
+  await btn('현재 버전 업데이트').click();
+  await modal.getByRole('alert').filter({hasText:'새 버전'}).waitFor();
+  assert.equal(await memo.inputValue(),'저장 충돌 뒤 다시 시도');
+  assert.notEqual((await state()).draft.entries[0].memo,'저장 충돌 뒤 다시 시도');
+  await btn('새 버전으로 저장').click();
+  await modal.waitFor({state:'hidden'});
+  const related=(await state()).catalog.songs;
+  assert.equal(related.length,1);
+  assert.equal(related[0].arrangements.length,2);
+  assert.ok(related[0].arrangements.some(a=>a.versions[0].entry.memo==='저장 충돌 뒤 다시 시도'));
+  await outlineEntry.dblclick();
+  await title.fill('  기쁨의    노래  ');
+  await btn('새 버전으로 저장').waitFor();
+  await title.fill('쁨의');
+  await modal.getByRole('option',{name:'기쁨의 노래'}).click();
+  assert.equal(await title.inputValue(),'기쁨의 노래');
+  await title.fill('쁨의');
+  await btn('새 곡으로 저장').click();
+  await modal.waitFor({state:'hidden'});
+  assert.deepEqual((await state()).catalog.songs.map(song=>song.title).sort(),['기쁨의 노래','쁨의']);
+  await btn('곡 라이브러리').click();
+  await btn('곡 선택 기쁨의 노래').click();
   await btn('곡 설정').click();
   await btn('곡 휴지통으로').click();
   await btn('휴지통').click();
   await btn('복구').click();
   await btn('곡 목록으로').click();
+  await btn('곡 선택 기쁨의 노래').click();
   await btn('곡 설정').click();await btn('곡 휴지통으로').click();await btn('휴지통').click();
   let confirmations=0;
   win.on('dialog',async dialog=>{
@@ -110,11 +190,50 @@ try {
   await btn('휴지통 비우기').click();
   await win.getByText('휴지통이 비어 있습니다.',{exact:true}).waitFor();
   assert.equal(confirmations,2);
-  assert.deepEqual((await state()).catalog.songs,[]);
-  assert.deepEqual((await state()).draft,draft);
+  assert.deepEqual((await state()).catalog.songs.map(song=>song.title),['쁨의']);
+  assert.equal((await state()).draft.title,draft.title);
   assert.deepEqual(await win.evaluate(id=>window.folio.service(id),history.id),history);
+
+  const beforeReregister=(await state()).draft.entries[0];
+  await btn('곡 목록으로').click();
+  await btn('버전 설정').click();
+  await btn('버전 휴지통으로').click();
+  await win.getByText('등록된 버전이 없습니다.',{exact:true}).waitFor();
+  await btn('악보집').click();
+  const bookName=field('악보집 이름'),changedTitle=draft.title+' 새 이름';
+  await bookName.evaluate((input,title)=>{
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'s',ctrlKey:true,bubbles:true,cancelable:true}));
+    input.value=title;
+    input.dispatchEvent(new InputEvent('input',{bubbles:true}));
+  },changedTitle);
+  await win.waitForFunction(async({title,versionId})=>{
+    const saved=await window.folio.loadDraft();
+    return saved?.title===title&&saved.entries[0].versionId!==versionId;
+  },{title:changedTitle,versionId:beforeReregister.versionId});
+  const relinked=(await state()).draft.entries[0];
+  assert.equal(relinked.assetId,beforeReregister.assetId);
+  assert.notEqual(relinked.arrangementId,beforeReregister.arrangementId);
+  const registered=await win.evaluate(id=>window.folio.service(id),draft.id);
+  assert.equal(registered.title,draft.title);
+  assert.equal(registered.entries[0].versionId,relinked.versionId);
+  await btn('곡 라이브러리').click();
+  await btn('버전 설정').waitFor();
+  const activeVersions=async()=>(await state()).catalog.songs[0].arrangements.filter(a=>!a.deleted);
+  const restoredVersions=await activeVersions();
+  assert.equal(restoredVersions.length,1);
+  assert.equal(restoredVersions[0].id,relinked.arrangementId);
+  assert.deepEqual(restoredVersions[0].versions.map(v=>v.id),[relinked.versionId]);
+  await btn('악보집').click();
+  for(let i=0;i<2;i++){
+    await win.keyboard.press('Control+s');
+    await win.waitForFunction(()=>!document.getElementById('save').disabled);
+  }
+  assert.deepEqual(await activeVersions(),restoredVersions);
+  const resaved=await win.evaluate(id=>window.folio.service(id),draft.id);
+  assert.equal(resaved.title,changedTitle);
+  assert.equal(resaved.entries[0].versionId,relinked.versionId);
   assert.deepEqual(errors,[]);
-  console.log('Windows 곡 라이브러리 검증 통과 · 다중 페이지 편곡 마킹, 새 버전·취소, 독립 조, 초안·악보집 보존, 휴지통');
+  console.log('Windows 곡 라이브러리 검증 통과 · 방향키 미리보기, 버전 정보와 변경 이력, 곡명 입력·저장 충돌 후 재시도, 휴지통·재등록');
 } finally {
   await app?.close();
   await rm(folder,{recursive:true,force:true,maxRetries:4,retryDelay:100});

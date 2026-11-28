@@ -2,8 +2,108 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {setTimeout} from 'node:timers/promises';
 import {_electron as electron} from 'playwright-core';
-import {emptyPage,newService,today} from '../domain/document.mjs';
+import {createCover,createEntry,emptyPage,newService,sourcePages,today} from '../domain/document.mjs';
+
+async function verifyEntryOutline(win){
+  await win.getByRole('status').getByText(/^준비됨$|^악보집 저장됨/).waitFor();
+  const doc={...newService(),title:'곡 순서 검증'};
+  const [a,b,c]=['첫 악보','둘째 악보','셋째 악보'].map(title=>createEntry(title,''));
+  const size={width:1,height:1};
+  const png=Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRLYAAAAASUVORK5CYII=','base64'));
+  const assetId=await win.evaluate(async({png,id})=>(await window.folio.putAsset(new Uint8Array(png),'image/png',id)).id,{png,id:a.versionId});
+  for(const entry of [a,b,c])entry.assetId=assetId;
+  const [first,shared]=sourcePages(a,[size,size]),[second,piece]=sourcePages(b,[size,size]),[third]=sourcePages(c,[size]);
+  const linked={id:'outline-mark',kind:'text',x:10,y:10,text:'첫 악보에 연결',parentId:shared.items[0].id};
+  shared.items.push(linked,...piece.items);shared.entryId=a.id;
+  const cover=createCover(doc),blank=emptyPage();
+  const directions={...emptyPage(),entryId:a.id,form:'첫 악보의 연주 지시'};
+  doc.entries=[a,b,c];doc.pages=[cover,first,blank,shared,second,third,directions];
+  await win.evaluate(record=>window.folio.saveDraft(record),doc);
+  await win.reload();
+  const entries=win.locator('#entries');
+  const song=name=>entries.getByRole('button',{name,exact:true});
+  const rename=entries.getByRole('textbox',{name:'곡명',exact:true});
+  const read=()=>win.evaluate(()=>window.folio.loadDraft());
+  const waitForDraft=async condition=>{
+    const expires=Date.now()+5000;
+    do{
+      const draft=await read();
+      if(condition(draft))return draft;
+      await setTimeout(30);
+    }while(Date.now()<expires);
+    assert.fail('초안에 예상한 곡 또는 페이지 변경이 기록되지 않았습니다. '+condition);
+  };
+  const waitForOrder=(...pages)=>waitForDraft(draft=>draft.pages.map(p=>p.id).join()===pages.map(p=>p.id).join());
+
+  await song('1. 첫 악보').press('F2');
+  assert.equal(await rename.count(),1,'F2는 곡 목록 안에서 이름을 수정합니다.');
+  await rename.dispatchEvent('compositionstart');
+  await rename.fill('첫 번째 악보');
+  await rename.press('Enter');
+  assert.equal(await rename.isVisible(),true);
+  await rename.dispatchEvent('compositionend');
+  await rename.press('Enter');
+  const firstRow=song('1. 첫 번째 악보');
+  assert.equal(await firstRow.evaluate(node=>document.activeElement===node),true);
+  await firstRow.press('F2');
+  await rename.fill('취소할 이름');
+  await rename.press('Escape');
+  assert.equal(await firstRow.evaluate(node=>document.activeElement===node),true);
+
+  await firstRow.click({button:'right'});
+  const menu=win.getByRole('menu',{name:'곡 작업',exact:true});
+  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),['이름 변경','곡 설정','제거']);
+  await win.keyboard.press('Escape');
+  await song('첫 번째 악보 더보기').click();
+  await menu.getByRole('menuitem',{name:'이름 변경',exact:true}).click();
+  assert.equal(await rename.inputValue(),'첫 번째 악보');
+  await rename.press('Escape');
+
+  await firstRow.press('ArrowDown');
+  assert.equal(await song('2. 둘째 악보').evaluate(node=>node===document.activeElement&&node.getAttribute('aria-pressed')==='true'),true);
+  await song('2. 둘째 악보').press('Alt+ArrowUp');
+  await waitForOrder(cover,shared,blank,second,first,directions,third);
+  await song('1. 둘째 악보').press('Alt+ArrowDown');
+  await waitForOrder(cover,shared,blank,first,directions,second,third);
+  await song('3. 셋째 악보').dragTo(firstRow,{targetPosition:{x:8,y:3}});
+  const sorted=await waitForOrder(cover,third,blank,shared,first,directions,second);
+  assert.deepEqual(sorted.pages.find(p=>p.id===shared.id).items,shared.items);
+
+  await song('2. 첫 번째 악보').press('Delete');
+  const removed=await waitForOrder(cover,third,blank,shared,second);
+  assert.deepEqual(removed.pages.find(p=>p.id===shared.id).items,piece.items);
+  assert.equal(removed.pages.find(p=>p.id===shared.id).entryId,undefined);
+  await win.locator(`#pages [data-page-id="${shared.id}"]`).click();
+  const form=win.getByRole('textbox',{name:'이 페이지 송폼',exact:true});
+  await form.fill('복구 전에 추가한 송폼');
+  await form.press('Control+z');
+  assert.equal(await song('2. 첫 번째 악보').count(),0);
+  await form.fill('복구 전에 추가한 송폼');
+  const edited=await waitForDraft(draft=>draft.pages.find(p=>p.id===shared.id).form==='복구 전에 추가한 송폼');
+  await song('2. 둘째 악보').press('Control+z');
+  const restored=await waitForOrder(cover,third,blank,shared,first,directions,second);
+  assert.deepEqual(restored.entries.map(entry=>entry.title),['셋째 악보','첫 번째 악보','둘째 악보']);
+  assert.deepEqual(restored.pages.find(p=>p.id===shared.id).items,[shared.items[0],linked,...edited.pages.find(p=>p.id===shared.id).items]);
+  assert.equal(restored.pages.find(p=>p.id===shared.id).form,'복구 전에 추가한 송폼');
+  assert.equal(restored.pages.find(p=>p.id===shared.id).entryId,a.id);
+  assert.equal(await song('2. 첫 번째 악보').evaluate(node=>document.activeElement===node),true);
+  const replacement=await song('2. 첫 번째 악보').evaluate(async node=>{
+    const host=node.closest('#entries'),id=node.dataset.entryId;
+    const replaced=new Promise(resolve=>{
+      const observer=new MutationObserver(()=>{
+        const current=host.querySelector(`button[data-entry-id="${id}"]`);
+        if(current&&current!==node){observer.disconnect();resolve(current===document.activeElement);}
+      });
+      observer.observe(host,{childList:true});
+    });
+    const press=(key,options)=>node.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,...options}));
+    press('Delete');press('z',{ctrlKey:true});
+    return Promise.race([replaced,new Promise(resolve=>setTimeout(()=>resolve(false),1000))]);
+  });
+  assert.equal(replacement,true,'삭제 직후 Ctrl+Z도 삭제 실행을 기다려 곡을 복구합니다.');
+}
 
 const folder=await fs.mkdtemp(path.join(tmpdir(),'ScoreFolio-예배정보-'));
 const env={...process.env,SCOREFOLIO_DATA_DIR:path.join(folder,'data')};
@@ -12,6 +112,7 @@ const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 const app=await electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env,timeout:30000});
 try {
   const win=await app.firstWindow();win.setDefaultTimeout(12000);
+  if(!process.argv.includes('--entry-outline')){
   const btn=name=>win.getByRole('button',{name,exact:true});
   const field=name=>win.locator('#metadata').getByLabel(name,{exact:true});
   const serviceStatus=win.getByRole('combobox',{name:'상태',exact:true});
@@ -51,7 +152,7 @@ try {
   await save(date+' 악보집');
   await btn('PDF 내보내기').click();
   await status.getByText('PDF 내보내기 완료',{exact:true}).waitFor();
-  await btn('악보집').click();
+  await btn('악보집 목록으로').click();
   await search.fill(date);
   await open(date+' 악보집').waitFor();
   await search.fill('');
@@ -90,7 +191,7 @@ try {
     '2024-12-01 악보집.pdf','2024-12-08 새벽기도회.pdf','2024-12-08 새벽기도회.pdf',
   ]);
 
-  await btn('악보집').click();
+  await btn('악보집 목록으로').click();
   await search.fill('새벽기도회');
   await btn('2024-12-08 새벽기도회 더보기').click();
   await btn('악보집 복제').click();
@@ -115,7 +216,7 @@ try {
   assert.equal(await field('시간').inputValue(),legacy.time);
   assert.equal(await serviceStatus.count(),0);
   await save(legacy.title);
-  await btn('악보집').click();
+  await btn('악보집 목록으로').click();
   assert.deepEqual(await books.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label'))),
     [today()+' 새벽기도회 열기','2024-12-08 새벽기도회 열기',legacy.title+' 열기']);
   await search.fill(legacy.type);
@@ -127,7 +228,7 @@ try {
   assert.equal(await field('라벨').inputValue(),legacy.type);
   await field('라벨').fill('');
   await save(legacy.title);
-  await btn('악보집').click();
+  await btn('악보집 목록으로').click();
   await search.fill(legacy.type);
   assert.equal(await books.count(),0,'삭제한 기존 라벨은 검색 결과에 다시 나타나지 않아야 합니다.');
   await btn('조건 해제').click();
@@ -229,4 +330,7 @@ try {
   assert.ok(layouts.every((layout,i)=>layout.detailsOpen&&layout.canvasHeight>=180&&layout.optionsFit&&layout.outlineScrolls
     &&layout.scroll===windows[i].scroll),JSON.stringify(layouts));
   console.log('Windows 악보집 분류·초안 복구·라벨 검색·복제·PDF 파일명·작은 창 배율 검증 통과',folder);
+  }
+  await verifyEntryOutline(win);
+  console.log('Windows 곡 목록 제자리 이름 편집·메뉴·키보드·드래그·메들리 삭제 복구 검증 통과');
 } finally {await app.close();}
