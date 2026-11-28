@@ -30,14 +30,15 @@ async function start() {
   dbPath=fs.existsSync(pointer) ? JSON.parse(fs.readFileSync(pointer,'utf8')).path : path.join(home,'library.sqlite');
   if(fs.existsSync(pointer) && !fs.existsSync(dbPath)) throw new Error('지정한 라이브러리를 찾을 수 없습니다. 데이터 드라이브를 연결한 뒤 다시 실행하세요.');
   store=new Store(dbPath);
+  store.recoverImports();
   protocol.handle('scorefolio',req=>{
     const url=new URL(req.url);
     const rel=decodeURIComponent(url.pathname).slice(1);
     if(url.host!=='local' || rel.includes('..') || rel.includes('\\') || !/^(ui\/|assets\/|domain\/(chords|document|geometry|editor|page-sequence|asset-mime)\.mjs$|node_modules\/pdfjs-dist\/)/.test(rel)) return new Response(null,{status:403});
     return net.fetch(pathToFileURL(path.join(root,rel)).href);
   });
-  for(const name of ['list','service','saveService','deleteService','saveDraft','loadDraft','asset','saveArrangement','saveVersion','updateSong','updateArrangement','updateSource','purgeTrash','emptyTrash','duplicateArrangement','restoreVersion']) protect(name,(...args)=>store[name](...args));
-  protect('putAsset',(bytes,mime)=>store.putAsset(bytes,mime));
+  for(const name of ['list','service','saveService','deleteService','saveDraft','loadDraft','asset','saveArrangement','saveVersion','updateSong','updateArrangement','updateSource','cancelImport','purgeTrash','emptyTrash','duplicateArrangement','restoreVersion']) protect(name,(...args)=>store[name](...args));
+  protect('putAsset',(bytes,mime,versionId)=>store.putAsset(bytes,mime,versionId));
   protect('pickFiles',async()=>{
     const result=await pick('open',{filters:types,properties:['openFile','multiSelections']});
     return Promise.all(result.filePaths.map(async p=>({name:path.basename(p),bytes:await fs.promises.readFile(p)})));
@@ -71,7 +72,7 @@ async function start() {
     const next=path.join(dest.filePaths[0],'ScoreFolio-'+randomUUID()+'.sqlite');
     Store.restoreTo(input.filePaths[0],next);
     const replacement=new Store(next);
-    try {fs.writeFileSync(pointer+'.tmp',JSON.stringify({path:next}),{flush:true});fs.renameSync(pointer+'.tmp',pointer);}
+    try {replacement.recoverImports();fs.writeFileSync(pointer+'.tmp',JSON.stringify({path:next}),{flush:true});fs.renameSync(pointer+'.tmp',pointer);}
     catch(e){replacement.close();throw e;}
     const old=store;store=replacement;dbPath=next;old.close();return true;
   });

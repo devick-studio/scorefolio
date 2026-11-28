@@ -473,7 +473,7 @@ test('이전 형식의 백업 복원 및 열기는 편곡·이력을 보존한 �
   const backup=join(dir,'v1.sqlite'),target=join(dir,'restored.sqlite');
   store.backup(backup);
   const db=new DatabaseSync(backup);
-  db.exec('DROP TABLE IF EXISTS retired_versions; PRAGMA user_version=1');
+  db.exec('DROP TABLE IF EXISTS pending_imports; DROP TABLE IF EXISTS retired_versions; PRAGMA user_version=1');
   db.close();
   Store.restoreTo(backup,target);
   const restored=new Store(target);
@@ -518,4 +518,90 @@ test('기존 곡에 새로 가져온 원본이 초안에만 있을 때도 곡 �
   assert.deepEqual(store.list().songs,[]);
   assert.deepEqual(store.service('pending'),pending);
   store.backup(join(dir,'pending.sqlite'));
+});
+
+for (const change of ['콘티 삭제','콘티 덮어쓰기','초안 삭제','초안 교체','콘티 저장으로 초안 정리']) {
+  test(change+' 후 마지막 참조가 사라진 영구삭제 원본은 백업에서도 제외한다',t=>{
+    const {store,doc,assetId,dir}=setup(t);
+    const fresh=store.putAsset(jpeg,'image/jpeg').id;
+    store.saveService(doc);
+    store.saveDraft({...doc,id:'draft'});
+    store.updateSong('s1',{deleted:true});
+    store.emptyTrash();
+    const blank={...doc,entries:[],pages:[]};
+    if(change.startsWith('콘티 ') && !change.includes('초안')) {
+      store.saveDraft(null);
+      assert.deepEqual(store.asset(assetId).bytes,png);
+      if(change==='콘티 삭제')store.deleteService(doc.id);
+      else store.saveService(blank);
+    } else {
+      store.deleteService(doc.id);
+      assert.deepEqual(store.asset(assetId).bytes,png);
+      if(change==='초안 삭제')store.saveDraft(null);
+      else if(change==='초안 교체')store.saveDraft({...blank,id:'new'});
+      else store.saveService({...blank,id:'draft'});
+    }
+    assert.throws(()=>store.asset(assetId),/원본을 찾을 수 없습니다/);
+    assert.deepEqual(store.asset(fresh).bytes,jpeg);
+    const backup=join(dir,'after-cleanup.sqlite');
+    store.backup(backup);
+    const db=new DatabaseSync(backup,{readOnly:true});
+    try {assert.equal(db.prepare('SELECT 1 FROM assets WHERE id=?').get(assetId),undefined);}
+    finally {db.close();}
+  });
+}
+
+test('동일 원본을 새로 가져오는 동안 과거 초안·콘티를 지워도 새 편곡 등록을 마친다',t=>{
+  const {store,doc,assetId}=setup(t);
+  store.saveService(doc);
+  store.updateSong('s1',{deleted:true});
+  store.emptyTrash();
+  const fresh=structuredClone(doc);
+  Object.assign(fresh.entries[0],{songId:'s2',versionId:'v2',arrangementId:'a2'});
+  fresh.id='w2';
+  assert.deepEqual(store.putAsset(png,'image/png','v2'),{id:assetId,duplicate:true});
+  store.saveDraft(doc);
+  store.deleteService(doc.id);
+  assert.deepEqual(store.asset(assetId).bytes,png);
+  store.saveDraft(fresh);
+  store.saveService(fresh);
+  assert.deepEqual(store.list().songs.map(s=>s.id),['s2']);
+  store.updateSong('s2',{deleted:true});
+  store.emptyTrash();
+  store.deleteService(fresh.id);
+  assert.throws(()=>store.asset(assetId));
+});
+
+test('다른 DB 연결에서 같은 파일을 다시 가져오면 이전 이력 삭제와 가져오기 취소를 구분한다',t=>{
+  const {store,file,doc,assetId}=setup(t);
+  store.saveService(doc);
+  const importer=new Store(file);
+  try {
+    importer.putAsset(png,'image/png','first-import');
+    importer.putAsset(png,'image/png','second-import');
+    store.updateSong('s1',{deleted:true});
+    store.emptyTrash();
+    store.deleteService(doc.id);
+    importer.cancelImport('first-import');
+    assert.deepEqual(store.asset(assetId).bytes,png);
+    importer.cancelImport('second-import');
+    assert.throws(()=>store.asset(assetId));
+  } finally {importer.close();}
+});
+
+test('재시작으로 끝난 가져오기를 정리할 때 영구삭제하지 않은 파일은 남는다',t=>{
+  const {store,file,doc,assetId}=setup(t);
+  store.saveService(doc);
+  store.updateSong('s1',{deleted:true});
+  store.emptyTrash();
+  store.putAsset(png,'image/png');
+  const fresh=store.putAsset(jpeg,'image/jpeg','new-import').id;
+  store.deleteService(doc.id);
+  assert.deepEqual(store.asset(assetId).bytes,png);
+  const restarted=new Store(file);
+  try {
+    restarted.recoverImports();
+    assert.throws(()=>restarted.asset(assetId));
+    assert.deepEqual(restarted.asset(fresh).bytes,jpeg);
+  } finally {restarted.close();}
 });

@@ -284,10 +284,14 @@ async function importFiles(files,song){
     const sizes=await inspectAsset(bytes,mime);
     if(!sizes.length)throw new Error('악보에 읽을 수 있는 페이지가 없습니다.');
     if(target!==doc)throw new Error('콘티가 변경되어 가져오기를 중단했습니다.');
-    const asset=await api.putAsset(bytes,mime);
-    if(target!==doc)throw new Error('콘티가 변경되어 가져오기를 중단했습니다.');
+    const e=createEntry(song?.title??file.name.replace(/\.[^.]+$/,''),'',song?.id);
+    const asset=await api.putAsset(bytes,mime,e.versionId);
+    if(target!==doc) {
+      await api.cancelImport(e.versionId);
+      throw new Error('콘티가 변경되어 가져오기를 중단했습니다.');
+    }
+    e.assetId=asset.id;
     if(asset.duplicate)duplicates++;
-    const e=createEntry(song?.title??file.name.replace(/\.[^.]+$/,''),asset.id,song?.id);
     if(song)e.tags=[...song.tags];
     const pp=sourcePages(e,sizes);doc.entries.push(e);doc.pages.push(...pp);entryId=e.id;pageId=pp[0].id;changed();
     drawOutline();drawPage();

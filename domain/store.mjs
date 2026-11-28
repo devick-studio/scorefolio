@@ -10,6 +10,11 @@ const SCHEMA_VERSION = 2;
 const retiredSchema = `CREATE TABLE retired_versions (
   id TEXT PRIMARY KEY, song_id TEXT NOT NULL, asset_id TEXT NOT NULL, arrangement_id TEXT NOT NULL
 ) STRICT;`;
+const importSchema = `CREATE TABLE IF NOT EXISTS pending_imports (
+  token TEXT PRIMARY KEY, asset_id TEXT NOT NULL REFERENCES assets
+) STRICT;
+CREATE INDEX IF NOT EXISTS pending_imports_by_asset ON pending_imports(asset_id);
+CREATE INDEX IF NOT EXISTS retired_versions_by_asset ON retired_versions(asset_id);`;
 const schema = `
   ${retiredSchema}
   CREATE TABLE assets (id TEXT PRIMARY KEY, mime TEXT NOT NULL, bytes BLOB NOT NULL) STRICT;
@@ -140,6 +145,7 @@ export class Store {
       if (checkHeader(db) === 1) this.#write(() => {
         if (checkHeader(db) === 1) db.exec(retiredSchema + ' PRAGMA user_version=' + SCHEMA_VERSION);
       });
+      db.exec(importSchema);
       db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
     } catch (error) {
       db.close();
@@ -161,12 +167,15 @@ export class Store {
 
   close() { this.#db.close(); }
 
-  putAsset(bytes, mime) {
+  putAsset(bytes, mime, versionId) {
     const data = ArrayBuffer.isView(bytes) ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : Buffer.from(bytes);
     checkAssetMime(data,mime);
     const id = sha(data);
-    const result = this.#db.prepare('INSERT INTO assets VALUES(?,?,?) ON CONFLICT(id) DO NOTHING').run(id, mime, data);
-    return {id, duplicate:result.changes === 0};
+    return this.#write(() => {
+      const result = this.#db.prepare('INSERT INTO assets VALUES(?,?,?) ON CONFLICT(id) DO NOTHING').run(id,mime,data);
+      this.#db.prepare('INSERT INTO pending_imports VALUES(?,?) ON CONFLICT(token) DO NOTHING').run(versionId ?? 'asset:'+id,id);
+      return {id,duplicate:result.changes===0};
+    });
   }
 
   asset(id) {
@@ -213,15 +222,66 @@ export class Store {
     return row ? JSON.parse(row.document) : null;
   }
 
-  saveDraft(doc) {
-    if (doc == null) {
-      this.#db.exec('DELETE FROM draft');
-      return;
+  #oldAssets(serviceId=null) {
+    const rows=this.#db.prepare(`SELECT e.value->>'$.assetId' AS id FROM draft,json_each(draft.document,'$.entries') e
+      WHERE ? IS NULL OR draft.document->>'$.id'=?
+      UNION SELECT e.value->>'$.assetId' FROM services,json_each(services.document,'$.entries') e WHERE services.id=?`)
+      .all(serviceId,serviceId,serviceId);
+    return new Set(rows.map(row=>row.id));
+  }
+
+  #collectRetiredAsset(id) {
+    this.#db.prepare(`DELETE FROM assets WHERE id=?
+      AND EXISTS(SELECT 1 FROM retired_versions WHERE asset_id=assets.id)
+      AND NOT EXISTS(SELECT 1 FROM sources WHERE asset_id=assets.id)
+      AND NOT EXISTS(SELECT 1 FROM pending_imports WHERE asset_id=assets.id)
+      AND NOT EXISTS(SELECT 1 FROM services,json_each(services.document,'$.entries') e WHERE e.value->>'$.assetId'=assets.id)
+      AND NOT EXISTS(SELECT 1 FROM draft,json_each(draft.document,'$.entries') e WHERE e.value->>'$.assetId'=assets.id)`).run(id);
+  }
+
+  #replacedAssets(serviceId,doc) {
+    const removed=this.#oldAssets(serviceId);
+    const pending=this.#db.prepare('SELECT 1 FROM pending_imports LIMIT 1').get();
+    for (const entry of doc?.entries ?? []) {
+      removed.delete(entry.assetId);
+      if(!pending)continue;
+      this.#db.prepare('DELETE FROM pending_imports WHERE token=? AND asset_id=?').run(entry.versionId,entry.assetId);
+      // 버전을 지정하지 않던 호출은 신규 편곡의 첫 저장에서 가져오기를 확정한다.
+      this.#db.prepare(`DELETE FROM pending_imports WHERE token=?
+        AND NOT EXISTS(SELECT 1 FROM versions WHERE id=?)
+        AND NOT EXISTS(SELECT 1 FROM retired_versions WHERE id=?)`)
+        .run('asset:'+entry.assetId,entry.versionId,entry.versionId);
     }
-    checkReferences(this.#db, doc, true);
-    const document = JSON.stringify(doc);
-    this.#db.prepare('INSERT INTO draft VALUES(1,?,?) ON CONFLICT(slot) DO UPDATE SET document=excluded.document,digest=excluded.digest')
-      .run(document, sha(document));
+    return removed;
+  }
+
+  cancelImport(versionId) {
+    this.#write(()=>{
+      const rows=this.#db.prepare('DELETE FROM pending_imports WHERE token=? RETURNING asset_id').all(versionId);
+      for(const row of rows)this.#collectRetiredAsset(row.asset_id);
+    });
+  }
+
+  recoverImports() {
+    // 앱이 단일 인스턴스 잠금을 획득한 뒤에만 이전 실행의 미완료 가져오기를 정리한다.
+    this.#write(()=>{
+      const rows=this.#db.prepare('DELETE FROM pending_imports RETURNING asset_id').all();
+      for(const id of new Set(rows.map(row=>row.asset_id)))this.#collectRetiredAsset(id);
+    });
+  }
+
+  saveDraft(doc) {
+    this.#write(()=>{
+      if(doc!=null)checkReferences(this.#db,doc,true);
+      const removed=this.#replacedAssets(null,doc);
+      if(doc==null)this.#db.exec('DELETE FROM draft');
+      else {
+        const document=JSON.stringify(doc);
+        this.#db.prepare('INSERT INTO draft VALUES(1,?,?) ON CONFLICT(slot) DO UPDATE SET document=excluded.document,digest=excluded.digest')
+          .run(document,sha(document));
+      }
+      for(const id of removed)this.#collectRetiredAsset(id);
+    });
   }
 
   #insertVersion(entry, pages) {
@@ -240,6 +300,7 @@ export class Store {
   saveService(doc) {
     checkDocument(doc);
     return this.#write(() => {
+      const removed=this.#replacedAssets(doc.id,doc);
       for (const entry of doc.entries) {
         const owner = this.#db.prepare(versionOwner).get(entry.versionId) || this.#db.prepare(retiredOwner).get(entry.versionId);
         if (owner) {
@@ -261,14 +322,17 @@ export class Store {
       this.#db.prepare('INSERT INTO services VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET document=excluded.document,digest=excluded.digest')
         .run(doc.id, document, sha(document));
       this.#db.prepare("DELETE FROM draft WHERE json_extract(document,'$.id')=?").run(doc.id);
+      for(const id of removed)this.#collectRetiredAsset(id);
       return doc;
     });
   }
 
   deleteService(id) {
     this.#write(() => {
+      const removed=this.#oldAssets(id);
       this.#db.prepare('DELETE FROM services WHERE id=?').run(id);
       this.#db.prepare("DELETE FROM draft WHERE json_extract(document,'$.id')=?").run(id);
+      for(const assetId of removed)this.#collectRetiredAsset(assetId);
     });
   }
 
@@ -372,10 +436,7 @@ export class Store {
     const arrangements = db.prepare('SELECT id FROM arrangements WHERE song_id=? AND asset_id=?').all(songId,assetId);
     for (const row of arrangements) this.#removeArrangement(row.id);
     db.prepare('DELETE FROM sources WHERE song_id=? AND asset_id=?').run(songId,assetId);
-    db.prepare(`DELETE FROM assets WHERE id=?
-      AND NOT EXISTS(SELECT 1 FROM sources WHERE asset_id=assets.id)
-      AND NOT EXISTS(SELECT 1 FROM services,json_each(services.document,'$.entries') e WHERE e.value->>'$.assetId'=assets.id)
-      AND NOT EXISTS(SELECT 1 FROM draft,json_each(draft.document,'$.entries') e WHERE e.value->>'$.assetId'=assets.id)`).run(assetId);
+    this.#collectRetiredAsset(assetId);
   }
 
   #removeTrashed({kind,songId,assetId,arrangementId}) {
