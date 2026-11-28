@@ -1,26 +1,20 @@
 @font-face {
-  font-family: "ScoreFolio UI";
-  src: url("../assets/NanumGothic-Regular.ttf") format("truetype");
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: "ScoreFolio UI";
-  src: url("../assets/NanumGothic-Bold.ttf") format("truetype");
-  font-weight: 700;
+  font-family: "Pretendard Variable";
+  src: url("../assets/PretendardVariable.woff2") format("woff2");
+  font-weight: 45 920;
   font-display: swap;
 }
 :root {
-  --ui-font: "ScoreFolio UI","Malgun Gothic","Segoe UI",sans-serif;
-  --ink: #344055;
-  --muted: #5d687b;
+  --ui-font: "Pretendard Variable","Segoe UI","Malgun Gothic",sans-serif;
+  --ink: #29354a;
+  --muted: #566478;
   --surface: #f7f8fa;
   --rail-surface: #eef1f7;
   --paper: #fff;
   --line: #d8dfea;
-  --control-line: #828c9d;
+  --control-line: #8793a7;
   --hover: #edf0f5;
-  --accent: #5066a4;
+  --accent: #425da5;
   --accent-ink: #344978;
   --accent-surface: #dfe6f6;
   --error: #943522;
@@ -38,7 +32,7 @@ button {
   border-radius: 7px;
   padding: 6px 12px;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.4;
   cursor: pointer;
 }
@@ -49,7 +43,7 @@ button:disabled { opacity: .45; cursor: default; }
 .primary { background: var(--accent); color: var(--paper); border-color: var(--accent); }
 .primary:hover:enabled { background: #43588e; }
 .rail { width: 174px; background: var(--rail-surface); border-inline-end: 1px solid var(--line); padding: 25px 12px 14px; display: flex; flex-direction: column; flex: none; }
-.brand { display: flex; align-items: center; gap: 6px; font-size: 20px; font-weight: 700; line-height: 1.25; white-space: nowrap; margin: 2px 5px 46px; }
+.brand { display: flex; align-items: center; gap: 6px; font-size: 21px; font-weight: 710; letter-spacing: -.035em; line-height: 1.25; white-space: nowrap; margin: 2px 5px 46px; }
 .brandmark { flex: none; }
 .rail button { color: inherit; background: transparent; border: 0; text-align: left; width: 100%; padding: 11px 14px; font-size: 14px; }
 .rail button:where(:hover:enabled) { background: #e7ecf4; }
@@ -60,7 +54,7 @@ button:disabled { opacity: .45; cursor: default; }
 .foot button { font-size: 13px; }
 main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 header { min-height: 76px; padding: 12px 25px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); background: var(--paper); }
-h1 { font-size: 25px; font-weight: 700; line-height: 1.25; margin: 0; letter-spacing: -.035em; }
+h1 { font-size: 26px; font-weight: 700; line-height: 1.25; margin: 0; letter-spacing: -.035em; }
 h2 { font-size: 18px; font-weight: 700; line-height: 1.35; margin: 12px 0; }
 .actions,.filter,.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 main>section { flex: 1; min-height: 0; overflow: auto; }
