@@ -318,7 +318,22 @@ function entrySettings(rename){
     const options=el('div',null,'song-settings-fields');
     addField(options,'tags','곡 태그 (쉼표로 구분)');addField(options,'label','편곡 라벨');
     details.append(el('summary','추가 곡 설정'),options);
-    const versionAction=async method=>{apply();await queue;doc=await api[method](doc,e.id);changed();closeDialog();drawService();await refresh();};
+    const versionAction=async method=>{
+      if(box.inert)return;
+      apply();
+      const modal=$('modal');
+      const preventCancel=event=>event.preventDefault();
+      modal.addEventListener('cancel',preventCancel);
+      box.inert=true;
+      try {
+        await queue;
+        doc=await api[method](doc,e.id);
+        changed();closeDialog();drawService();await refresh();
+      } finally {
+        box.inert=false;
+        modal.removeEventListener('cancel',preventCancel);
+      }
+    };
     const libraryActions=el('details',null,'song-settings-details');
     libraryActions.append(el('summary','라이브러리에 저장'),row(button('새 편곡으로 저장',()=>versionAction('saveArrangement')),
       button('라이브러리 새 버전으로 저장',()=>versionAction('saveVersion'))));

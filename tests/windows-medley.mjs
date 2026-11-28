@@ -254,8 +254,15 @@ try {
   await songSettings.getByText('추가 곡 설정',{exact:true}).press('Enter');
   await field('편곡 라벨').fill(arrangement);
   await songSettings.getByText('라이브러리에 저장',{exact:true}).click();
-  await button('새 편곡으로 저장').click();
+  const countArrangements=()=>win.evaluate(async()=>(await window.folio.list()).songs.reduce((n,s)=>n+s.arrangements.length,0));
+  const beforeCount=await countArrangements();
+  const blocksCancel=await button('새 편곡으로 저장').evaluate(b=>{
+    b.click();b.click();
+    return !b.closest('dialog').dispatchEvent(new Event('cancel',{cancelable:true}));
+  });
+  assert.ok(blocksCancel,'저장 중에는 곡 설정이 Esc로 닫히지 않습니다.');
   await win.locator('#modal').waitFor({state:'hidden'});
+  assert.equal(await countArrangements(),beforeCount+1);
   await button('콘티 저장').click();
   await status('콘티 저장됨');
   await button('다시 열기').click();
