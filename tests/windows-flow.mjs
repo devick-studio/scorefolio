@@ -2,8 +2,29 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 import {_electron as electron} from 'playwright-core';
 import {PDFDocument,StandardFonts} from 'pdf-lib';
+import {getDocument} from 'pdfjs-dist/legacy/build/pdf.mjs';
+
+async function pageHashes(file){
+  const standardFontDataUrl=fileURLToPath(new URL('../node_modules/pdfjs-dist/standard_fonts/',import.meta.url)).split(path.sep).join('/');
+  const pdf=await getDocument({data:new Uint8Array(await fs.readFile(file)),standardFontDataUrl}).promise;
+  const hashes=[];
+  try {
+    for(let i=1;i<=pdf.numPages;i++){
+      const page=await pdf.getPage(i), viewport=page.getViewport({scale:1});
+      const surface=pdf.canvasFactory.create(Math.ceil(viewport.width),Math.ceil(viewport.height));
+      try {
+        await page.render({canvasContext:surface.context,viewport}).promise;
+        const pixels=surface.context.getImageData(0,0,surface.canvas.width,surface.canvas.height);
+        hashes.push(createHash('sha256').update(pixels.data).digest('hex'));
+      } finally {pdf.canvasFactory.destroy(surface);}
+    }
+    return hashes;
+  } finally {await pdf.loadingTask.destroy();}
+}
 
 const folder=await fs.mkdtemp(path.join(tmpdir(),'ScoreFolio-통합-'));
 const data=path.join(folder,'data'), pdfPath=path.join(folder,'input.pdf'), output=path.join(folder,'output.pdf'), backup=path.join(folder,'backup.sqlite');
@@ -12,7 +33,8 @@ for(const text of ['Verse 1 C G/B Am F','Chorus Gsus4'])input.addPage([420,610])
 await fs.writeFile(pdfPath,await input.save());
 const env={...process.env,SCOREFOLIO_DATA_DIR:data};delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
-const launch=()=>electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env,timeout:30000});
+const launch=(profile=data)=>electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env:{...env,SCOREFOLIO_DATA_DIR:profile},timeout:30000});
+let catalogAtBackup;
 const app=await launch();
 try {
   const win=await app.firstWindow();win.setDefaultTimeout(15000);
@@ -44,6 +66,7 @@ try {
   await btn('조옮김 계산기').click();await win.getByLabel('코드 진행').fill('C G/B Am F');
   assert.equal(await win.getByLabel('계산 결과').inputValue(),'D A/C♯ Bm G');await btn('닫기').click();
   await btn('백업 및 복원').click();await btn('전체 라이브러리 백업').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('백업 및 무결성'));
+  catalogAtBackup=await win.evaluate(()=>window.folio.list());
   await btn('다른 폴더로 복원').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('전환했습니다'));
   await btn('인도 이력').click();
   assert.equal(await win.locator('#services article').count(),2);
@@ -69,3 +92,32 @@ try {
   console.error((await win.locator('body').innerText()).slice(-2200));
   throw error;
 } finally {await app.close();}
+
+// 원본과 이전 프로필이 없는 상태에서 백업 한 파일만으로 복원한다.
+await fs.rename(pdfPath,pdfPath+'.moved');
+const destination=await fs.mkdtemp(path.join(tmpdir(),'ScoreFolio-이전-'));
+const portable=path.join(destination,'portable.sqlite'), reprint=path.join(destination,'restored.pdf');
+await fs.copyFile(backup,portable);
+const fresh=await launch(path.join(destination,'profile'));
+try {
+  const win=await fresh.firstWindow(),button=name=>win.getByRole('button',{name,exact:true});
+  await fresh.evaluate(({dialog},paths)=>{
+    dialog.showOpenDialog=async(_w,opts)=>({canceled:false,filePaths:[opts.properties.includes('openDirectory')?paths.destination:paths.portable]});
+    dialog.showSaveDialog=async()=>({canceled:false,filePath:paths.reprint});
+  },{destination,portable,reprint});
+  await button('인도 이력').click();assert.equal(await win.locator('#services article').count(),0);
+  await button('백업 및 복원').click();await button('다른 폴더로 복원').click();
+  await win.waitForFunction(()=>document.querySelector('#status').textContent.includes('전환했습니다'));
+  assert.deepEqual(await win.evaluate(()=>window.folio.list()),catalogAtBackup);
+  const source=catalogAtBackup.songs[0].sources[0].assetId;
+  const restoredHash=await win.evaluate(async id=>{
+    const {bytes}=await window.folio.asset(id);
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
+  },source);
+  assert.equal(restoredHash,source);
+  await button('인도 이력').click();
+  await win.locator('#services article').filter({hasText:'주일 통합예배'}).getByRole('button',{name:'열기',exact:true}).click();
+  await button('PDF 내보내기').click();await win.waitForFunction(()=>document.querySelector('#status').textContent.includes('PDF 내보내기 완료'));
+  assert.deepEqual(await pageHashes(reprint),await pageHashes(output));
+  console.log('독립 Windows 앱 프로필 복원 · 원본 SHA-256, 편곡 버전과 이력, 출력 각 페이지 픽셀 일치');
+} finally {await fresh.close();}
