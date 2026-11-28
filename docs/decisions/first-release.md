@@ -27,6 +27,8 @@ ui/editor.mjs의 mountEditor(host,{getAsset,onChange,onStatus})는 {show(page),f
 
 ## Windows 실험 결과
 
+- 편집 도구의 V·T·B·E·C·U는 Photoshop 사용자가 익숙한 이동·문자·브러시·지우개·자르기·도형 키를 참고했다. 형광펜 H, 가림 M, 슬래시 S, 취소표 X, 화살표 A는 악보 편집에 맞춰 배정했다. 글자를 입력하거나 한글을 조합할 때에는 도구 키를 처리하지 않는다. [Adobe 기본 도구 단축키](https://helpx.adobe.com/content/dam/help/en/photoshop/using/default-keyboard-shortcuts/photoshop-keyboard-shortcuts.pdf)
+
 - 콘티 편집 화면에서는 악보와 사용자가 칠한 형광펜을 먼저 알아볼 수 있어야 한다. 흰 악보, 연회색 작업대, 밝은 청회색 탐색 영역을 사용한다. 검정 사이드바는 시선이 왼쪽에 쏠리고 사용자가 선호하지 않아 제외했다. 차분한 블루는 저장·선택·키보드 초점에 쓰고 오류 안내에는 경고색을 쓴다. 악보 객체는 문서에 저장된 색으로 그린다. 기존 나눔고딕과 메뉴 구조를 유지한다.
 - Microsoft Fluent 2의 중립 바탕과 상호작용 강조색 구분, Acrobat이 편집 도구 사이에서도 문서를 중앙에 두는 구성을 참고했다. 위 색상은 ScoreFolio에서 선택한 값이다. [Fluent 2 색상 설계](https://fluent2.microsoft.design/color/) · [Acrobat 작업 영역](https://helpx.adobe.com/acrobat/desktop/get-started/learn-the-basics/workspace.html)
 - 악보 편집 도구의 영구 레이블이 중앙 작업 영역을 차지해, 자주 쓰는 선택·텍스트·가림·펜·형광펜·지우개는 한 번에 누르는 아이콘으로 바꾼다. 슬래시·X·화살표는 기호 목록에서 모양과 이름으로 고른다. 마킹 색·크기처럼 수치를 읽거나 입력할 때에는 한국어 레이블을 유지한다. Acrobat의 빠른 동작 도구와 OneNote의 직접 선택 펜·형광펜, 도형 모음을 참고했다. [Acrobat 작업 영역](https://helpx.adobe.com/acrobat/desktop/get-started/learn-the-basics/workspace.html) · [OneNote 그리기 도구](https://support.microsoft.com/en-gb/onenote/onenote-help-and-learning/draw-and-sketch-notes-in-onenote?nochrome=true)
