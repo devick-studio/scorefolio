@@ -6,8 +6,12 @@ import { assetMime } from './asset-mime.mjs';
 import { checkDocument, extractPages, validTags } from './store-document.mjs';
 
 const APP_ID = 1397116748;
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
+const retiredSchema = `CREATE TABLE retired_versions (
+  id TEXT PRIMARY KEY, song_id TEXT NOT NULL, asset_id TEXT NOT NULL, arrangement_id TEXT NOT NULL
+) STRICT;`;
 const schema = `
+  ${retiredSchema}
   CREATE TABLE assets (id TEXT PRIMARY KEY, mime TEXT NOT NULL, bytes BLOB NOT NULL) STRICT;
   CREATE TABLE songs (id TEXT PRIMARY KEY, title TEXT NOT NULL, tags TEXT NOT NULL, favorite INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0) STRICT;
   CREATE TABLE sources (song_id TEXT NOT NULL REFERENCES songs, asset_id TEXT NOT NULL REFERENCES assets, original_key TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(song_id,asset_id)) STRICT;
@@ -20,6 +24,7 @@ const schema = `
 `;
 const versionOwner = `SELECT a.song_id, a.asset_id, a.id AS arrangement_id
   FROM versions v JOIN arrangements a ON a.id=v.arrangement_id WHERE v.id=?`;
+const retiredOwner = 'SELECT song_id,asset_id,arrangement_id FROM retired_versions WHERE id=?';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const flag = value => value == null ? null : Number(Boolean(value));
 
@@ -29,10 +34,12 @@ function checkAssetMime(bytes, mime) {
 }
 
 function checkHeader(db) {
+  const version = db.prepare('PRAGMA user_version').get().user_version;
   if (db.prepare('PRAGMA application_id').get().application_id !== APP_ID ||
-      db.prepare('PRAGMA user_version').get().user_version !== SCHEMA_VERSION) {
+      ![1, SCHEMA_VERSION].includes(version)) {
     throw new Error('지원하는 ScoreFolio 라이브러리 형식이 아닙니다.');
   }
+  return version;
 }
 
 function checkOwner(entry, owner) {
@@ -47,13 +54,14 @@ function verifiedDocument(row) {
   return JSON.parse(row.document);
 }
 
-function checkReferences(db, doc, draft) {
+function checkReferences(db, doc, draft, includeRetired=true) {
   checkDocument(doc);
   for (const entry of doc.entries) {
     if (!db.prepare('SELECT 1 FROM assets WHERE id=?').get(entry.assetId)) {
       throw new Error('악보 원본을 찾을 수 없습니다.');
     }
-    const owner = db.prepare(versionOwner).get(entry.versionId);
+    const owner = db.prepare(versionOwner).get(entry.versionId) ||
+      (includeRetired && db.prepare(retiredOwner).get(entry.versionId));
     if (owner || !draft) checkOwner(entry, owner);
   }
 }
@@ -61,7 +69,8 @@ function checkReferences(db, doc, draft) {
 function validateFile(path) {
   const db = new DatabaseSync(path, { readOnly:true });
   try {
-    checkHeader(db);
+    const includeRetired = checkHeader(db) >= 2;
+    if (includeRetired) db.prepare(retiredOwner);
     const integrity = db.prepare('PRAGMA integrity_check').all();
     if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok' ||
         db.prepare('PRAGMA foreign_key_check').get()) {
@@ -85,15 +94,15 @@ function validateFile(path) {
       if (entry.versionId !== row.id || entry.arrangementId !== row.arrangement_id) {
         throw new Error('보관된 편곡 버전을 확인할 수 없습니다.');
       }
-      checkReferences(db, {id:row.id, entries:[entry], pages}, false);
+      checkReferences(db, {id:row.id, entries:[entry], pages}, false, false);
     }
     for (const row of db.prepare('SELECT id,document,digest FROM services').iterate()) {
       const doc = verifiedDocument(row);
       if (row.id !== doc.id) throw new Error('콘티 식별자가 일치하지 않습니다.');
-      checkReferences(db, doc, false);
+      checkReferences(db, doc, false, includeRetired);
     }
     const draft = db.prepare('SELECT document,digest FROM draft WHERE slot=1').get();
-    if (draft) checkReferences(db, verifiedDocument(draft), true);
+    if (draft) checkReferences(db, verifiedDocument(draft), true, includeRetired);
   } finally { db.close(); }
 }
 
@@ -128,7 +137,9 @@ export class Store {
         db.exec(schema);
         db.exec('PRAGMA application_id=' + APP_ID + '; PRAGMA user_version=' + SCHEMA_VERSION);
       });
-      checkHeader(db);
+      if (checkHeader(db) === 1) this.#write(() => {
+        if (checkHeader(db) === 1) db.exec(retiredSchema + ' PRAGMA user_version=' + SCHEMA_VERSION);
+      });
       db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
     } catch (error) {
       db.close();
@@ -230,9 +241,12 @@ export class Store {
     checkDocument(doc);
     return this.#write(() => {
       for (const entry of doc.entries) {
-        const owner = this.#db.prepare(versionOwner).get(entry.versionId);
+        const owner = this.#db.prepare(versionOwner).get(entry.versionId) || this.#db.prepare(retiredOwner).get(entry.versionId);
         if (owner) {
           checkOwner(entry, owner);
+          if (!this.#db.prepare('SELECT 1 FROM assets WHERE id=?').get(entry.assetId)) {
+            throw new Error('악보 원본을 찾을 수 없습니다.');
+          }
           continue;
         }
         if (!entry.title?.trim()) throw new Error('신규 곡의 곡명을 입력해 주세요.');
@@ -317,11 +331,81 @@ export class Store {
 
   updateArrangement(id, patch) {
     this.#write(() => {
+      if (patch.key != null) {
+        const version = this.#db.prepare('SELECT * FROM versions WHERE arrangement_id=? ORDER BY sequence DESC LIMIT 1').get(id);
+        if (!version) throw new Error('편곡 버전을 찾을 수 없습니다.');
+        const {entry,pages} = readVersion(version);
+        if ((entry.key ?? '') !== patch.key) {
+          this.#insertVersion({...entry,key:patch.key,label:patch.label ?? entry.label,versionId:randomUUID()},pages);
+        }
+      }
       if (patch.preferred) {
         this.#db.prepare('UPDATE arrangements SET preferred=0 WHERE song_id=(SELECT song_id FROM arrangements WHERE id=?)').run(id);
       }
       this.#db.prepare('UPDATE arrangements SET label=coalesce(?,label), preferred=coalesce(?,preferred), deleted=coalesce(?,deleted) WHERE id=?')
         .run(patch.label ?? null, flag(patch.preferred), flag(patch.deleted), id);
+    });
+  }
+
+  #removeArrangement(id) {
+    const db = this.#db;
+    // 과거 콘티의 버전 연결만 유지하고, 편곡에 보관했던 페이지와 마킹은 삭제한다.
+    db.prepare(`INSERT INTO retired_versions SELECT v.id,a.song_id,a.asset_id,a.id
+      FROM versions v JOIN arrangements a ON a.id=v.arrangement_id WHERE a.id=?`).run(id);
+    db.prepare('DELETE FROM versions WHERE arrangement_id=?').run(id);
+    db.prepare('DELETE FROM arrangements WHERE id=?').run(id);
+  }
+
+  #retirePendingEntries(songId, assetId=null) {
+    // 새 원본은 콘티 첫 저장 전까지 초안에만 있다. 부모 삭제 후에도 이 초안은 콘티로 저장할 수 있다.
+    this.#db.prepare(`INSERT INTO retired_versions(id,song_id,asset_id,arrangement_id)
+      SELECT e.value->>'$.versionId',e.value->>'$.songId',e.value->>'$.assetId',e.value->>'$.arrangementId'
+      FROM draft,json_each(draft.document,'$.entries') e
+      WHERE e.value->>'$.songId'=? AND (? IS NULL OR e.value->>'$.assetId'=?)
+        AND NOT EXISTS(SELECT 1 FROM versions WHERE id=e.value->>'$.versionId')
+      ON CONFLICT(id) DO NOTHING`).run(songId,assetId,assetId);
+  }
+
+  #removeSource(songId, assetId) {
+    const db = this.#db;
+    this.#retirePendingEntries(songId,assetId);
+    const arrangements = db.prepare('SELECT id FROM arrangements WHERE song_id=? AND asset_id=?').all(songId,assetId);
+    for (const row of arrangements) this.#removeArrangement(row.id);
+    db.prepare('DELETE FROM sources WHERE song_id=? AND asset_id=?').run(songId,assetId);
+    db.prepare(`DELETE FROM assets WHERE id=?
+      AND NOT EXISTS(SELECT 1 FROM sources WHERE asset_id=assets.id)
+      AND NOT EXISTS(SELECT 1 FROM services,json_each(services.document,'$.entries') e WHERE e.value->>'$.assetId'=assets.id)
+      AND NOT EXISTS(SELECT 1 FROM draft,json_each(draft.document,'$.entries') e WHERE e.value->>'$.assetId'=assets.id)`).run(assetId);
+  }
+
+  #removeTrashed({kind,songId,assetId,arrangementId}) {
+    const db = this.#db;
+    if (kind==='song' && db.prepare('SELECT 1 FROM songs WHERE id=? AND deleted=1').get(songId)) {
+      this.#retirePendingEntries(songId);
+      for (const row of db.prepare('SELECT asset_id FROM sources WHERE song_id=?').all(songId)) {
+        this.#removeSource(songId,row.asset_id);
+      }
+      db.prepare('DELETE FROM songs WHERE id=?').run(songId);
+    } else if (kind==='source' && db.prepare('SELECT 1 FROM sources WHERE song_id=? AND asset_id=? AND deleted=1').get(songId,assetId)) {
+      this.#removeSource(songId,assetId);
+    } else if (kind==='arrangement' && db.prepare('SELECT 1 FROM arrangements WHERE id=? AND deleted=1').get(arrangementId)) {
+      this.#removeArrangement(arrangementId);
+    } else {
+      throw new Error('휴지통에 있는 항목만 영구 삭제할 수 있습니다.');
+    }
+  }
+
+  purgeTrash(target) { this.#write(() => this.#removeTrashed(target)); }
+
+  emptyTrash() {
+    this.#write(() => {
+      for (const {id} of this.#db.prepare('SELECT id FROM songs WHERE deleted=1').all()) {
+        this.#removeTrashed({kind:'song',songId:id});
+      }
+      for (const row of this.#db.prepare('SELECT song_id,asset_id FROM sources WHERE deleted=1').all()) {
+        this.#removeSource(row.song_id,row.asset_id);
+      }
+      for (const {id} of this.#db.prepare('SELECT id FROM arrangements WHERE deleted=1').all()) this.#removeArrangement(id);
     });
   }
 

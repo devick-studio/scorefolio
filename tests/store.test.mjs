@@ -407,3 +407,115 @@ test('곡 안 전조와 다음 곡 연결 키의 보관 범위를 분리한다',
   assert.equal(versions[0].entry.modulations,'브리지');
   assert.equal(versions[0].entry.transition,undefined);
 });
+
+for (const kind of ['song','source','arrangement']) {
+  test('휴지통의 '+kind+' 영구삭제 후 콘티·초안·이전 버전 재사용 및 백업이 독립적이다',t=>{
+    const {store,doc,assetId,dir}=setup(t);
+    store.saveService(doc);
+    const draft={...doc,id:'draft'};
+    store.saveDraft(draft);
+    const target={kind,songId:'s1',assetId,arrangementId:'a1'};
+    assert.throws(()=>store.purgeTrash(target));
+    if(kind==='song')store.updateSong('s1',{deleted:true});
+    if(kind==='source')store.updateSource('s1',assetId,{deleted:true});
+    if(kind==='arrangement')store.updateArrangement('a1',{deleted:true});
+    store.purgeTrash(target);
+    assert.deepEqual(store.loadDraft(),draft);
+    assert.deepEqual(store.service('w1'),doc);
+    store.saveService(draft);
+    store.saveService(doc);
+    const songs=store.list().songs;
+    assert.equal(songs.length,kind==='song'?0:1);
+    if(songs.length){
+      assert.equal(songs[0].sources.length,kind==='source'?0:1);
+      assert.equal(songs[0].arrangements.length,0);
+    }
+    assert.throws(()=>store.saveService({...doc,entries:[{...doc.entries[0],songId:'wrong'}]}));
+    const backup=join(dir,'backup.sqlite'),targetFile=join(dir,'restored.sqlite');
+    store.backup(backup);
+    Store.restoreTo(backup,targetFile);
+    const restored=new Store(targetFile);
+    try{
+      assert.deepEqual(restored.service('w1'),doc);
+      assert.deepEqual(restored.asset(assetId).bytes,png);
+      assert.deepEqual(restored.list(),store.list());
+    }finally{restored.close();}
+  });
+}
+test('휴지통을 비우면 공유 원본과 현재 항목은 남고 참조 없는 삭제 원본만 사라진다',t=>{
+  const {store,doc,assetId}=setup(t);
+  store.saveService(doc);
+  const other=structuredClone(doc);
+  other.id='w2';
+  Object.assign(other.entries[0],{songId:'s2',arrangementId:'a2',versionId:'v2'});
+  store.saveService(other);
+  const uniqueAsset=store.putAsset(jpeg,'image/jpeg').id;
+  const unique=structuredClone(doc);
+  unique.id='w3';
+  Object.assign(unique.entries[0],{songId:'s3',arrangementId:'a3',versionId:'v3',assetId:uniqueAsset});
+  unique.pages[0].items[0].assetId=uniqueAsset;
+  store.saveService(unique);
+  for(const [service,song] of [['w1','s1'],['w3','s3']]){
+    store.deleteService(service);
+    store.updateSong(song,{deleted:true});
+  }
+  store.emptyTrash();
+  assert.deepEqual(store.list().songs.map(s=>s.id),['s2']);
+  assert.deepEqual(store.asset(assetId).bytes,png);
+  assert.throws(()=>store.asset(uniqueAsset));
+  assert.throws(()=>store.saveService(unique),/원본을 찾을 수 없습니다/);
+  assert.equal(store.service(unique.id),null);
+});
+
+test('이전 형식의 백업 복원 및 열기는 편곡·이력을 보존한 채 삭제 기능을 지원한다',t=>{
+  const {store,dir,doc}=setup(t);
+  store.saveService(doc);
+  const backup=join(dir,'v1.sqlite'),target=join(dir,'restored.sqlite');
+  store.backup(backup);
+  const db=new DatabaseSync(backup);
+  db.exec('DROP TABLE IF EXISTS retired_versions; PRAGMA user_version=1');
+  db.close();
+  Store.restoreTo(backup,target);
+  const restored=new Store(target);
+  try{
+    assert.deepEqual(restored.list(),store.list());
+    restored.updateSong('s1',{deleted:true});
+    restored.emptyTrash();
+    assert.deepEqual(restored.list().songs,[]);
+    assert.deepEqual(restored.service(doc.id),doc);
+  }finally{restored.close();}
+});
+
+test('편곡 조를 바꾸면 선택한 편곡에만 새 버전을 남기고 원본 조와 과거 기록을 보존한다',t=>{
+  const {store,doc,assetId}=setup(t);
+  store.saveService(doc);
+  const sibling=store.duplicateArrangement('a1');
+  store.updateSource('s1',assetId,{originalKey:''});
+  store.updateArrangement('a1',{label:'반주',key:'G'});
+  store.updateArrangement('a1',{label:'반주',key:'G'});
+  const [song]=store.list().songs;
+  assert.equal(song.sources[0].originalKey,'');
+  assert.deepEqual(song.arrangements.find(a=>a.id===sibling).versions.map(v=>v.entry.key),['D']);
+  const arrangement=song.arrangements.find(a=>a.id==='a1');
+  assert.equal(arrangement.label,'반주');
+  assert.deepEqual(arrangement.versions.map(v=>v.entry.key),['G','D']);
+  assert.deepEqual(arrangement.versions[0].pages,doc.pages);
+  assert.deepEqual(store.service(doc.id),doc);
+});
+
+test('기존 곡에 새로 가져온 원본이 초안에만 있을 때도 곡 영구삭제 후 콘티 저장은 곡을 되살리지 않는다',t=>{
+  const {store,doc,dir}=setup(t);
+  store.saveService(doc);
+  const pending=structuredClone(doc);
+  pending.id='pending';
+  const assetId=store.putAsset(jpeg,'image/jpeg').id;
+  Object.assign(pending.entries[0],{assetId,arrangementId:'a2',versionId:'v2'});
+  pending.pages[0].items[0].assetId=assetId;
+  store.saveDraft(pending);
+  store.updateSong('s1',{deleted:true});
+  store.emptyTrash();
+  store.saveService(pending);
+  assert.deepEqual(store.list().songs,[]);
+  assert.deepEqual(store.service('pending'),pending);
+  store.backup(join(dir,'pending.sqlite'));
+});

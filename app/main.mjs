@@ -36,7 +36,7 @@ async function start() {
     if(url.host!=='local' || rel.includes('..') || rel.includes('\\') || !/^(ui\/|assets\/|domain\/(chords|document|geometry|editor|page-sequence|asset-mime)\.mjs$|node_modules\/pdfjs-dist\/)/.test(rel)) return new Response(null,{status:403});
     return net.fetch(pathToFileURL(path.join(root,rel)).href);
   });
-  for(const name of ['list','service','saveService','deleteService','saveDraft','loadDraft','asset','saveArrangement','saveVersion','updateSong','updateArrangement','updateSource','duplicateArrangement','restoreVersion']) protect(name,(...args)=>store[name](...args));
+  for(const name of ['list','service','saveService','deleteService','saveDraft','loadDraft','asset','saveArrangement','saveVersion','updateSong','updateArrangement','updateSource','purgeTrash','emptyTrash','duplicateArrangement','restoreVersion']) protect(name,(...args)=>store[name](...args));
   protect('putAsset',(bytes,mime)=>store.putAsset(bytes,mime));
   protect('pickFiles',async()=>{
     const result=await pick('open',{filters:types,properties:['openFile','multiSelections']});
