@@ -1,4 +1,5 @@
-import { A4, inversePoint, scoreMatrix, sourceCrop, transformPoint } from './geometry.mjs';
+import { inversePoint, scoreMatrix, sourceCrop, transformPoint } from './geometry.mjs';
+import {defaultPlacement} from './document.mjs';
 
 const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
 const points=(item,convert)=>item.points.map(([x,y])=>{
@@ -80,12 +81,9 @@ export function resizeMask(item,parent,corner,to) {
   return {...item,x,y,w:east?Math.max(target.x-x,min):right-x,h:south?Math.max(target.y-y,min):bottom-y};
 }
 
-export function restoreScore(score) {
+export function restoreScore(score,headerBottom=0) {
   const {nativeWidth,nativeHeight}=score;
-  const scale=Math.min((A4.width-48)/nativeWidth,(A4.height-96)/nativeHeight);
-  const w=nativeWidth*scale;
-  const h=nativeHeight*scale;
-  return {...score,x:(A4.width-w)/2,y:(A4.height-h)/2,w,h,angle:0,
+  return {...score,...defaultPlacement(nativeWidth,nativeHeight,headerBottom),angle:0,
     crop:{x:0,y:0,w:nativeWidth,h:nativeHeight}};
 }
 

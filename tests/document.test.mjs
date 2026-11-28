@@ -1,6 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newService,createEntry,sourcePages,attachVersion,duplicateService,clonePage,applyForm} from '../domain/document.mjs';
+import {fitDefaultScoreBelowHeader} from '../domain/document.mjs';
+import {restoreScore} from '../domain/editor.mjs';
+
+test('자른 악보의 외곽이 기본 위치와 같아도 보존하고 원본 복원은 현재 송폼을 따른다',()=>{
+  const [p]=sourcePages(createEntry('곡','원본'),[{width:600,height:1000}]);
+  const score=p.items[0],before=score.y;
+  score.crop.y=100;score.crop.h=900;
+  fitDefaultScoreBelowHeader(p,85);
+  assert.equal(score.y,before);
+  p.items[0]=restoreScore(score,p.defaultHeaderBottom);
+  assert.ok(p.items[0].y>=85-1e-6);
+  fitDefaultScoreBelowHeader(p,110);
+  assert.ok(p.items[0].y>=110-1e-6);
+});
+
+test('송폼이 길어지면 기본 악보와 연결 가사를 함께 옮기고 수동 배치는 유지한다',()=>{
+  const [p]=sourcePages(createEntry('곡','원본'),[{width:600,height:1000}]);
+  const score=p.items[0],initial=structuredClone(score);
+  p.items.push({id:'가사',kind:'text',parentId:score.id,x:45,y:260,text:'1절'});
+  fitDefaultScoreBelowHeader(p,85);
+  assert.ok(score.y>=85-1e-8);
+  assert.equal(p.items[1].y,260);
+  fitDefaultScoreBelowHeader(p,0);
+  assert.ok(Math.abs(score.y-initial.y)<1e-8);
+  score.x+=10;
+  fitDefaultScoreBelowHeader(p,110);
+  assert.equal(score.x,initial.x+10);
+  assert.ok(Math.abs(score.y-initial.y)<1e-8);
+});
 
 test('가져온 페이지 원본과 곡 연결 및 재사용 ID를 분리한다',()=>{
   const d=newService(), e=createEntry('새 곡','blob');

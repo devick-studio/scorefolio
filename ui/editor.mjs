@@ -608,7 +608,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   actions.undo.addEventListener('click',()=>goHistory('undo'));
   actions.redo.addEventListener('click',()=>goHistory('redo'));
   actions.crop.addEventListener('click',()=>changeMode(mode==='crop'?'select':'crop'));
-  actions.restore.addEventListener('click',()=>{if (selected()?.kind==='score') updateItem(restoreScore(selected()),'악보 배치를 복원했습니다.');});
+  actions.restore.addEventListener('click',()=>{if (selected()?.kind==='score') updateItem(restoreScore(selected(),page.defaultHeaderBottom),'악보 배치를 복원했습니다.');});
   actions.rotateLeft.addEventListener('click',()=>rotate((selected()?.angle ?? 0)-90));
   actions.rotateRight.addEventListener('click',()=>rotate((selected()?.angle ?? 0)+90));
   options.angle.addEventListener('change',()=>{rotate(options.angle.valueAsNumber);syncControls();});

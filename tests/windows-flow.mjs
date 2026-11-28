@@ -51,6 +51,18 @@ try {
   await win.waitForFunction(()=>document.querySelectorAll('#services article').length===1);
   await btn('악보 라이브러리').click();assert.equal(await win.locator('#songs article').count(),1);
   await win.screenshot({path:path.join(folder,'library.png')});
+  await btn('새 예배').click();
+  await win.getByLabel('예배 이름',{exact:true}).fill('저장할 이름');
+  await win.evaluate(()=>{
+    document.querySelector('#save').click();
+    const title=document.querySelector('#metadata input');
+    title.value='저장 직후 계속 입력한 이름';
+    title.dispatchEvent(new Event('input'));
+  });
+  await win.waitForFunction(()=>document.getElementById('status').textContent.includes('콘티 저장됨')||document.getElementById('status').textContent.includes('초안 자동 저장됨'));
+  const result=await win.evaluate(async()=>({catalog:await window.folio.list(),draft:await window.folio.loadDraft()}));
+  assert.ok(result.catalog.services.some(s=>s.title==='저장할 이름'));
+  assert.equal(result.draft?.title,'저장 직후 계속 입력한 이름');
   console.log('Windows 콘티·두 페이지 PDF·송폼·미리보기·라벨·우선표시·복제·코드·백업·복원·삭제 검증 통과',folder);
  } catch(error) {
   const win=await app.firstWindow();

@@ -1,3 +1,5 @@
+import {A4,MAX_HEADER_BOTTOM,sourceCrop} from './geometry.mjs';
+
 const uid = () => crypto.randomUUID();
 export function today() {
   const now = new Date();
@@ -10,12 +12,32 @@ export function emptyPage() { return {id:uid(),form:'',key:'',items:[]}; }
 export function createEntry(title,assetId,songId=uid()) {
   return {id:uid(),songId,assetId,title,tags:[],label:'',key:'',originalKey:'',endKey:'',modulations:'',arrangementId:uid(),versionId:uid()};
 }
+export function defaultPlacement(width,height,headerBottom=0) {
+  const top=Math.max(48,Math.min(headerBottom,MAX_HEADER_BOTTOM));
+  const areaHeight=A4.height-top-48;
+  const scale=Math.min((A4.width-48)/width,areaHeight/height);
+  const w=width*scale,h=height*scale;
+  return {x:(A4.width-w)/2,y:top+(areaHeight-h)/2,w,h};
+}
+
+export function fitDefaultScoreBelowHeader(page,headerBottom) {
+  const previousHeader=page.defaultHeaderBottom;
+  page.defaultHeaderBottom=headerBottom;
+  const scores=page.items.filter(item=>item.kind==='score');
+  if(scores.length!==1||page.margin)return;
+  const [score]=scores;
+  const crop=sourceCrop(score);
+  if(crop.x||crop.y||crop.w!==score.nativeWidth||crop.h!==score.nativeHeight)return;
+  const previous=defaultPlacement(score.nativeWidth,score.nativeHeight,previousHeader);
+  if(score.angle||Object.keys(previous).some(key=>Math.abs(score[key]-previous[key])>1e-6))return;
+  Object.assign(score,defaultPlacement(score.nativeWidth,score.nativeHeight,headerBottom));
+  page.defaultHeaderBottom=headerBottom;
+}
+
 export function sourcePages(entry,sizes) {
   return sizes.map(({width,height},sourcePage)=>{
-    const scale=Math.min(547.28/width,745.89/height);
-    const w=width*scale, h=height*scale;
     return {...emptyPage(),items:[{id:uid(),kind:'score',entryId:entry.id,assetId:entry.assetId,sourcePage,
-      nativeWidth:width,nativeHeight:height,x:(595.28-w)/2,y:(841.89-h)/2,w,h,angle:0,
+      nativeWidth:width,nativeHeight:height,...defaultPlacement(width,height),angle:0,
       crop:{x:0,y:0,w:width,h:height}}]};
   });
 }
@@ -47,9 +69,9 @@ export function duplicateService(source) {
   return doc;
 }
 export function applyForm(doc,page,entryId,value,all) {
-  for (const p of doc.pages) {
-    if (p.id===page.id || (all && entryId && p.items.some(o=>o.kind==='score' && o.entryId===entryId))) p.form=value;
-  }
+  const affected=doc.pages.filter(p=>p.id===page.id||(all&&entryId&&p.items.some(o=>o.kind==='score'&&o.entryId===entryId)));
+  for(const p of affected)p.form=value;
+  return affected;
 }
 
 export function setPageMargin(page, millimetres) {
