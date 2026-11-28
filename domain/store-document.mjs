@@ -1,4 +1,4 @@
-import { sourceCrop } from './geometry.mjs';
+import { A4, sourceCrop } from './geometry.mjs';
 
 const idPresent = id => typeof id === 'string' && id.length > 0;
 const positive = number => Number.isFinite(number) && number > 0;
@@ -84,7 +84,17 @@ export function extractPages(doc, entryId) {
       pages.push(page);
     } else {
       // 메들리의 공통 지시와 페이지에 직접 놓은 객체는 예배에 속한다.
-      pages.push({...page, form:'', key:'', items:page.items.filter(item => selected.has(item.id) || selected.has(item.parentId))});
+      const items=structuredClone(page.items.filter(item=>selected.has(item.id)||selected.has(item.parentId)));
+      const group=items.filter(item=>item.kind==='score');
+      const bounds=group.map(item=>{
+        const theta=(item.angle||0)*Math.PI/180, c=Math.abs(Math.cos(theta)), s=Math.abs(Math.sin(theta));
+        const cx=item.x+item.w/2,cy=item.y+item.h/2,rx=(c*item.w+s*item.h)/2,ry=(s*item.w+c*item.h)/2;
+        return {left:cx-rx,right:cx+rx,top:cy-ry,bottom:cy+ry};
+      });
+      const dx=(A4.width-Math.min(...bounds.map(b=>b.left))-Math.max(...bounds.map(b=>b.right)))/2;
+      const dy=(A4.height-Math.min(...bounds.map(b=>b.top))-Math.max(...bounds.map(b=>b.bottom)))/2;
+      for(const item of group){item.x+=dx;item.y+=dy;}
+      pages.push({id:page.id, form:'', key:'', items});
     }
   }
   return pages;

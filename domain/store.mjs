@@ -206,7 +206,9 @@ export class Store {
   }
 
   #insertVersion(entry, pages) {
-    const document = JSON.stringify({entry,pages});
+    const libraryEntry = {...entry};
+    delete libraryEntry.transition;
+    const document = JSON.stringify({entry:libraryEntry,pages});
     this.#db.prepare('INSERT INTO versions(id,arrangement_id,document,digest) VALUES(?,?,?,?)')
       .run(entry.versionId, entry.arrangementId, document, sha(document));
   }

@@ -73,6 +73,11 @@ test('메들리에서 선택한 곡과 연결 마킹만 새 편곡에 보관한�
   const song = store.list().songs.find(s=>s.id==='s1');
   const saved = song.arrangements.find(a=>a.id===next.entries[0].arrangementId).versions[0];
   assert.deepEqual(saved.pages[0].items.map(o=>o.id),['score','ink']);
+  const solo=saved.pages[0].items[0];
+  assert.ok(Math.abs(solo.x+solo.w/2-595.28/2)<1e-6);
+  assert.ok(Math.abs(solo.y+solo.h/2-841.89/2)<1e-6);
+  assert.deepEqual(solo.crop,doc.pages[0].items[0].crop);
+  assert.deepEqual(saved.pages[0].items[1],doc.pages[0].items[1]);
   assert.equal(saved.pages[0].form,'');
   assert.equal(saved.pages[0].key,'');
   assert.deepEqual(store.service('w1'),doc);
@@ -292,4 +297,14 @@ test('해시가 맞아도 그릴 수 없는 악보가 있는 백업은 복원 �
   assert.throws(()=>Store.restoreTo(bad,destination));
   assert.equal(existsSync(destination),false);
   assert.deepEqual(store.service('w1'),doc);
+});
+
+test('곡 안 전조와 다음 곡 연결 키의 보관 범위를 분리한다', t=>{
+  const {store,doc}=setup(t);
+  doc.entries[0].transition='다음 곡은 F';
+  store.saveService(doc);
+  assert.equal(store.service(doc.id).entries[0].transition,'다음 곡은 F');
+  const [{versions}]=store.list().songs[0].arrangements;
+  assert.equal(versions[0].entry.modulations,'브리지');
+  assert.equal(versions[0].entry.transition,undefined);
 });
