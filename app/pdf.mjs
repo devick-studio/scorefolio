@@ -1,0 +1,302 @@
+import { fileURLToPath } from 'node:url';
+import { readFile } from 'node:fs/promises';
+import {
+  PDFDocument,
+  rgb,
+  pushGraphicsState,
+  popGraphicsState,
+  concatTransformationMatrix as matrix,
+  rectangle,
+  clip,
+  endPath,
+  LineCapStyle,
+  setLineJoin,
+  LineJoinStyle
+} from 'pdf-lib';
+import fontkit from '@pdf-lib/fontkit';
+import {
+  A4,
+  FONTS,
+  fontName,
+  markStyle,
+  pageLayers,
+  scoreMatrix,
+  sourceCrop,
+  strokePoints
+} from '../domain/geometry.mjs';
+
+function ink(hex) {
+  let value = hex.replace(/^#/, '');
+  if (value.length === 3) value = [...value].map(c => c + c).join('');
+  if (!/^[a-f\d]{6}$/i.test(value)) throw new Error('마킹 색상을 확인하세요.');
+  const number = Number.parseInt(value, 16);
+  return rgb((number >> 16) / 255, ((number >> 8) & 255) / 255, (number & 255) / 255);
+}
+
+function visibleBox(page) {
+  const media = page.getMediaBox(),
+    crop = page.getCropBox();
+  const left = Math.max(media.x, crop.x),
+    bottom = Math.max(media.y, crop.y);
+  const right = Math.min(media.x + media.width, crop.x + crop.width);
+  const top = Math.min(media.y + media.height, crop.y + crop.height);
+  if (right <= left || top <= bottom)
+    return { left: media.x, bottom: media.y, right: media.x + media.width, top: media.y + media.height };
+  return { left, bottom, right, top };
+}
+
+function sourceViewport(page, box, width, height) {
+  const { left, bottom, right, top } = box;
+  const w = right - left,
+    h = top - bottom;
+  const rotation = ((page.getRotation().angle % 360) + 360) % 360;
+  switch (rotation) {
+    case 90:
+      return [0, height / w, width / h, 0, (-bottom * width) / h, (-left * height) / w];
+    case 180:
+      return [-width / w, 0, 0, height / h, (right * width) / w, (-bottom * height) / h];
+    case 270:
+      return [0, -height / w, -width / h, 0, (top * width) / h, (right * height) / w];
+    default:
+      return [width / w, 0, 0, -height / h, (-left * width) / w, (top * height) / h];
+  }
+}
+
+function jpegOrientation(bytes) {
+  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 2; i + 4 <= bytes.length;) {
+    const marker = data.getUint16(i),
+      size = data.getUint16(i + 2),
+      end = i + 2 + size;
+    if (marker === 0xffda || marker === 0xffd9 || size < 2 || end > bytes.length) break;
+    if (
+      marker === 0xffe1 &&
+      size >= 16 &&
+      data.getUint32(i + 4) === 0x45786966 &&
+      data.getUint16(i + 8) === 0
+    ) {
+      const tiff = i + 10,
+        little = data.getUint16(tiff) === 0x4949;
+      if (data.getUint16(tiff + 2, little) !== 42) return 1;
+      const table = tiff + data.getUint32(tiff + 4, little);
+      if (table + 2 > end) return 1;
+      const count = data.getUint16(table, little);
+      for (let n = 0; n < count; n++) {
+        const entry = table + 2 + n * 12;
+        if (entry + 12 > end) break;
+        if (data.getUint16(entry, little) === 0x112) return data.getUint16(entry + 8, little);
+      }
+    }
+    i = end;
+  }
+  return 1;
+}
+
+function imageOrientation(orientation, w, h) {
+  const poses = [
+    [1, 0, 0, 1, 0, 0],
+    [-1, 0, 0, 1, w, 0],
+    [-1, 0, 0, -1, w, h],
+    [1, 0, 0, -1, 0, h],
+    [0, 1, 1, 0, 0, 0],
+    [0, 1, -1, 0, h, 0],
+    [0, -1, -1, 0, h, w],
+    [0, -1, 1, 0, 0, w]
+  ];
+  return poses[orientation - 1] ?? poses[0];
+}
+
+async function annotationPatches(doc, asset, index) {
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const base = fileURLToPath(new URL('../node_modules/pdfjs-dist/', import.meta.url)).replaceAll('\\', '/');
+  const task = getDocument({
+    data: asset.bytes.slice(),
+    isEvalSupported: false,
+    cMapPacked: true,
+    cMapUrl: base + 'cmaps/',
+    standardFontDataUrl: base + 'standard_fonts/',
+    wasmUrl: base + 'wasm/',
+    iccUrl: base + 'iccs/'
+  });
+  try {
+    const source = await task.promise;
+    const page = await source.getPage(index + 1);
+    const notes = (await page.getAnnotations()).filter(
+      a => a.rect && a.subtype !== 'Popup' && (a.subtype !== 'Link' || a.hasAppearance)
+    );
+    if (!notes.length) return [];
+    const baseView = page.getViewport({ scale: 1 });
+    const scale = Math.min(
+      300 / 72,
+      4096 / Math.max(baseView.width, baseView.height),
+      Math.sqrt(12e6 / (baseView.width * baseView.height))
+    );
+    const view = page.getViewport({ scale });
+    const factory = source.canvasFactory;
+    const pixels = factory.create(Math.ceil(view.width), Math.ceil(view.height));
+    try {
+      await page.render({ canvasContext: pixels.context, viewport: view }).promise;
+      const result = [];
+      for (const note of notes) {
+        const [x1, y1] = view.convertToViewportPoint(note.rect[0], note.rect[1]);
+        const [x2, y2] = view.convertToViewportPoint(note.rect[2], note.rect[3]);
+        const x = Math.max(0, Math.floor(Math.min(x1, x2)) - 1),
+          y = Math.max(0, Math.floor(Math.min(y1, y2)) - 1);
+        const right = Math.min(pixels.canvas.width, Math.ceil(Math.max(x1, x2)) + 1);
+        const bottom = Math.min(pixels.canvas.height, Math.ceil(Math.max(y1, y2)) + 1);
+        if (right <= x || bottom <= y) continue;
+        const w = right - x,
+          h = bottom - y,
+          tile = factory.create(w, h);
+        try {
+          tile.context.drawImage(pixels.canvas, x, y, w, h, 0, 0, w, h);
+          result.push({
+            image: await doc.embedPng(tile.canvas.toBuffer('image/png')),
+            x: x / scale,
+            y: y / scale,
+            w: w / scale,
+            h: h / scale
+          });
+        } finally {
+          factory.destroy(tile);
+        }
+      }
+      return result;
+    } finally {
+      factory.destroy(pixels);
+    }
+  } finally {
+    await task.destroy();
+  }
+}
+
+async function paintScore(page, item, asset, doc) {
+  if (asset.pdf) {
+    const index = item.sourcePage;
+    const source = asset.pdf.getPages()[index];
+    if (!source) throw new Error('PDF에서 선택한 페이지를 찾을 수 없습니다.');
+    page.drawRectangle({
+      x: 0,
+      y: 0,
+      width: item.nativeWidth,
+      height: item.nativeHeight,
+      color: rgb(1, 1, 1)
+    });
+    if (!asset.pages.has(index)) {
+      const box = visibleBox(source);
+      const form = source.node.Contents() ? await doc.embedPage(source, box, [1, 0, 0, 1, 0, 0]) : null;
+      // 페이지 외형 스트림에 들어 있지 않은 주석은 배경과 합성한 작은 영역만 덧씌운다.
+      const patches = source.node.Annots()?.size() ? await annotationPatches(doc, asset, index) : [];
+      asset.pages.set(index, { box, form, patches });
+    }
+    const { box, form, patches } = asset.pages.get(index);
+    if (form) {
+      page.pushOperators(
+        pushGraphicsState(),
+        matrix(...sourceViewport(source, box, item.nativeWidth, item.nativeHeight))
+      );
+      page.drawPage(form);
+      page.pushOperators(popGraphicsState());
+    }
+    for (const patch of patches) {
+      page.pushOperators(pushGraphicsState(), matrix(1, 0, 0, -1, patch.x, patch.y + patch.h));
+      page.drawImage(patch.image, { width: patch.w, height: patch.h });
+      page.pushOperators(popGraphicsState());
+    }
+  } else {
+    const { image, orientation } = asset;
+    page.pushOperators(
+      matrix(...imageOrientation(orientation, image.width, image.height)),
+      matrix(1, 0, 0, -1, 0, image.height)
+    );
+    page.drawImage(image, { x: 0, y: 0, width: image.width, height: image.height });
+  }
+}
+
+async function paintMark(page, item, getFont) {
+  const { color, opacity, size } = markStyle(item);
+  const pigment = ink(color);
+  if (item.kind === 'mask') {
+    page.drawRectangle({ x: item.x, y: item.y, width: item.w, height: item.h, color: pigment, opacity });
+    return;
+  }
+  if (item.kind === 'text') {
+    const font = await getFont(fontName(item));
+    page.pushOperators(matrix(1, 0, 0, -1, item.x, item.y + size));
+    page.drawText(String(item.text ?? ''), {
+      x: 0,
+      y: 0,
+      font,
+      size,
+      lineHeight: size * 1.25,
+      color: pigment,
+      opacity
+    });
+    return;
+  }
+  const points = strokePoints(item);
+  if (points.length === 1) {
+    page.drawCircle({ x: points[0][0], y: points[0][1], size: size / 2, color: pigment, opacity });
+    return;
+  }
+  const path = 'M ' + points.map(p => p.join(' ')).join(' L ');
+  page.pushOperators(matrix(1, 0, 0, -1, 0, 0), setLineJoin(LineJoinStyle.Round));
+  page.drawSvgPath(path, {
+    x: 0,
+    y: 0,
+    borderColor: pigment,
+    borderOpacity: opacity,
+    borderWidth: size,
+    borderLineCap: LineCapStyle.Round
+  });
+}
+
+export async function exportPdf(pages, getAsset) {
+  if (!pages.length) throw new Error('내보낼 페이지가 없습니다.');
+  const doc = await PDFDocument.create(),
+    assets = new Map(),
+    fonts = new Map();
+  doc.registerFontkit(fontkit);
+  async function openAsset(id) {
+    if (assets.has(id)) return assets.get(id);
+    const source = await getAsset(id),
+      bytes = new Uint8Array(source.bytes);
+    let asset;
+    if (source.mime === 'application/pdf')
+      asset = { pdf: await PDFDocument.load(bytes), bytes, pages: new Map() };
+    else if (source.mime === 'image/png') asset = { image: await doc.embedPng(bytes), orientation: 1 };
+    else if (source.mime === 'image/jpeg')
+      asset = { image: await doc.embedJpg(bytes), orientation: jpegOrientation(bytes) };
+    else throw new Error('지원하는 원본은 PDF, PNG, JPEG입니다.');
+    assets.set(id, asset);
+    return asset;
+  }
+  async function getFont(name) {
+    if (!fonts.has(name)) {
+      const bytes = await readFile(new URL('../assets/' + FONTS[name], import.meta.url));
+      // 한글 복합 글리프가 부분 임베딩에서 누락되어 글꼴 전체를 문서당 한 번 보관한다.
+      fonts.set(name, await doc.embedFont(bytes, { subset: false }));
+    }
+    return fonts.get(name);
+  }
+  for (const scene of pages) {
+    const page = doc.addPage([A4.width, A4.height]);
+    page.pushOperators(matrix(1, 0, 0, -1, 0, A4.height));
+    for (const { item, owner } of pageLayers(scene)) {
+      page.pushOperators(pushGraphicsState());
+      if (owner) {
+        const crop = sourceCrop(owner);
+        page.pushOperators(
+          matrix(...scoreMatrix(owner)),
+          rectangle(crop.x, crop.y, crop.w, crop.h),
+          clip(),
+          endPath()
+        );
+      }
+      if (item.kind === 'score') await paintScore(page, item, await openAsset(item.assetId), doc);
+      else await paintMark(page, item, getFont);
+      page.pushOperators(popGraphicsState());
+    }
+  }
+  return doc.save();
+}

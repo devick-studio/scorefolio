@@ -1,0 +1,218 @@
+import * as pdfjs from '../node_modules/pdfjs-dist/build/pdf.mjs';
+import {
+  A4,
+  FONTS,
+  fontName,
+  markStyle,
+  pageLayers,
+  scoreMatrix,
+  sourceCrop,
+  strokePoints
+} from '../domain/geometry.mjs';
+
+const svgNS = 'http://www.w3.org/2000/svg';
+const pdfDir = new URL('../node_modules/pdfjs-dist/', import.meta.url);
+pdfjs.GlobalWorkerOptions.workerSrc = new URL('build/pdf.worker.mjs', pdfDir).href;
+const pendingRender = new WeakMap();
+const previewCaches = new WeakMap();
+const loadedFonts = new Map();
+let nextClip = 0;
+
+function openPdf(bytes) {
+  return pdfjs.getDocument({
+    data: new Uint8Array(bytes),
+    cMapUrl: new URL('cmaps/', pdfDir).href,
+    cMapPacked: true,
+    standardFontDataUrl: new URL('standard_fonts/', pdfDir).href,
+    wasmUrl: new URL('wasm/', pdfDir).href,
+    iccUrl: new URL('iccs/', pdfDir).href,
+    isEvalSupported: false
+  }).promise;
+}
+
+function imageType(mime) {
+  if (mime !== 'image/png' && mime !== 'image/jpeg') throw new Error('지원하는 원본은 PDF, PNG, JPEG입니다.');
+}
+
+export async function inspectAsset(bytes, mime) {
+  if (mime !== 'application/pdf') {
+    imageType(mime);
+    const image = await createImageBitmap(new Blob([bytes], { type: mime }));
+    try {
+      return [{ width: image.width, height: image.height }];
+    } finally {
+      image.close();
+    }
+  }
+  const document = await openPdf(bytes);
+  try {
+    const pages = [];
+    for (let i = 1; i <= document.numPages; i++) {
+      const page = await document.getPage(i);
+      const { width, height } = page.getViewport({ scale: 1 });
+      pages.push({ width, height });
+      page.cleanup();
+    }
+    return pages;
+  } finally {
+    await document.loadingTask.destroy();
+  }
+}
+
+function element(tag, attrs = {}) {
+  const node = document.createElementNS(svgNS, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  return node;
+}
+
+function loadFont(name) {
+  if (!loadedFonts.has(name)) {
+    const uri = new URL('../assets/' + FONTS[name], import.meta.url).href;
+    const face = new FontFace(name, 'url(' + JSON.stringify(uri) + ')');
+    const loading = face
+      .load()
+      .then(font => {
+        document.fonts.add(font);
+      })
+      .catch(error => {
+        loadedFonts.delete(name);
+        throw error;
+      });
+    loadedFonts.set(name, loading);
+  }
+  return loadedFonts.get(name);
+}
+
+async function readPreview(score, getAsset, scale) {
+  const { bytes, mime } = await getAsset(score.assetId);
+  if (mime !== 'application/pdf') {
+    imageType(mime);
+    const blob = new Blob([bytes], { type: mime });
+    const img = await createImageBitmap(blob);
+    img.close();
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+  const doc = await openPdf(bytes);
+  try {
+    const page = await doc.getPage(score.sourcePage + 1);
+    const base = page.getViewport({ scale: 1 });
+    const rasterScale = Math.min(
+      scale,
+      4096 / Math.max(base.width, base.height),
+      Math.sqrt(6e6 / (base.width * base.height))
+    );
+    const viewport = page.getViewport({ scale: rasterScale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+    return canvas.toDataURL('image/png');
+  } finally {
+    await doc.loadingTask.destroy();
+  }
+}
+
+function preview(score, getAsset, scale) {
+  let cache = previewCaches.get(getAsset);
+  if (!cache) previewCaches.set(getAsset, (cache = new Map()));
+  const key = JSON.stringify([score.assetId, score.sourcePage, scale]);
+  if (cache.has(key)) {
+    const found = cache.get(key);
+    cache.delete(key);
+    cache.set(key, found);
+    return found;
+  }
+  const result = readPreview(score, getAsset, scale).catch(error => {
+    cache.delete(key);
+    throw error;
+  });
+  cache.set(key, result);
+  if (cache.size > 8) cache.delete(cache.keys().next().value);
+  return result;
+}
+
+async function paintItem(item, getAsset, screenScale) {
+  if (item.kind === 'score') {
+    const crop = sourceCrop(item);
+    const scale = Math.max(1, Math.ceil(screenScale * Math.max(item.w / crop.w, item.h / crop.h)));
+    const href = await preview(item, getAsset, scale);
+    return element('image', {
+      href,
+      width: item.nativeWidth,
+      height: item.nativeHeight,
+      preserveAspectRatio: 'none'
+    });
+  }
+  const { color, opacity, size } = markStyle(item);
+  if (item.kind === 'mask')
+    return element('rect', { x: item.x, y: item.y, width: item.w, height: item.h, fill: color, opacity });
+  if (item.kind === 'text') {
+    const name = fontName(item);
+    await loadFont(name);
+    const node = element('text', {
+      fill: color,
+      opacity,
+      'font-size': size,
+      'font-family': name,
+      'xml:space': 'preserve'
+    });
+    for (const [index, line] of String(item.text ?? '')
+      .split(/\r?\n/)
+      .entries()) {
+      const span = element('tspan', { x: item.x, y: item.y + size + index * size * 1.25 });
+      span.textContent = line;
+      node.append(span);
+    }
+    return node;
+  }
+  const points = strokePoints(item);
+  if (points.length === 1)
+    return element('circle', { cx: points[0][0], cy: points[0][1], r: size / 2, fill: color, opacity });
+  return element('polyline', {
+    points: points.map(p => p.join(',')).join(' '),
+    fill: 'none',
+    stroke: color,
+    'stroke-width': size,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    opacity
+  });
+}
+
+export async function renderPage(svg, page, getAsset, options = {}) {
+  const revision = Symbol();
+  pendingRender.set(svg, revision);
+  const fragment = document.createDocumentFragment(),
+    defs = element('defs');
+  fragment.append(defs);
+  const clips = new Map();
+  const viewScale = (svg.getBoundingClientRect().width || A4.width) / A4.width;
+  const screenScale = (options.scale ?? viewScale) * window.devicePixelRatio;
+  for (const { item, owner } of pageLayers(page)) {
+    if (options.signal?.aborted || pendingRender.get(svg) !== revision) return;
+    const group = element('g');
+    if (owner) {
+      if (!clips.has(owner.id)) {
+        const crop = sourceCrop(owner),
+          id = 'score-clip-' + ++nextClip;
+        const clip = element('clipPath', { id, clipPathUnits: 'userSpaceOnUse' });
+        clip.append(element('rect', { x: crop.x, y: crop.y, width: crop.w, height: crop.h }));
+        defs.append(clip);
+        clips.set(owner.id, id);
+      }
+      group.setAttribute('transform', 'matrix(' + scoreMatrix(owner).join(' ') + ')');
+      group.setAttribute('clip-path', 'url(#' + clips.get(owner.id) + ')');
+    }
+    if (item.id) group.dataset.id = item.id;
+    group.append(await paintItem(item, getAsset, screenScale));
+    fragment.append(group);
+  }
+  if (options.signal?.aborted || pendingRender.get(svg) !== revision) return;
+  svg.setAttribute('viewBox', '0 0 ' + A4.width + ' ' + A4.height);
+  svg.replaceChildren(fragment);
+}
