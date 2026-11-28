@@ -371,7 +371,12 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   }
 
   function dismissSymbols(event) {
-    if (!symbolGroup.contains(event.target)) closeSymbols();
+    if (symbolMenu.hidden || symbolGroup.contains(event.target)) return;
+    closeSymbols();
+    if (event.button!==0 || !paper.contains(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    viewport.focus({preventScroll:true});
   }
 
   function positionTooltip(event) {

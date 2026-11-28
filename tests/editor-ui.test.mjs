@@ -156,7 +156,25 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     assert.equal(await symbols.getAttribute('aria-pressed'),'true');
     await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1000,900));
     await win.waitForFunction(()=>window.innerWidth>=900);
+
+    const beforeDismissal=(await current()).items;
+    const dismissOnPaper=async gesture=>{
+      await symbols.click();
+      await gesture();
+      assert.equal(await symbols.getAttribute('aria-expanded'),'false');
+      assert.deepEqual((await current()).items,beforeDismissal);
+    };
+    await symbols.click();
+    await symbol('X').click();
+    await dismissOnPaper(()=>click(250,180));
+    await dismissOnPaper(()=>drag(250,180,290,220));
+    await symbols.click();
+    await button('펜').click();
+    assert.equal(await symbols.getAttribute('aria-expanded'),'false');
+    assert.equal(await button('펜').getAttribute('aria-pressed'),'true');
+    await dismissOnPaper(()=>click(250,180));
     await button('선택').click();
+    await dismissOnPaper(()=>drag(180,400,225,436));
 
     await click(150,210,2);
     await field.press('t');
