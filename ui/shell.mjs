@@ -37,7 +37,7 @@ async function save(){
   const write=queue.then(()=>api.saveService(snapshot));
   queue=write.catch(()=>{});
   const data=await write;
-  if(rev===generation&&doc?.id===data.id){doc=data;dirty=false;}
+  if(rev===generation&&doc?.id===data.id)dirty=false;
   await refresh();
   if(rev===generation)status('콘티 저장됨 · '+data.title);
 }

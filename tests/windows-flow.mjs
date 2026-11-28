@@ -52,6 +52,15 @@ try {
   await win.getByLabel('이 페이지 송폼').fill('A×2 → C');
   await btn('곡 전체에 적용').click();await btn('2쪽 · A×2 → C').click();
   await win.getByLabel('이 페이지 송폼').fill('C [목소리로]');
+  await win.evaluate(()=>{
+    document.querySelector('#save').click();
+    document.querySelector('#entry-edit').click();
+  });
+  await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('콘티 저장됨'));
+  await win.getByLabel('곡명',{exact:true}).fill('사랑의 노래');
+  await btn('콘티에 적용').click();
+  await win.waitForFunction(()=>document.getElementById('status').textContent.includes('초안 자동 저장됨'));
+  assert.equal((await win.evaluate(()=>window.folio.loadDraft())).entries[0].title,'사랑의 노래');
   await btn('콘티 저장').click();
   await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('콘티 저장됨'));
   await btn('PDF 내보내기').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('PDF 내보내기 완료'));
