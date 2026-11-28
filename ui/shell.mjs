@@ -1,5 +1,6 @@
 import {newService,createEntry,sourcePages,emptyPage,attachVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,setPageMargin} from '../domain/document.mjs';
 import {transpose} from '../domain/chords.mjs';
+import {assetMime} from '../domain/asset-mime.mjs';
 import {inspectAsset,pageHeaderBottom,prepareHeaderFont} from './scene.mjs';
 import {mountEditor} from './editor.mjs';
 import {createLibrary} from './library.mjs';
@@ -112,12 +113,6 @@ async function bookPreview(index){
   box.append(row(prev,el('span',(index+1)+' / '+doc.pages.length),next,button('PDF 내보내기',()=>{editor.flush();return exportPages(doc.pages,doc.date+' '+doc.title);})));
   await renderPage(sheet,doc.pages[index],id=>api.asset(id));
 }
-function mimeOf(bytes){
-  if(bytes[0]===0x89&&bytes[1]===0x50)return 'image/png';
-  if(bytes[0]===255&&bytes[1]===216)return 'image/jpeg';
-  if(new TextDecoder().decode(bytes.subarray(0,1024)).includes('%PDF-'))return 'application/pdf';
-  throw new Error('PDF, PNG 또는 JPEG 악보를 선택하세요.');
-}
 async function importFiles(files,song){
   if(!files.length)return;
   if(!doc)setDoc(newService());
@@ -126,7 +121,8 @@ async function importFiles(files,song){
   const target=doc;
   let duplicates=0;
   for(const file of files){
-    const bytes=new Uint8Array(file.bytes), mime=mimeOf(bytes);
+    const bytes=new Uint8Array(file.bytes), mime=assetMime(bytes);
+    if(!mime)throw new Error('PDF, PNG 또는 JPEG 악보를 선택하세요.');
     const sizes=await inspectAsset(bytes,mime);
     if(!sizes.length)throw new Error('악보에 읽을 수 있는 페이지가 없습니다.');
     if(target!==doc)throw new Error('콘티가 변경되어 가져오기를 중단했습니다.');

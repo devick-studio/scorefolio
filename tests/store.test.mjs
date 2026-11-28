@@ -6,16 +6,21 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync, readFileSync, copyFileSync, existsSync, truncateSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createCanvas } from '@napi-rs/canvas';
+import { PDFDocument } from 'pdf-lib';
+import { Store } from '../domain/store.mjs';
 
 const moduleUrl = new URL('../domain/store.mjs', import.meta.url);
-import { Store } from '../domain/store.mjs';
+const canvas = createCanvas(110,220);
+const png = Uint8Array.from(canvas.toBuffer('image/png'));
+const jpeg = Uint8Array.from(canvas.toBuffer('image/jpeg'));
 
 function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), 'scorefolio-store-'));
   const file = join(dir, '라이브러리.db');
   const store = new Store(file);
   t.after(() => { store.close(); rmSync(dir, {recursive: true, force: true}); });
-  const bytes = Uint8Array.from([1, 2, 3, 5, 8]);
+  const bytes = png;
   const assetId = store.putAsset(bytes, 'image/png').id;
   const entry = {id:'e1', songId:'s1', arrangementId:'a1', versionId:'v1', title:'첫 곡', originalKey:'C', key:'D', endKey:'E', modulations:'브리지', tags:['찬양'], label:'', assetId};
   const page = {id:'p1', form:'A×2 → B', key:'D', items:[
@@ -35,7 +40,7 @@ test('초안은 원본을 포함해 복구되며 같은 콘티 재저장은 첫 
   try {
     assert.deepEqual(reader.loadDraft(),doc);
     assert.deepEqual(reader.list(), {songs:[],services:[]});
-    assert.deepEqual([...reader.asset(assetId).bytes],[1,2,3,5,8]);
+    assert.deepEqual(reader.asset(assetId).bytes,bytes);
   } finally { reader.close(); }
   assert.deepEqual(store.saveService(doc),doc);
   store.saveService(doc);
@@ -84,11 +89,11 @@ test('메들리에서 선택한 곡과 연결 마킹만 새 편곡에 보관한�
 });
 
 test('다른 키 원본은 같은 곡 아래 추가되며 삭제·복구해도 기존 예배 자료를 읽는다', t => {
-  const {store,doc,assetId} = setup(t);
+  const {store,doc,bytes,assetId} = setup(t);
   store.saveService(doc);
   const other=structuredClone(doc);
   other.id='w2';
-  const newAsset=store.putAsset(Uint8Array.of(9),'image/jpeg').id;
+  const newAsset=store.putAsset(jpeg,'image/jpeg').id;
   Object.assign(other.entries[0],{assetId:newAsset,originalKey:'E',arrangementId:'a2',versionId:'v2'});
   other.pages[0].items[0].assetId=newAsset;
   store.saveService(other);
@@ -107,7 +112,7 @@ test('다른 키 원본은 같은 곡 아래 추가되며 삭제·복구해도 �
   assert.deepEqual(song.arrangements.filter(a=>a.preferred).map(a=>a.id),['a2']);
   assert.equal(song.arrangements.find(a=>a.id==='a2').label,'다른 조');
   assert.deepEqual(store.service('w1'),doc);
-  assert.deepEqual([...store.asset(assetId).bytes],[1,2,3,5,8]);
+  assert.deepEqual(store.asset(assetId).bytes,bytes);
   store.updateSong('s1',{deleted:false});
   store.updateSource('s1',assetId,{deleted:false});
   store.updateArrangement('a1',{deleted:false});
@@ -149,6 +154,54 @@ test('열린 DB 백업을 다른 경로에 복원하고 기존 파일에는 덮�
   assert.throws(()=>Store.restoreTo(backup,file));
   assert.throws(()=>store.backup(file));
   assert.deepEqual(store.service('w1'),changed);
+});
+
+test('PNG, JPEG와 1024바이트 이내에 헤더가 있는 PDF 원본을 그대로 복원한다', async t=>{
+  const {store,dir}=setup(t);
+  const document=await PDFDocument.create();
+  document.addPage();
+  const body=await document.save();
+  const pdf=new Uint8Array(1019+body.length).fill(0x20);
+  pdf.set(body,1019);
+  const originals=[[png,'image/png'],[jpeg,'image/jpeg'],[pdf,'application/pdf']];
+  const ids=originals.map(([bytes,mime])=>store.putAsset(bytes,mime).id);
+  const backup=join(dir,'formats.db'), target=join(dir,'복원됨.db');
+  store.backup(backup);
+  Store.restoreTo(backup,target);
+  const restored=new Store(target);
+  try {
+    originals.forEach(([bytes,mime],i)=>assert.deepEqual(restored.asset(ids[i]),{bytes,mime}));
+  } finally { restored.close(); }
+});
+
+test('지원하지 않는 MIME 또는 바이트 서명과 일치하지 않는 원본은 저장하지 않는다',t=>{
+  const {store,assetId}=setup(t);
+  for(const [bytes,mime] of [
+    [jpeg,'image/jpef'], [jpeg,'image/png'], [png,'image/jpeg'],
+    [Uint8Array.of(0x89,0x50),'image/png'], [Uint8Array.of(0xff,0xd8),'image/jpeg']
+  ]) {
+    assert.throws(()=>store.putAsset(bytes,mime),mime);
+    if(bytes!==png) assert.throws(()=>store.asset(createHash('sha256').update(bytes).digest('hex')));
+  }
+  assert.deepEqual(store.asset(assetId),{bytes:png,mime:'image/png'});
+});
+
+test('원본 MIME이 손상된 백업은 현재 라이브러리와 복원 폴더를 그대로 둔다',t=>{
+  const {store,doc,dir,assetId}=setup(t);
+  store.saveService(doc);
+  const backup=join(dir,'backup.db');store.backup(backup);
+  const current=structuredClone(doc);current.title='현재 콘티';store.saveService(current);
+  for(const mime of ['image/pnf','image/jpeg']) {
+    const bad=join(dir,'bad.db');copyFileSync(backup,bad);
+    const sql=new DatabaseSync(bad);
+    try { sql.prepare('UPDATE assets SET mime=? WHERE id=?').run(mime,assetId); }
+    finally { sql.close(); }
+    const target=join(dir,'복원됨.db');
+    assert.throws(()=>Store.restoreTo(bad,target),mime);
+    assert.equal(existsSync(target),false);
+    assert.deepEqual(store.service('w1'),current);
+    assert.deepEqual(store.asset(assetId),{bytes:png,mime:'image/png'});
+  }
 });
 
 test('무결성·원본 해시·문서 참조가 손상된 백업을 활성 라이브러리 변경 전에 거절한다',t=>{
@@ -220,10 +273,11 @@ test('확정 직전과 응답 직전의 실제 프로세스 강제 종료 후에
 
 test('처음 가져온 파일이 다른 버퍼의 부분 뷰라면 그 바이트만 해시하고 보관한다',t=>{
   const {store}=setup(t);
-  const data=Uint8Array.of(0,13,23,31,0);
-  const {id}=store.putAsset(data.subarray(1,4),'image/png');
-  assert.deepEqual([...store.asset(id).bytes],[13,23,31]);
-  assert.equal(store.putAsset(Uint8Array.of(13,23,31),'image/png').duplicate,true);
+  const data=new Uint8Array(jpeg.length+2);
+  data.set(jpeg,1);
+  const {id}=store.putAsset(data.subarray(1,-1),'image/jpeg');
+  assert.deepEqual(store.asset(id).bytes,jpeg);
+  assert.equal(store.putAsset(jpeg,'image/jpeg').duplicate,true);
 });
 
 test('잘못된 악보 배치·자르기·페이지 번호는 초안과 확정본을 덮어쓰지 않는다', t => {

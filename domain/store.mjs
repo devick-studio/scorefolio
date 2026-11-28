@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, copyFileSync, existsSync, fsyncSync, openSync, renameSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { assetMime } from './asset-mime.mjs';
 import { checkDocument, extractPages, validTags } from './store-document.mjs';
 
 const APP_ID = 1397116748;
@@ -21,6 +22,11 @@ const versionOwner = `SELECT a.song_id, a.asset_id, a.id AS arrangement_id
   FROM versions v JOIN arrangements a ON a.id=v.arrangement_id WHERE v.id=?`;
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const flag = value => value == null ? null : Number(Boolean(value));
+
+function checkAssetMime(bytes, mime) {
+  const detected = assetMime(bytes);
+  if (!detected || mime !== detected) throw new Error('악보 원본의 형식이 일치하지 않거나 지원하지 않습니다.');
+}
 
 function checkHeader(db) {
   if (db.prepare('PRAGMA application_id').get().application_id !== APP_ID ||
@@ -61,8 +67,9 @@ function validateFile(path) {
         db.prepare('PRAGMA foreign_key_check').get()) {
       throw new Error('라이브러리의 구조 또는 참조가 손상되었습니다.');
     }
-    for (const row of db.prepare('SELECT id,bytes FROM assets').iterate()) {
+    for (const row of db.prepare('SELECT id,mime,bytes FROM assets').iterate()) {
       if (sha(row.bytes) !== row.id) throw new Error('악보 원본의 해시가 일치하지 않습니다.');
+      checkAssetMime(row.bytes,row.mime);
     }
     for (const row of db.prepare('SELECT id,title,tags,favorite,deleted FROM songs').iterate()) {
       if (!validTags(JSON.parse(row.tags))) throw new Error('곡의 태그를 읽을 수 없습니다.');
@@ -145,6 +152,7 @@ export class Store {
 
   putAsset(bytes, mime) {
     const data = ArrayBuffer.isView(bytes) ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : Buffer.from(bytes);
+    checkAssetMime(data,mime);
     const id = sha(data);
     const result = this.#db.prepare('INSERT INTO assets VALUES(?,?,?) ON CONFLICT(id) DO NOTHING').run(id, mime, data);
     return {id, duplicate:result.changes === 0};
