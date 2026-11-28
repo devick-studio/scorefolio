@@ -1,0 +1,49 @@
+.service-home {
+  max-width: 900px;
+  padding: 24px 25px;
+  margin: 0 auto;
+}
+
+:is(#service-current,#service-saved):not(:empty) {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 18px;
+  overflow-wrap: anywhere;
+}
+
+.service-home :is(#service-current,#service-saved) p { margin: 0; }
+.service-home :is(#service-current,#service-saved) h2 { margin: 3px 0 12px; }
+
+.service-home__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.service-home__heading button { margin-inline-start: auto; }
+
+.service-recent { margin: 0; padding: 0; list-style: none; }
+.service-recent li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 6px 3px;
+  border-block-end: 1px solid var(--line);
+}
+
+.service-recent button {
+  background: transparent;
+  border-color: transparent;
+  text-align: start;
+  padding-inline: 8px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.service-recent .muted { font-size: 13px; overflow-wrap: anywhere; }
+.service-home .empty { margin-block: 7vh 0; }

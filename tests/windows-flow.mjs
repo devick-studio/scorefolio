@@ -134,7 +134,7 @@ try {
   await win.locator('#editor svg text[fill="#703050"]').waitFor();
   await win.evaluate(()=>{
     document.querySelector('#save').click();
-    document.querySelector('#entry-edit').click();
+    document.querySelector('#entries button').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
   });
   await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('콘티 저장됨'));
   await win.getByLabel('곡명',{exact:true}).fill('사랑의 노래');
@@ -146,12 +146,13 @@ try {
   assert.deepEqual(styledDraft.pages.map(page=>page.headerStyles.form.color),[blueInk,'#703050']);
   await btn('콘티 저장').click();
   await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('콘티 저장됨'));
+  await btn('다시 열기').click();
   await btn('PDF 내보내기').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('PDF 내보내기 완료'));
   assert.equal((await PDFDocument.load(await fs.readFile(output))).getPageCount(),2);
-  await btn('악보 라이브러리').click();await btn('버전 · 설정').click();
-  await win.getByLabel('편곡 라벨').fill('첫 예배');await btn('라벨 저장').click();
-  await btn('버전 · 설정').click();await btn('* 지정').click();
-  await win.locator('#songs strong').filter({hasText:'*'}).waitFor();
+  await btn('악보 라이브러리').click();await btn('곡 선택 input').click();await btn('편곡 설정').click();
+  await win.getByLabel('편곡 라벨').fill('첫 예배');await btn('변경 저장').click();
+  await btn('편곡 설정').click();await btn('우선 편곡 지정').click();
+  await win.locator('#songs .library-arrangement-title').filter({hasText:'*'}).waitFor();
   await btn('악보 미리보기').click();await btn('다음 장').click();await btn('닫기').click();
   await btn('인도 이력').click();await btn('콘티 복제').click();await win.getByLabel('콘티 이름',{exact:true}).fill('다음 예배');
   await btn('콘티 저장').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('콘티 저장됨'));
@@ -164,11 +165,14 @@ try {
   assert.equal(await win.locator('#services article').count(),2);
   await win.locator('#services article').filter({hasText:'다음 예배'}).getByRole('button',{name:'삭제',exact:true}).click();
   await win.waitForFunction(()=>document.querySelectorAll('#services article').length===1);
-  await btn('악보 라이브러리').click();assert.equal(await win.locator('#songs article').count(),1);
-  const thumbnail=win.locator('#songs .thumb');
+  await btn('악보 라이브러리').click();assert.equal(await win.locator('#songs .library-song').count(),1);
+  await btn('곡 선택 input').click();
+  const thumbnail=win.locator('#songs .library-preview svg');
   await thumbnail.locator('image').waitFor();
   await win.screenshot({path:path.join(folder,'library.png')});
-  await btn('이력').press('Tab');
+  await thumbnail.locator('..').focus();
+  await win.keyboard.press('Tab');
+  await win.keyboard.press('Shift+Tab');
   const thumbFocus=await thumbnail.evaluate(node=>{
     const style=getComputedStyle(node);
     return {visible:node.parentElement.matches(':focus-visible'),color:style.outlineColor,
@@ -178,13 +182,18 @@ try {
     `확대 썸네일의 키보드 초점이 보여야 합니다: ${JSON.stringify(thumbFocus)}`);
   await btn('새 콘티').click();
   await win.getByLabel('콘티 이름',{exact:true}).fill('저장할 이름');
-  await win.evaluate(()=>{
-    document.querySelector('#save').click();
+  const savePending=await win.evaluate(()=>{
+    const save=document.querySelector('#save');
+    save.click();
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'s',ctrlKey:true,bubbles:true,cancelable:true}));
     const title=document.querySelector('#metadata input');
     title.value='저장 직후 계속 입력한 이름';
     title.dispatchEvent(new Event('input'));
+    return save.disabled;
   });
-  await win.waitForFunction(()=>document.getElementById('status').textContent.includes('콘티 저장됨')||document.getElementById('status').textContent.includes('초안 자동 저장됨'));
+  assert.ok(savePending,'같은 편집 내용을 저장하는 동안 저장 버튼을 잠급니다.');
+  await win.waitForFunction(()=>document.getElementById('status').textContent.includes('초안 자동 저장됨'));
+  assert.equal(await win.getByLabel('콘티 이름',{exact:true}).inputValue(),'저장 직후 계속 입력한 이름');
   const result=await win.evaluate(async()=>({catalog:await window.folio.list(),draft:await window.folio.loadDraft()}));
   assert.ok(result.catalog.services.some(s=>s.title==='저장할 이름'));
   assert.equal(result.draft?.title,'저장 직후 계속 입력한 이름');

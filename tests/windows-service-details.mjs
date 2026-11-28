@@ -23,6 +23,7 @@ try {
   const save=async name=>{
     await btn('콘티 저장').click();
     await status.getByText('콘티 저장됨 · '+name,{exact:true}).waitFor();
+    await btn('다시 열기').click();
   };
   await app.evaluate(({dialog},p)=>{
     globalThis.suggestedPdfNames=[];
@@ -133,7 +134,7 @@ try {
     const withinWidth=selector=>document.querySelector(selector).getBoundingClientRect().right<=innerWidth;
     return {
       fonts:[heading,label,input,button,tool].map(style=>style.fontFamily.split(',')[0].replaceAll('"','')),
-      bundled:[...document.fonts].filter(face=>face.family.replaceAll('"','')==='ScoreFolio UI'&&face.status==='loaded')
+      bundled:[...document.fonts].filter(face=>face.family.replaceAll('"','')==='Pretendard Variable'&&face.status==='loaded')
         .map(face=>face.weight).sort(),
       sizes:[heading,label,input].map(style=>parseFloat(style.fontSize)),
       weights:[heading,tool].map(style=>Number(style.fontWeight)),
@@ -146,8 +147,8 @@ try {
       viewportHeight:document.querySelector('.score-editor__viewport').clientHeight,
     };
   });
-  assert.deepEqual(appearance.fonts,Array(5).fill('ScoreFolio UI'));
-  assert.deepEqual(appearance.bundled,['400','700']);
+  assert.deepEqual(appearance.fonts,Array(5).fill('Pretendard Variable'));
+  assert.deepEqual(appearance.bundled,['45 920']);
   const [headingSize,labelSize,inputSize]=appearance.sizes;
   assert.ok(headingSize>inputSize&&inputSize>labelSize);
   assert.deepEqual(appearance.weights,[700,700]);
@@ -181,23 +182,26 @@ try {
     },configuration);
     await win.waitForFunction(({width:[left,right],height:[top,bottom]})=>
       innerWidth>=left&&innerWidth<=right&&innerHeight>=top&&innerHeight<=bottom,configuration);
+    await font.focus();
     layouts.push(await win.evaluate(()=>{
       const workspace=document.querySelector('#service-view');
       const editor=document.querySelector('.score-editor');
       const viewport=document.querySelector('.score-editor__viewport');
       const outline=document.querySelector('.outline');
       const font=document.querySelector('[data-opt=font]');
+      const options=document.querySelector('.score-editor__bar--options');
       return {
         innerWidth,innerHeight,
         detailsOpen:document.querySelector('#metadata details').open,
         canvasHeight:viewport.clientHeight,
-        optionsFit:font.getBoundingClientRect().bottom<=viewport.getBoundingClientRect().top
+        optionsFit:document.activeElement===font
+          &&font.getBoundingClientRect().top>=options.getBoundingClientRect().top
+          &&font.getBoundingClientRect().bottom<=viewport.getBoundingClientRect().top
           &&viewport.getBoundingClientRect().bottom-editor.getBoundingClientRect().bottom<1,
         scroll:workspace.scrollHeight>workspace.clientHeight,
         outlineScrolls:outline.scrollHeight>outline.clientHeight,
       };
     }));
-    await font.focus();
     await win.keyboard.press('Tab');
     assert.equal(await viewport.evaluate(canvas=>document.activeElement===canvas),true);
     await win.locator('.score-editor__paper').click();

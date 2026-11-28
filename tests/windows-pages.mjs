@@ -69,6 +69,7 @@ try {
   const saved=await win.evaluate(id=>window.folio.service(id),doc.id);
   assert.deepEqual(saved.pages,[doc.pages[1],doc.pages[3],doc.pages[0],doc.pages[2]]);
   assert.deepEqual(saved.entries,doc.entries);
+  await button('다시 열기').click();
   const form=win.getByRole('textbox',{name:'이 페이지 송폼',exact:true});
   await form.fill('새 송폼');
   const active=win.locator('#pages [aria-current=page]');
@@ -103,6 +104,7 @@ try {
   await pages.nth(1).click();
   await button('페이지 관리').click();await button('앞으로 이동').click();
   await button('콘티 저장').click();await win.getByRole('status').filter({hasText:'콘티 저장됨'}).waitFor();
+  await button('다시 열기').click();
   await win.locator('#entries button').first().click();
   await win.locator('#pages [aria-current=page]').click({modifiers:['Control']});
   await button('인도 이력').click();await button('열기').click();
@@ -112,7 +114,7 @@ try {
   assert.equal((await order())[0],ids[3],'콘티를 다시 열면 이전 페이지 이력을 비웁니다.');
   const beforeVersion=await order();
   await win.keyboard.press('Delete');
-  await button('선택한 곡 설정').click();
+  await win.locator('#entries .current').press('Shift+F10');
   await win.locator('#modal').getByText('라이브러리에 저장',{exact:true}).click();
   await button('라이브러리 새 버전으로 저장').click();
   await win.locator('#modal').waitFor({state:'hidden'});
