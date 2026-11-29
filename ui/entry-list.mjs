@@ -44,13 +44,19 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
     input.focus();input.select();
   }
 
-  for(const [label,action] of [['이름 변경',rename],['곡 설정',onSettings],['제거',row=>onRemove(row.entry.id)]]){
+  function addMenuItem(label,action,style){
     const item=button(label,()=>{
       const row=menuRow;
       menu.hidePopover();row.select.focus();return action(row);
-    },label==='제거'?'danger':'');
+    },style);
     item.setAttribute('role','menuitem');item.tabIndex=-1;menu.append(item);
+    return item;
   }
+  addMenuItem('이름 변경',rename);
+  addMenuItem('곡 설정',onSettings);
+  const versionItem=addMenuItem('버전 선택',row=>onSwitch(row.entry));
+  versionItem.setAttribute('aria-haspopup','dialog');
+  addMenuItem('제거',row=>onRemove(row.entry.id),'danger');
   menu.addEventListener('beforetoggle',event=>{
     if(event.newState==='closed'){
       menuRow?.more.setAttribute('aria-expanded','false');menuRow=null;
@@ -63,7 +69,7 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
       menu.hidePopover();row.select.focus();
       return;
     }
-    const items=[...menu.children],index=items.indexOf(document.activeElement);
+    const items=[...menu.children].filter(item=>!item.hidden),index=items.indexOf(document.activeElement);
     const next={ArrowDown:(index+1)%items.length,ArrowUp:(index+items.length-1)%items.length,Home:0,End:items.length-1}[event.key];
     if(next!==undefined){event.preventDefault();items[next].focus();}
     if(event.key==='Tab'){
@@ -75,17 +81,17 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
     if(menu.matches(':popover-open'))menu.hidePopover();
     row.select.focus();selectRow(row);
     const anchor=row.more.getBoundingClientRect(),point=event?.button===2;
-    menuRow=row;menu.showPopover({source:row.more});row.more.setAttribute('aria-expanded','true');
+    menuRow=row;refreshVersions();menu.showPopover({source:row.more});row.more.setAttribute('aria-expanded','true');
     menu.style.left=Math.max(4,Math.min(point?event.clientX:anchor.left,innerWidth-menu.offsetWidth-4))+'px';
     menu.style.top=Math.max(4,Math.min(point?event.clientY:anchor.bottom,innerHeight-menu.offsetHeight-4))+'px';
     menu.firstElementChild.focus();
   }
 
   function refreshVersions(){
-    for(const row of rows){
-      row.switchButton.hidden=!canSwitch(row.entry);
-      row.versionLine.hidden=row.switchButton.hidden&&!row.name.textContent;
-    }
+    if(!menuRow)return;
+    const hidden=!canSwitch(menuRow.entry);
+    if(hidden&&document.activeElement===versionItem)menu.firstElementChild.focus();
+    versionItem.hidden=hidden;
   }
 
   function draw(entries,id){
@@ -104,24 +110,21 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
       const more=button('…',()=>openMenu(row),'entry-more');
       more.setAttribute('aria-label',entry.title+' 더보기');
       more.setAttribute('aria-haspopup','menu');more.setAttribute('aria-controls',menu.id);more.setAttribute('aria-expanded','false');
-      const versionLine=el('div',null,'entry-version-line');
-      const name=el('span',entry.label?.trim()||'','entry-version-name');name.title=name.textContent;
-      const switchButton=button('버전 선택',()=>onSwitch(entry),'entry-switch');
-      switchButton.setAttribute('aria-haspopup','dialog');
-      switchButton.setAttribute('aria-description',entry.title);
-      const description=[key&&'키 '+key,name.textContent&&'버전 '+name.textContent].filter(Boolean).join(', ');
+      const label=entry.label?.trim();
+      if(label){
+        const name=el('span',label,'entry-version-name');name.title=label;select.append(name);
+      }
+      const description=[key&&'키 '+key,label&&'버전 '+label].filter(Boolean).join(', ');
       if(description)select.setAttribute('aria-description',description);
-      versionLine.append(name,switchButton);
-      const row={node,select,more,entry,name,switchButton,versionLine};
+      const row={node,select,more,entry};
       select.ondblclick=handle(()=>{selectRow(row);onSettings();});
       node.oncontextmenu=handle(event=>{
         if(event.target.matches('input'))return;
         event.preventDefault();openMenu(row,event);
       });
-      node.append(select,more,versionLine);
+      node.append(select,more);
       return row;
     });
-    refreshVersions();
     host.replaceChildren(...rows.map(row=>row.node));
     select(id);
     if(focused&&entries.some(entry=>entry.id===focused))focus(focused);
@@ -187,5 +190,9 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
     const boundary=position.index+Number(position.after),from=rows.findIndex(row=>row.entry.id===id);
     onMove(id,boundary-Number(from<boundary));
   });
-  return {draw,select,focus,refreshVersions};
+  function startRename(id){
+    const row=rows.find(row=>row.entry.id===id);
+    if(row)rename(row);
+  }
+  return {draw,select,focus,refreshVersions,startRename};
 }

@@ -27,13 +27,7 @@
 .entry-menu { position: fixed; inset: auto; margin: 0; padding: 4px; color: var(--ink); background: var(--paper); border: 1px solid var(--control-line); border-radius: 7px; }
 .entry-menu:popover-open { display: grid; }
 .entry-menu button { border: 0; text-align: start; }
-.entry-version-line {
-  grid-column: 1 / -1; display: flex; align-items: baseline; gap: 6px;
-  min-width: 0; padding-inline: 8px 3px; color: var(--muted); font-size: 12px;
-}
-.entry-version-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.entry-switch { margin-inline-start: auto; flex: none; color: var(--accent); background: transparent; border: 0; padding: 2px 3px; font-size: 12px; }
-.entry-switch:hover { text-decoration: underline; }
+.entry-version-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; font-weight: 400; }
 .version-picker { display: grid; grid-template-columns: minmax(0,1fr) minmax(100px,30%); gap: 12px 16px; align-items: start; }
 .version-picker .field { margin: 0; }
 .version-picker select { width: 100%; }

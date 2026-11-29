@@ -64,8 +64,10 @@ try {
   const status=()=>win.locator('#status');
   const draft=()=>win.evaluate(()=>window.folio.loadDraft());
   const saved=id=>win.evaluate(docId=>window.folio.service(docId),id);
-  const row=title=>win.locator('.entry-row').filter({has:btn(title)});
-  const versionButton=title=>row(title).getByRole('button',{name:'버전 선택',exact:true});
+  const menu=()=>win.getByRole('menu',{name:'곡 작업',exact:true});
+  const menuItem=name=>menu().getByRole('menuitem',{name,exact:true});
+  const more=()=>btn('수록 곡명 별칭 더보기');
+  const versionLabel=(title,label)=>btn(title).getByText(label,{exact:true});
   const firstTitle='1. 수록 곡명 별칭',secondTitle='2. Evening Song',thirdTitle='3. Solo Song';
   async function start(){
     app=await launch();
@@ -76,11 +78,25 @@ try {
   }
 
   await start();
-  await versionButton(firstTitle).waitFor({timeout:5000});
-  await versionButton(secondTitle).waitFor();
-  assert.equal(await versionButton(thirdTitle).isVisible(),false);
-  await row(firstTitle).getByText('기본 버전',{exact:true}).waitFor();
-  assert.match(await btn(firstTitle).getAttribute('aria-description'),/키 C/);
+  assert.equal(await btn('버전 선택').count(),0,'곡 순서에는 별도의 버전 선택 버튼을 표시하지 않습니다.');
+  await versionLabel(firstTitle,'기본 버전').waitFor();
+  await versionLabel(thirdTitle,'독창 버전').waitFor();
+  assert.equal(await btn(firstTitle).getAttribute('aria-description'),'키 C, 버전 기본 버전');
+
+  await btn(thirdTitle).press('Shift+F10');
+  await menu().waitFor();
+  assert.equal(await menuItem('버전 선택').count(),0);
+  await win.keyboard.press('End');
+  await win.keyboard.press('ArrowUp');
+  assert.equal(await menuItem('곡 설정').evaluate(node=>node===document.activeElement),true);
+  await win.keyboard.press('Escape');
+  assert.equal(await btn(thirdTitle).evaluate(node=>node===document.activeElement),true);
+
+  await btn(firstTitle).press('F2');
+  const rename=win.getByRole('textbox',{name:'곡명',exact:true});
+  assert.equal(await rename.inputValue(),'수록 곡명 별칭');
+  await rename.press('Escape');
+  await versionLabel(firstTitle,'기본 버전').waitFor();
 
   await btn(firstTitle).click();
   const score=win.locator(`.score-editor__art [data-id="${before.pages[1].items[0].id}"]`);
@@ -102,7 +118,8 @@ try {
     await chooser().getByRole('button',{name:'취소',exact:true}).click();
     await chooser().waitFor({state:'hidden'});
   }
-  await versionButton(firstTitle).click();
+  await more().click();
+  await menuItem('버전 선택').click();
   await chooser().waitFor();
   const option=select().getByRole('option',{name:/합창 버전/});
   const optionText=await option.textContent();
@@ -110,11 +127,12 @@ try {
   await select().selectOption(replacement.id);
   assert.equal(await draft(),null);
   await cancel();
-  await row(firstTitle).getByText('기본 버전',{exact:true}).waitFor();
+  await versionLabel(firstTitle,'기본 버전').waitFor();
   assert.equal(await draft(),null);
   assert.deepEqual(await saved(before.id),before);
 
-  await versionButton(firstTitle).click();
+  await versionLabel(firstTitle,'기본 버전').click({button:'right'});
+  await menuItem('버전 선택').click();
   await select().selectOption(replacement.id);
   await apply().click();
   await chooser().waitFor({state:'hidden'});
@@ -146,14 +164,14 @@ try {
     }
   }
   assert.equal(await paste.isEnabled(),false);
-  await row(firstTitle).getByText('합창 버전',{exact:true}).waitFor();
-  await row(secondTitle).getByText('기본 버전',{exact:true}).waitFor();
+  await versionLabel(firstTitle,'합창 버전').waitFor();
+  await versionLabel(secondTitle,'기본 버전').waitFor();
   assert.match(await btn(firstTitle).getAttribute('aria-description'),/키 G/);
   assert.deepEqual(await saved(before.id),before);
 
   await win.reload();
   await status().getByText('편집 중이던 초안을 복구했습니다.',{exact:true}).waitFor();
-  await row(firstTitle).getByText('합창 버전',{exact:true}).waitFor();
+  await versionLabel(firstTitle,'합창 버전').waitFor();
   await btn('악보집 저장').click();
   await status().getByText('악보집 저장됨 · '+before.title,{exact:true}).waitFor();
   assert.equal(await draft(),null);
@@ -161,14 +179,15 @@ try {
 
   await app.close();app=null;
   await start();
-  await row(firstTitle).getByText('합창 버전',{exact:true}).waitFor();
-  await row(secondTitle).getByText('기본 버전',{exact:true}).waitFor();
+  await versionLabel(firstTitle,'합창 버전').waitFor();
+  await versionLabel(secondTitle,'기본 버전').waitFor();
   assert.deepEqual(await saved(before.id),changed);
   assert.deepEqual(await saved(other.id),other);
   assert.deepEqual(await win.evaluate(async()=>(await window.folio.list()).songs),songs);
 
   const original=before.entries[0];
-  await versionButton(firstTitle).click();
+  await more().click();
+  await menuItem('버전 선택').click();
   await select().selectOption(original.versionId);
   const latest=await win.evaluate(async({removed,kept,songId})=>{
     await window.folio.updateArrangement(removed,{deleted:true});
@@ -181,16 +200,20 @@ try {
   assert.equal(await draft(),null);
   assert.deepEqual(await saved(before.id),changed);
   await cancel();
-  await row(firstTitle).getByText('합창 버전',{exact:true}).waitFor();
+  await versionLabel(firstTitle,'합창 버전').waitFor();
 
-  await versionButton(firstTitle).click();
+  await more().click();
+  await menuItem('버전 선택').click();
   const options=await select().locator('option').evaluateAll(nodes=>nodes.map(({value,disabled,text})=>({value,disabled,text})));
   assert.deepEqual(options.map(({value,disabled})=>[value,disabled]),[['',true],[latest,false]]);
   assert.notEqual(latest,replacement.id);
   assert.match(options[1].text,/^버전 \d+ · G · 2쪽/);
   await cancel();
+
+  await versionLabel(thirdTitle,'독창 버전').dragTo(btn(firstTitle),{targetPosition:{x:8,y:3}});
+  await versionLabel('1. Solo Song','독창 버전').waitFor();
   assert.deepEqual(errors,[]);
-  console.log('Windows 곡 버전 선택 검증 통과 · 취소, 수록행 교체, 마킹, 클립보드, 초안 복구, 재실행, 휴지통과 최신 버전 반영');
+  console.log('Windows 곡 버전 선택 검증 통과 · 곡 메뉴, 행 이름과 드래그, 수록행 교체, 마킹, 클립보드, 초안 복구, 휴지통과 최신 버전 반영');
 } catch(error) {
   if(win&&!win.isClosed())console.error(await win.locator('#status').textContent());
   throw error;
