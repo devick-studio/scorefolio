@@ -35,13 +35,33 @@ jobs:
         run: node tests/windows-app-update.mjs
       - name: Windows 설치 파일 빌드
         run: npm run dist -- --publish never
-      - name: 산출물과 패키지 실행 검증
+      - name: 산출물과 실제 설치·실행·제거 검증
         shell: pwsh
         run: |
           node scripts/release-assets.mjs verify $env:GITHUB_REF_NAME dist
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:SCOREFOLIO_TEST_EXE = (Resolve-Path dist/win-unpacked/ScoreFolio.exe).Path
-          node tests/windows-flow.mjs
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $installer = (Resolve-Path "dist/ScoreFolio-Setup-$version.exe").Path
+          $installRoot = Join-Path $env:RUNNER_TEMP 'ScoreFolio'
+          $app = Join-Path $installRoot 'ScoreFolio.exe'
+          $uninstaller = Join-Path $installRoot 'Uninstall ScoreFolio.exe'
+          try {
+            $install = Start-Process -FilePath $installer -ArgumentList "/currentuser /S /D=$installRoot" -WindowStyle Hidden -Wait -PassThru
+            if ($install.ExitCode -ne 0 -or !(Test-Path -LiteralPath $app)) {
+              throw "ScoreFolio 설치 실패 ($($install.ExitCode))"
+            }
+            if (!(Test-Path -LiteralPath $uninstaller)) { throw '제거 프로그램을 찾을 수 없습니다.' }
+            $env:SCOREFOLIO_TEST_EXE = $app
+            node tests/windows-flow.mjs
+            if ($LASTEXITCODE) { throw '설치된 앱 통합 검증 실패' }
+          } finally {
+            if (Test-Path -LiteralPath $uninstaller) {
+              $remove = Start-Process -FilePath $uninstaller -ArgumentList '/currentuser /S' -WindowStyle Hidden -Wait -PassThru
+              if ($remove.ExitCode -ne 0 -or (Test-Path -LiteralPath $app)) {
+                throw "ScoreFolio 제거 실패 ($($remove.ExitCode))"
+              }
+            }
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-release
