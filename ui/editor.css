@@ -1,19 +1,21 @@
-.score-editor {
+:is(.score-editor, .score-editor__detached) {
   --edit-ink: var(--ink, #344055);
   --edit-muted: var(--muted, #5d687b);
   --edit-border: var(--line, #d8dfea);
   --edit-control-line: var(--control-line, #828c9d);
   --edit-accent: var(--accent, #5066a4);
+  color: var(--edit-ink);
+  font: 400 13px/1.5 var(--ui-font,"Malgun Gothic",sans-serif);
+}
+.score-editor {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  color: var(--edit-ink);
-  font: 400 13px/1.5 var(--ui-font,"Malgun Gothic",sans-serif);
 }
-.score-editor [hidden] { display: none !important; }
+:is(.score-editor, .score-editor__detached) [hidden], .score-editor__options-host[hidden] { display: none !important; }
 .score-editor__bar {
   display: flex;
   flex: none;
@@ -44,9 +46,9 @@
 }
 .score-editor__bar--tools { gap: 5px; }
 .score-editor__bar--tools .score-editor__cluster { gap: 2px; }
-.score-editor button,
-.score-editor select,
-.score-editor input:not([type=checkbox]) {
+:is(.score-editor,.score-editor__detached) button,
+:is(.score-editor,.score-editor__detached) select,
+:is(.score-editor,.score-editor__detached) input:not([type=checkbox]) {
   box-sizing: border-box;
   min-height: 28px;
   border: 1px solid var(--edit-control-line);
@@ -55,17 +57,16 @@
   color: var(--edit-ink);
   font: inherit;
 }
-.score-editor button { padding: 3px 8px; font-weight: 700; cursor: pointer; }
-.score-editor button:hover:enabled:not([aria-pressed=true]) { background: var(--hover, #edf0f5); }
-.score-editor button[aria-pressed=true] {
+:is(.score-editor,.score-editor__detached) button { padding: 3px 8px; font-weight: 700; cursor: pointer; }
+:is(.score-editor,.score-editor__detached) button:hover:enabled:not([aria-pressed=true]) { background: var(--hover, #edf0f5); }
+:is(.score-editor,.score-editor__detached) button[aria-pressed=true] {
   border-color: var(--edit-accent);
   background: var(--accent-surface, #dfe6f6);
   color: var(--accent-ink, #344978);
 }
-.score-editor button:disabled,
-.score-editor input:disabled { opacity: .55; cursor: default; }
-.score-editor :focus-visible { outline: 2px solid var(--edit-accent); outline-offset: 1px; }
-.score-editor .score-editor__icon-button {
+:is(.score-editor,.score-editor__detached) :is(button,input):disabled { opacity: .55; cursor: default; }
+:is(.score-editor,.score-editor__detached) :focus-visible { outline: 2px solid var(--focus, var(--edit-accent)); outline-offset: 1px; }
+:is(.score-editor,.score-editor__detached) .score-editor__icon-button {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -76,7 +77,7 @@
   border: 0;
   background: transparent;
 }
-.score-editor .score-editor__icon-button[aria-expanded=true]:not([aria-pressed=true]) {
+:is(.score-editor,.score-editor__detached) .score-editor__icon-button[aria-expanded=true]:not([aria-pressed=true]) {
   background: var(--hover, #edf0f5);
 }
 .score-editor__icon-button[aria-pressed=true]::before {
@@ -88,7 +89,7 @@
   border-radius: 2px;
   background: currentColor;
 }
-.score-editor .score-editor__icon-button:disabled { opacity: 1; }
+:is(.score-editor,.score-editor__detached) .score-editor__icon-button:disabled { opacity: 1; }
 .score-editor__icon-button svg { pointer-events: none; }
 .score-editor__icon-button:disabled svg { opacity: .45; }
 .score-editor__icon-button::after {
@@ -109,8 +110,8 @@
 }
 .score-editor__icon-button[data-tooltip-end]::after { right: 0; left: auto; }
 .score-editor__icon-button:is(:hover,:focus-visible):not([data-tooltip-dismissed])::after { content: attr(data-tooltip); }
-.score-editor__bar--tools[data-tooltip-input=pointer]:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after,
-.score-editor__bar--tools[data-tooltip-input=focus]:has([data-tooltip]:focus-visible) [data-tooltip]:not(:focus-visible)::after,
+:is(.score-editor__bar--tools,.score-editor__view--external)[data-tooltip-input=pointer]:has([data-tooltip]:hover) [data-tooltip]:not(:hover)::after,
+:is(.score-editor__bar--tools,.score-editor__view--external)[data-tooltip-input=focus]:has([data-tooltip]:focus-visible) [data-tooltip]:not(:focus-visible)::after,
 .score-editor__bar--tools:has([aria-expanded=true]) .score-editor__icon-button::after { content: none; }
 .score-editor__icon { flex: none; display: block; width: 20px; height: 20px; }
 .score-editor__chevron { width: 12px; height: 12px; }
@@ -148,12 +149,12 @@
   background: var(--accent-surface, #dfe6f6);
 }
 .score-editor__symbol-menu [aria-checked=true] .score-editor__symbol-check { visibility: visible; }
-.score-editor label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; white-space: nowrap; }
-.score-editor label + label { margin-left: 5px; }
-.score-editor label :is(input,select) { font-size: 13px; font-weight: 400; }
-.score-editor input[type=number] { width: 60px; padding: 3px 4px; }
-.score-editor input[type=checkbox] { accent-color: var(--edit-accent); margin: 0; }
-.score-editor select { max-width: 110px; }
+:is(.score-editor,.score-editor__detached) label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+:is(.score-editor,.score-editor__detached) label + label { margin-left: 5px; }
+:is(.score-editor,.score-editor__detached) label :is(input,select) { font-size: 13px; font-weight: 400; }
+:is(.score-editor,.score-editor__detached) input[type=number] { width: 60px; padding: 3px 4px; }
+:is(.score-editor,.score-editor__detached) input[type=checkbox] { accent-color: var(--edit-accent); margin: 0; }
+:is(.score-editor,.score-editor__detached) select { max-width: 110px; }
 .score-editor__part {
   display: flex;
   flex-basis: 100%;
@@ -162,11 +163,11 @@
   column-gap: 9px;
   row-gap: 5px;
 }
-.score-editor .score-editor__part .score-editor__cluster { margin: 0; padding: 0; border: 0; }
+:is(.score-editor,.score-editor__detached) .score-editor__part .score-editor__cluster { margin: 0; padding: 0; border: 0; }
 .score-editor__part button { white-space: nowrap; }
 .score-editor__part small { font-size: 11px; font-weight: 400; }
 .score-editor__part input { width: 88px; padding: 3px 5px; }
-.score-editor .score-editor__part [data-stamp-style] { display: grid; place-items: center; width: 34px; padding: 0; }
+:is(.score-editor,.score-editor__detached) .score-editor__part [data-stamp-style] { display: grid; place-items: center; width: 34px; padding: 0; }
 .score-editor__part-sample { display: grid; place-items: center; box-sizing: border-box; width: 18px; height: 18px; line-height: 1; }
 .score-editor__part [data-stamp-style=outline] .score-editor__part-sample { border: 1px solid currentColor; }
 .score-editor__part [data-stamp-style=filled] .score-editor__part-sample { background: var(--edit-ink); color: var(--paper, white); }
@@ -240,8 +241,9 @@
   overflow: auto;
   box-sizing: border-box;
   padding: 24px;
-  background: #eaedf2;
+  background: var(--canvas, #eaedf2);
 }
+.score-editor__viewport[data-fit-width] { scrollbar-gutter: stable; }
 .score-editor__paper {
   position: relative;
   margin: auto;
@@ -328,6 +330,41 @@
   color: var(--edit-muted);
   text-align: center;
 }
+
+.score-editor__detached.score-editor__bar--options {
+  display: grid;
+  gap: 12px;
+  height: auto;
+  padding: 12px 0;
+  border-bottom: 0;
+  background: transparent;
+  overflow: visible;
+}
+.score-editor__options-title { margin: 0; font-size: 13px; font-weight: 650; }
+.score-editor__detached.score-editor__bar--options > :is([data-options=score],[data-options=mark],.score-editor__part) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.score-editor__detached [data-options=mark] .color-palette { flex-basis: 100%; }
+.score-editor__detached .score-editor__part .score-editor__cluster { display: flex; }
+.score-editor__detached [data-options] label { margin: 0; }
+.score-editor__detached [data-options=score] button { white-space: nowrap; }
+.score-editor--workbench .score-editor__bar--tools { min-height: 42px; padding-block: 4px; }
+.score-editor--workbench .score-editor__bar--tools,
+.score-editor--workbench .score-editor__bar--tools .score-editor__cluster { flex-wrap: nowrap; }
+.score-editor--workbench .score-editor__icon-button { width: 32px; min-height: 32px; }
+.score-editor--workbench .score-editor__symbol-button { width: 42px; }
+.score-editor--workbench .score-editor__icon { width: 17px; height: 17px; }
+.score-editor--workbench .score-editor__chevron { width: 11px; height: 11px; }
+.score-editor__view--external { flex-wrap: nowrap; gap: 2px; }
+.score-editor__view--external .score-editor__icon-button { width: 28px; min-height: 24px; }
+.score-editor__view--external .score-editor__icon { width: 16px; height: 16px; }
+.score-editor__view--external .score-editor__icon-button::after { top: auto; bottom: calc(100% + 5px); }
 
 @media (max-width: 850px) {
   .score-editor__bar { padding: 5px 8px; }

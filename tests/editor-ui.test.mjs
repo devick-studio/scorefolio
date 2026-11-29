@@ -37,13 +37,15 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
         Object.defineProperty(navigator,'clipboard',{
           value:{writeText:async text=>{ window.toolbarClipboard=text; }},
         });
-        window.editor=mountEditor(document.querySelector('#editor'),{
+        window.mountTestEditor=options=>mountEditor(document.querySelector('#editor'),{
           getAsset:async()=>({bytes,mime:'image/png'}),
           onChange:page=>{ window.snapshot=page; editor.show(page); },
           onStatus:status=>statuses.push(status),
           onDraftPage:page=>draftPages.push(page),
           canPasteScore:entryId=>entryId==='sample-entry' && pasteAllowed,
+          ...options,
         });
+        window.editor=mountTestEditor();
         editor.show(snapshot);
       </script></body>`);
     const env={...process.env};
@@ -1321,6 +1323,64 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     assert.equal(await score.count(),0);
     await win.evaluate(()=>editor.destroy());
     assert.equal(await canvas.count(),0);
+
+    await t.test('분리된 속성에서 선택한 마킹과 그리기 도구 기본값을 각각 편집한다',async()=>{
+      await win.evaluate(()=>{
+        const optionsHost=document.createElement('aside');
+        optionsHost.id='editor-options';
+        optionsHost.style.cssText='position:absolute;left:0;top:48px;width:200px';
+        document.body.append(optionsHost);
+        window.editor=mountTestEditor({optionsHost});
+        window.snapshot={id:'properties',form:'',key:'',items:[
+          {id:'text',kind:'text',text:'텍스트',x:210,y:180,size:24,parentId:null},
+        ]};
+        editor.show(snapshot);
+      });
+      const properties=win.locator('#editor-options');
+      assert.equal(await properties.isHidden(),true);
+      await canvas.locator('[data-id="text"] text').click();
+      assert.match(await properties.innerText(),/선택 객체 · 텍스트/);
+      const size=properties.getByRole('spinbutton',{name:'크기',exact:true});
+      await size.fill('30');
+      await size.press('Tab');
+      assert.equal((await current()).items[0].size,30);
+      await button('형광펜').click();
+      assert.match(await properties.innerText(),/도구 · 형광펜/);
+      await size.fill('14');
+      await size.press('Tab');
+      assert.equal((await current()).items[0].size,30);
+      await drag(220,300,270,300);
+      assert.equal((await current()).items[1].size,14);
+      await button('선택').click();
+      await click(100,400);
+      assert.equal(await properties.isHidden(),true);
+      await win.evaluate(()=>editor.destroy());
+      assert.equal(await properties.isHidden(),true);
+    });
+
+    await t.test('너비 맞춤은 세로 스크롤을 유지하고 보기 버튼은 페이지 맞춤을 복원한다',async()=>{
+      await win.evaluate(()=>{
+        const viewHost=document.createElement('div');
+        viewHost.id='view-controls';
+        viewHost.style.cssText='position:absolute;right:0;top:0';
+        document.body.append(viewHost);
+        window.editor=mountTestEditor({viewHost});
+        editor.show({id:'fit',form:'',key:'',items:[]});
+      });
+      const paper=win.locator('.score-editor__paper');
+      const pageFit=await paper.boundingBox();
+      await win.evaluate(()=>editor.fitWidth());
+      await afterLayout();
+      assert.ok((await paper.boundingBox()).width>pageFit.width+100);
+      const {clientWidth,clientHeight,scrollWidth,scrollHeight}=await viewport.evaluate(node=>({
+        clientWidth:node.clientWidth,clientHeight:node.clientHeight,scrollWidth:node.scrollWidth,scrollHeight:node.scrollHeight,
+      }));
+      assert.equal(scrollWidth,clientWidth);
+      assert.ok(scrollHeight>clientHeight);
+      await win.locator('#view-controls').getByRole('button',{name:'화면 맞춤',exact:true}).click();
+      assert.deepEqual(await paper.boundingBox(),pageFit);
+      await win.evaluate(()=>editor.destroy());
+    });
     assert.deepEqual(errors,[]);
   } finally {
     await app?.close();

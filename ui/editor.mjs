@@ -148,7 +148,7 @@ function buildEditor(host) {
   return {root,paper,content,art,overlay};
 }
 
-export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()=>{},onStatus=()=>{}}) {
+export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,revealOptions,viewHost,onDraftPage=()=>{},onStatus=()=>{}}) {
   const {root,paper,content,art,overlay}=buildEditor(host);
   const viewport=root.querySelector('.score-editor__viewport');
   const stage=paper.parentElement;
@@ -156,6 +156,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   const note=root.querySelector('[data-note]');
   const toolbar=root.querySelector('.score-editor__bar--tools');
   const zoomLabel=root.querySelector('.score-editor__zoom');
+  const optionsBar=root.querySelector('.score-editor__bar--options');
+  const viewControls=zoomLabel.parentElement;
   const symbolGroup=root.querySelector('.score-editor__symbols');
   const symbolButton=root.querySelector('[data-symbol-button]');
   const symbolMenu=root.querySelector('.score-editor__symbol-menu');
@@ -168,6 +170,22 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   const tools=Object.fromEntries(Array.from(root.querySelectorAll('[data-tool]'),node=>[node.dataset.tool,node]));
   const actions=Object.fromEntries(Array.from(root.querySelectorAll('[data-act]'),node=>[node.dataset.act,node]));
   const options=Object.fromEntries(Array.from(root.querySelectorAll('[data-opt]'),node=>[node.dataset.opt,node]));
+  const optionTitle=document.createElement('h3');
+  optionTitle.className='score-editor__options-title';
+  if (optionsHost) {
+    root.classList.add('score-editor--workbench');
+    optionsHost.classList.add('score-editor__options-host');
+    optionsBar.classList.add('score-editor__detached');
+    optionsBar.prepend(optionTitle);
+    optionsHost.append(optionsBar);
+    toolbar.prepend(actions.undo.parentElement);
+  }
+  if (viewHost) {
+    viewControls.classList.add('score-editor__detached','score-editor__view--external');
+    viewHost.append(viewControls);
+  }
+  const detachedRegions=[optionsBar,viewControls].filter(region=>!root.contains(region));
+  const keyRegions=[root,...detachedRegions];
   const palette=createColorPalette(color=>editStyle('color',color));
   options.linked.parentElement.after(palette.element);
   const symbolItems=symbolTools.map(key=>tools[key]);
@@ -182,7 +200,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   let selectedIds=new Set();
   let clipboard=null;
   let zoom=1;
-  let fitting=true;
+  let fitting='page';
   let rendering;
   let drag=null;
   let pan=null;
@@ -216,9 +234,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
 
   function syncControls() {
     const item=selected();
+    const mark=modelMark();
     const editingScore=item?.kind==='score' && (mode==='select' || mode==='crop');
     const style=currentStyle();
-    const kind=modelMark()?.kind ?? mode;
+    const kind=mark?.kind ?? mode;
     for (const key of [...directTools,'pan']) {
       const button=tools[key];
       button.disabled=!page;
@@ -237,6 +256,12 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     scoreOptions.hidden=!editingScore;
     partOptions.hidden=kind!=='part';
     markOptions.hidden=!style;
+    if (optionsHost) {
+      const target=editingScore?'악보':mark?labels[stampKind(mark) ?? mark.kind]:null;
+      optionsHost.hidden=!page || !(editingScore || style || selectedIds.size>1);
+      optionTitle.textContent=target?`선택 객체 · ${target}`
+        :style?`도구 · ${labels[mode]}`:`선택 객체 · ${selectedIds.size}개`;
+    }
     note.hidden=!page || Boolean(style && !isStroke(mode));
     note.textContent=mode==='crop'?'남길 범위를 드래그하세요.'
       :mode==='pan'?'종이를 드래그해 화면을 이동합니다.'
@@ -254,10 +279,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
       return;
     }
     const visual=markStyle({kind,...style});
-    options.linked.checked=modelMark()?Boolean(style.parentId):linked;
+    options.linked.checked=mark?Boolean(style.parentId):linked;
     palette.update(paletteKinds[kind] ?? kind,visual.color);
     options.size.parentElement.hidden=kind==='mask';
-    options.size.value=Math.round(visual.size*markingScale(owner(modelMark()))*100)/100;
+    options.size.value=Math.round(visual.size*markingScale(owner(mark))*100)/100;
     options.opacity.value=Math.round(visual.opacity*100);
     options.font.parentElement.hidden=kind!=='text';
     options.font.value=fontName(style);
@@ -414,15 +439,17 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   }
 
   function sizePaper() {
+    viewport.toggleAttribute('data-fit-width',fitting==='width');
     if (!page || !viewport.clientWidth || !viewport.clientHeight) return;
     if (fitting) {
       const {width,height}=viewportArea();
-      zoom=Math.max(1/A4.height,Math.min(width/A4.width,height/A4.height));
+      const fitWidth=width/A4.width;
+      zoom=Math.max(1/A4.height,fitting==='width'?fitWidth:Math.min(fitWidth,height/A4.height));
     }
     paper.style.width=(A4.width*zoom)+'px';
     paper.style.height=(A4.height*zoom)+'px';
     zoomLabel.value=Math.round(zoom*100)+'%';
-    actions.fit.setAttribute('aria-pressed',String(fitting));
+    actions.fit.setAttribute('aria-pressed',String(fitting==='page'));
     positionTyping();
     redrawOverlay();
   }
@@ -441,7 +468,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     viewport.scrollTo(Math.max(0,-x),Math.max(0,-y));
   }
 
-  function setZoom(factor,event) {
+  function setZoom(factor,event,fitMode='page') {
     if (!page) return;
     if (factor!==null) {
       const next=Math.max(Math.min(0.08,zoom),Math.min(5,zoom*factor));
@@ -449,7 +476,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
       zoom=next;
     }
     const anchor=event && getPoint(event,paper);
-    fitting=factor===null;
+    fitting=factor===null?fitMode:null;
     resetAnchor();
     sizePaper();
     if (anchor) {
@@ -498,7 +525,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     if (x===pan.lastX && y===pan.lastY) return;
     pan.lastX=x;
     pan.lastY=y;
-    fitting=false;
+    fitting=null;
     actions.fit.setAttribute('aria-pressed','false');
     placePaper(x,y,pan.area);
   }
@@ -568,10 +595,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   function positionTooltip(event) {
     const button=event.target.closest('[data-tooltip]');
     if (!button) return;
-    if (event.type==='pointerover') toolbar.dataset.tooltipInput='pointer';
-    else if (button.matches(':focus-visible')) toolbar.dataset.tooltipInput='focus';
+    if (event.type==='pointerover') event.currentTarget.dataset.tooltipInput='pointer';
+    else if (button.matches(':focus-visible')) event.currentTarget.dataset.tooltipInput='focus';
     button.removeAttribute('data-tooltip-dismissed');
-    const {left,right}=root.getBoundingClientRect();
+    const {left,right}=event.currentTarget===toolbar?root.getBoundingClientRect():document.documentElement.getBoundingClientRect();
     const box=button.getBoundingClientRect();
     const alignEnd=box.right-left>right-box.left;
     button.toggleAttribute('data-tooltip-end',alignEnd);
@@ -580,13 +607,14 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
 
   function dismissTooltip(event) {
     if (event.key!=='Escape' || event.isComposing || event.keyCode===229 || !symbolMenu.hidden) return;
-    const focused=toolbar.querySelector('[data-tooltip]:focus-visible');
-    const hovered=toolbar.querySelector('[data-tooltip]:hover');
-    const hint=toolbar.dataset.tooltipInput==='focus'?focused ?? hovered:hovered ?? focused;
+    const region=viewHost && viewControls.contains(event.target)?viewControls:toolbar;
+    const focused=region.querySelector('[data-tooltip]:focus-visible');
+    const hovered=region.querySelector('[data-tooltip]:hover');
+    const hint=region.dataset.tooltipInput==='focus'?focused ?? hovered:hovered ?? focused;
     if (!hint || hint.hasAttribute('data-tooltip-dismissed')) return;
     hint.setAttribute('data-tooltip-dismissed','');
     focused?.setAttribute('data-tooltip-dismissed','');
-    if (toolbar.contains(event.target)) {
+    if (region.contains(event.target)) {
       event.preventDefault();
       event.stopPropagation();
     }
@@ -965,6 +993,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   }
   toolbar.addEventListener('pointerover',positionTooltip);
   toolbar.addEventListener('focusin',positionTooltip);
+  if (viewHost) {
+    viewControls.addEventListener('pointerover',positionTooltip);
+    viewControls.addEventListener('focusin',positionTooltip);
+  }
   symbolButton.addEventListener('click',()=>{
     if (symbolMenu.hidden) openSymbols(tools[symbolTool]);
     else closeSymbols(true);
@@ -1086,21 +1118,22 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     const item=hit(document.elementFromPoint(event.clientX,event.clientY));
     if (item?.kind==='part') {
       select(item);
+      revealOptions?.();
       options.partText.focus();
       options.partText.select();
       return;
     }
     startText(getPoint(event),item?.kind==='text'?item:undefined);
   });
-  root.addEventListener('copy',event=>{
+  function copyEvent(event) {
     if (!page || event.defaultPrevented || isInput(event.target) || !event.clipboardData) return;
     if (!symbolMenu.hidden) {event.preventDefault(); return;}
     const token=copy();
     if (!token) return;
     event.clipboardData.setData('text/plain',token);
     event.preventDefault();
-  });
-  root.addEventListener('paste',event=>{
+  }
+  function pasteEvent(event) {
     if (!page || event.defaultPrevented || isInput(event.target)) return;
     if (!symbolMenu.hidden) {event.preventDefault(); return;}
     if (!clipboard) return;
@@ -1108,15 +1141,13 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     if (files.some(file=>file.type.startsWith('image/')) || event.clipboardData?.getData('text/plain')!==clipboard.token) return;
     event.preventDefault();
     paste();
-  });
-  root.addEventListener('keydown',updateStrokeModifier);
-  root.addEventListener('keyup',updateStrokeModifier);
-  root.addEventListener('keydown',event=>{
+  }
+  function keydown(event) {
     if (!page || event.defaultPrevented || event.isComposing || event.keyCode===229 ||
         isInput(event.target)) return;
     const key=event.key.toLowerCase();
     if (event.code==='Space' && !event.ctrlKey && !event.altKey && !event.metaKey && symbolMenu.hidden &&
-        (event.target===viewport || (event.target.closest('button') && !root.contains(event.target.closest('dialog'))))) {
+        (event.target===viewport || (event.target.closest('button') && !event.currentTarget.contains(event.target.closest('dialog'))))) {
       spaceHeld=true;
       syncPanCursor();
       // 버튼의 Space 입력은 캔버스 드래그를 시작하기 전까지 기본 키보드 동작을 따른다.
@@ -1144,7 +1175,14 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
       event.preventDefault();
       event.stopPropagation();
     }
-  });
+  }
+  for (const region of keyRegions) {
+    region.addEventListener('copy',copyEvent);
+    region.addEventListener('paste',pasteEvent);
+    region.addEventListener('keydown',updateStrokeModifier);
+    region.addEventListener('keyup',updateStrokeModifier);
+    region.addEventListener('keydown',keydown);
+  }
 
   const resize=new ResizeObserver(()=>{
     const previous=zoom;
@@ -1192,7 +1230,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
       selectedIds.clear();
       resetAnchor();
       mode='select';
-      fitting=true;
+      fitting='page';
       viewport.scrollTo(0,0);
       art.replaceChildren();
     }
@@ -1216,7 +1254,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     applyItems([...page.items,...items],{onReplay});
     viewport.focus({preventScroll:true});
   }
-  return {show,flush,insertScores,setContentScale(scale){
+  return {show,flush,insertScores,fitWidth:()=>setZoom(null,undefined,'width'),setContentScale(scale){
     content.style.transform=scale===1?'':`scale(${scale})`;
   },dropPoint:event=>paper.contains(event.target)?getPoint(event):undefined,destroy(){
     if (destroyed) return;
@@ -1228,6 +1266,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     window.removeEventListener('blur',cancelPan);
     window.removeEventListener('keyup',releasePanKey);
     rendering?.abort();
+    for (const region of detachedRegions) region.remove();
+    if (optionsHost) optionsHost.hidden=true;
     root.remove();
   }};
 }
