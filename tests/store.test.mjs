@@ -262,20 +262,65 @@ test('잘못된 분류로 저장하면 이전 초안과 곡 목록을 그대로 
   assert.equal(store.loadDraft(),null);
 });
 
-test('최근 저장 문서 또는 복구 초안이 참조하는 폴더는 옮긴 뒤 삭제한다', t => {
-  const {store,file,doc} = setup(t);
+test('폴더 이름 변경은 기존 폴더 ID와 악보집 분류를 유지한다', t => {
+  const {store,doc} = setup(t);
   const folder=store.createFolder('연습');
+  const another=store.createFolder('예배');
+  const saved=store.saveService({...doc,folderId:folder.id});
+  assert.throws(()=>store.renameFolder(folder.id,' '),/폴더 이름/);
+  assert.throws(()=>store.renameFolder(folder.id,' 예배 '),/같은 이름/);
+  assert.throws(()=>store.renameFolder('없는 폴더','공연'),/폴더를 찾을 수 없습니다/);
+  const renamed={id:folder.id,name:'공연'};
+  assert.deepEqual(store.renameFolder(folder.id,'  공연  '),renamed);
+  assert.deepEqual(store.renameFolder(folder.id,'공연'),renamed);
+  assert.deepEqual(store.listFolders(),[renamed,another]);
+  assert.deepEqual(store.service(saved.id),saved);
+});
+
+test('폴더 삭제는 최근 저장 악보집과 복구 초안을 미분류로 이동하고 악보를 보존한다', t => {
+  const {store,file,doc,dir,bytes,assetId} = setup(t);
+  const folder=store.createFolder('연습');
+  const another=store.createFolder('예배');
+  const first={...doc,folderId:folder.id,labels:['연습']};
+  const second={...first,id:'두 번째 악보집'};
+  const unrelated={...doc,id:'다른 악보집',folderId:another.id};
+  const draft={...first,id:'draft',title:'편집 중'};
   const writer=new Store(file);
   try {
-    writer.saveService({...doc,folderId:folder.id});
-    assert.throws(()=>store.deleteFolder(folder.id),/옮긴 뒤/);
-    writer.saveDraft({...doc,id:'draft',folderId:folder.id});
-    writer.saveService({...doc,folderId:null});
-    assert.throws(()=>store.deleteFolder(folder.id),/옮긴 뒤/);
-    writer.saveDraft(null);
+    writer.saveService(first);
+    writer.saveService(second);
+    writer.saveService(unrelated);
+    writer.saveDraft(draft);
+    const library=writer.list().songs;
     store.deleteFolder(folder.id);
-    assert.deepEqual(store.listFolders(),[]);
+    assert.deepEqual(writer.listFolders(),[another]);
+    assert.deepEqual(writer.service(first.id),{...first,folderId:null});
+    assert.deepEqual(writer.service(second.id),{...second,folderId:null});
+    assert.deepEqual(writer.service(unrelated.id),unrelated);
+    assert.deepEqual(writer.loadDraft(),{...draft,folderId:null});
+    assert.deepEqual(writer.list().songs,library);
+    assert.deepEqual(writer.asset(assetId).bytes,bytes);
+    const backup=join(dir,'unfiled.sqlite');
+    store.backup(backup);
+    Store.restoreTo(backup,join(dir,'unfiled-restored.sqlite'));
   } finally { writer.close(); }
+});
+
+test('폴더 삭제 중 문서 무결성 오류가 나면 폴더와 이미 이동한 악보집을 복원한다',t=>{
+  const {store,file,doc}=setup(t),folder=store.createFolder('연습');
+  const book={...doc,folderId:folder.id};
+  const second={...book,id:'두 번째 악보집'};
+  store.saveService(book);
+  store.saveService(second);
+  store.saveDraft({...book,id:'draft'});
+  const writer=new DatabaseSync(file);
+  try {writer.exec("UPDATE draft SET digest='손상'");}
+  finally {writer.close();}
+  assert.throws(()=>store.deleteFolder(folder.id),/해시가 일치하지 않습니다/);
+  assert.deepEqual(store.listFolders(),[folder]);
+  assert.deepEqual(store.service(book.id),book);
+  assert.deepEqual(store.service(second.id),second);
+  assert.equal(store.loadDraft().folderId,folder.id);
 });
 
 test('백업과 복원은 빈 폴더와 저장 악보집 및 초안의 분류를 보존한다', t => {

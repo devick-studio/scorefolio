@@ -929,8 +929,8 @@ const books=createSongbooks($('songbooks'),{
     $('document-folder').focus();
   },
   async createFolder(name){const folder=await api.createFolder(name);await refresh();return folder;},
+  async renameFolder(id,name){await api.renameFolder(id,name);await refresh();},
   async deleteFolder(id){
-    if(doc?.folderId===id)throw new Error('열려 있는 악보집을 다른 폴더로 옮겨 저장한 뒤 삭제하세요.');
     await queue;
     await api.deleteFolder(id);
     await refresh();

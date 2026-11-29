@@ -297,11 +297,30 @@ export class Store {
     return {id,name:trimmed};
   }
 
+  renameFolder(id, name) {
+    const trimmed = typeof name === 'string' ? name.trim() : '';
+    if (!trimmed) throw new Error('폴더 이름을 입력해 주세요.');
+    return this.#write(() => {
+      const result = this.#db.prepare('UPDATE OR IGNORE book_folders SET name=? WHERE id=?').run(trimmed,id);
+      if (!result.changes) {
+        if (!this.#db.prepare('SELECT 1 FROM book_folders WHERE id=?').get(id)) throw new Error('폴더를 찾을 수 없습니다.');
+        throw new Error('같은 이름의 폴더가 있습니다.');
+      }
+      return {id,name:trimmed};
+    });
+  }
+
   deleteFolder(id) {
+    const unfiled = row => {
+      const document = JSON.stringify({...verifiedDocument(row),folderId:null});
+      return [document,sha(document)];
+    };
     this.#write(() => {
-      const inUse = this.#db.prepare(`SELECT 1 FROM services WHERE document->>'$.folderId'=?
-        UNION ALL SELECT 1 FROM draft WHERE document->>'$.folderId'=? LIMIT 1`).get(id,id);
-      if (inUse) throw new Error('이 폴더의 악보집과 초안을 다른 폴더로 옮긴 뒤 삭제해 주세요.');
+      const services = this.#db.prepare("SELECT id,document,digest FROM services WHERE document->>'$.folderId'=?").all(id);
+      const updateService = this.#db.prepare('UPDATE services SET document=?,digest=? WHERE id=?');
+      for (const row of services) updateService.run(...unfiled(row),row.id);
+      const draft = this.#db.prepare("SELECT document,digest FROM draft WHERE document->>'$.folderId'=?").get(id);
+      if (draft) this.#db.prepare('UPDATE draft SET document=?,digest=? WHERE slot=1').run(...unfiled(draft));
       this.#db.prepare('DELETE FROM book_folders WHERE id=?').run(id);
     });
   }

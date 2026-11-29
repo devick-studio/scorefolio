@@ -52,7 +52,7 @@
 .book-folder-row[aria-pressed=true] { border-inline-start-color: var(--accent); background: var(--accent-surface); color: var(--accent-ink); }
 .book-folder-row[data-drop-target] { background: var(--accent-surface); outline: 2px dashed var(--accent); outline-offset: -3px; }
 .book-folder-row:focus-visible { outline-offset: -3px; }
-.book-folder-panel > .book-text-action { margin-top: 5px; }
+#book-folder-menu button:focus-visible { outline-offset: -2px; }
 .book-text-action { min-height: 32px; padding-inline: 6px; color: var(--muted); }
 .book-summary { gap: 12px; flex-wrap: wrap; min-height: 36px; margin: 8px 0 5px; }
 .book-summary h2 { margin: 0; font-size: 15px; }

@@ -17,7 +17,7 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
     const cssUrl=new URL('../ui/songbooks.css',import.meta.url).href;
     const moduleUrl=new URL('../ui/songbooks.mjs',import.meta.url).href;
     await writeFile(join(dir,'books.html'),`<!doctype html><html lang="ko"><meta charset="utf-8">
-      <link rel="stylesheet" href="${cssUrl}"><button id="create">새 악보집</button><div id="books"></div><div id="status"></div>
+      <link rel="stylesheet" href="${new URL('../ui/service.css',import.meta.url).href}"><link rel="stylesheet" href="${cssUrl}"><button id="create">새 악보집</button><div id="books"></div><div id="status"></div>
       <dialog id="modal" aria-labelledby="modal-heading"><div id="modal-body"></div></dialog></html>`);
     const env={...process.env};
     delete env.ELECTRON_RUN_AS_NODE;
@@ -39,7 +39,13 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
         editClassification:id=>{window.classified=id;},
         moveBook:async(id,folderId)=>{catalog.services.find(doc=>doc.id===id).folderId=folderId;browser.draw();},
         deleteBook:id=>{catalog.services=catalog.services.filter(doc=>doc.id!==id);browser.draw();return true;},
-        duplicateBook:()=>{},deleteFolder:async id=>{await window.folderWrite;catalog.folders=catalog.folders.filter(f=>f.id!==id);browser.draw();},
+        duplicateBook:()=>{},
+        renameFolder:async(id,name)=>{await window.folderWrite;catalog.folders.find(f=>f.id===id).name=name;browser.draw();},
+        deleteFolder:async id=>{
+          await window.folderWrite;
+          for(const doc of catalog.services)if(doc.folderId===id)doc.folderId=null;
+          catalog.folders=catalog.folders.filter(f=>f.id!==id);browser.draw();
+        },
         createFolder:async name=>{await window.folderWrite;const folder={id:'new',name};catalog.folders.push(folder);browser.draw();return folder;}
       });
       browser.draw();return true;
@@ -148,12 +154,50 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
     assert.equal(await folder('신곡').getAttribute('aria-pressed'),'true');
     await win.getByRole('heading',{name:'「신곡」에 악보집이 없습니다',exact:true}).waitFor();
     assert.deepEqual(await shown(),[]);
-    await button('폴더 삭제').click();
+    assert.equal(await button('폴더 삭제').count(),0);
+    const menu=win.getByRole('menu');
+    const folderAction=name=>menu.getByRole('menuitem',{name,exact:true});
+    await folder('미분류').click({button:'right'});
+    assert.equal(await menu.count(),0);
+    await folder('주일').click({button:'right'});
+    assert.equal(await folder('신곡').getAttribute('aria-pressed'),'true');
+    assert.equal(await folderAction('이름 변경').evaluate(n=>n===document.activeElement),true);
+    await win.keyboard.press('ArrowDown');
+    assert.equal(await folderAction('삭제').evaluate(n=>n===document.activeElement),true);
+    await win.keyboard.press('Escape');
+    assert.equal(await folder('주일').evaluate(n=>n===document.activeElement),true);
+    await folder('주일').press('Shift+F10');
+    await folderAction('이름 변경').press('Enter');
+    const folderName=win.getByLabel('폴더 이름',{exact:true});
+    assert.equal(await folderName.inputValue(),'주일');
+    await folderName.fill('  주말 예배  ');
+    await folderName.press('Enter');
+    await win.getByRole('dialog').waitFor({state:'hidden'});
+    assert.equal(await folder('주말 예배').getAttribute('data-folder-id'),'folder');
+    assert.equal(await folder('신곡').getAttribute('aria-pressed'),'true');
+    assert.equal(await folder('주말 예배').evaluate(n=>n===document.activeElement),true);
+    await folder('신곡').click({button:'right'});
+    await folderAction('삭제').click();
     await deferFolder();
     await button('삭제').click();
     await checkPending();
     assert.equal(await folder('전체 악보집').getAttribute('aria-pressed'),'true');
     assert.equal(await folder('전체 악보집').evaluate(n=>n===document.activeElement),true);
+    await folder('주말 예배').click();
+    await folder('주말 예배').click({button:'right'});
+    await folderAction('삭제').click();
+    const remove=win.getByRole('dialog',{name:'폴더 삭제',exact:true});
+    assert.match(await remove.innerText(),/악보집 1권이 미분류로 이동합니다/);
+    await button('취소').click();
+    assert.equal(await folder('주말 예배').evaluate(n=>n===document.activeElement),true);
+    await folder('주말 예배').press('Shift+F10');
+    await folderAction('삭제').click();
+    await button('삭제').click();
+    await remove.waitFor({state:'hidden'});
+    assert.equal(await folder('주말 예배').count(),0);
+    assert.equal(await folder('미분류').getAttribute('aria-pressed'),'true');
+    assert.equal(await folder('미분류').evaluate(n=>n===document.activeElement),true);
+    assert.deepEqual(await shown(),['같은 날짜 열기','이전 악보집 열기']);
     const offlineView=await win.evaluate(async url=>{
       Object.defineProperty(window,'localStorage',{get(){throw new DOMException('저장소 접근 제한','SecurityError');}});
       const {createSongbooks}=await import(url);
