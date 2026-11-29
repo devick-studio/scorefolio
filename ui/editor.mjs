@@ -9,6 +9,8 @@ import { editorIcon } from './editor-icons.mjs';
 import { enableArrowInput } from './arrow-input.mjs';
 import { createColorPalette } from './color-palette.mjs';
 
+import {finishOutsideAppMenu} from './controls.mjs';
+
 const viewBox='0 0 '+A4.width+' '+A4.height;
 const labels={select:'선택',text:'텍스트',part:'파트 도장',mask:'가림',pen:'펜',highlight:'형광펜',
   slash:'슬래시',cross:'X',arrow:'화살표',erase:'지우개'};
@@ -148,7 +150,7 @@ function buildEditor(host) {
   return {root,paper,content,art,overlay};
 }
 
-export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,revealOptions,viewHost,onDraftPage=()=>{},onStatus=()=>{}}) {
+export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,revealOptions,activateOptions,viewHost,onDraftPage=()=>{},onStatus=()=>{}}) {
   const {root,paper,content,art,overlay}=buildEditor(host);
   const viewport=root.querySelector('.score-editor__viewport');
   const stage=paper.parentElement;
@@ -566,6 +568,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
 
   function select(item) {
     selectedIds=new Set(item?[item.id]:[]);
+    activateOptions?.();
     syncControls();
     redrawOverlay();
   }
@@ -626,6 +629,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     cancelDrag();
     endPan();
     mode=next;
+    activateOptions?.();
     if (symbolTools.includes(next) && next!==symbolTool) {
       symbolTool=next;
       symbolButton.innerHTML=symbolIcon(next);
@@ -710,7 +714,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     enableArrowInput(field);
     field.addEventListener('input',draftText);
     field.addEventListener('compositionend',draftText);
-    field.addEventListener('blur',()=>{if (typing?.field===field) finishText();});
+    field.addEventListener('blur',event=>finishOutsideAppMenu(event,()=>{if (typing?.field===field) finishText();}));
     field.addEventListener('keydown',event=>{
       if (event.isComposing || event.keyCode===229) return;
       if (event.key==='Escape' || (event.key==='Enter' && event.ctrlKey)) {
@@ -783,6 +787,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         if (target) {
           if (selectedIds.has(target.id)) selectedIds.delete(target.id);
           else selectedIds.add(target.id);
+          activateOptions?.();
           syncControls();
           redrawOverlay();
         }

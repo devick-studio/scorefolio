@@ -1,4 +1,4 @@
-import {app,BrowserWindow,dialog,ipcMain,protocol,net} from 'electron';
+import {app,BrowserWindow,Menu,dialog,ipcMain,protocol,net} from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import {randomUUID} from 'node:crypto';
@@ -83,6 +83,7 @@ async function start() {
     const old=store;store=replacement;dbPath=next;old.close();return true;
   });
   protect('location',()=>dbPath);
+  Menu.setApplicationMenu(null);
   windowRef=new BrowserWindow({icon:path.join(root,'assets/scorefolio.ico'),width:1360,height:900,minWidth:920,minHeight:640,backgroundColor:'#f7f8fa',title:'ScoreFolio',autoHideMenuBar:true,webPreferences:{preload:path.join(root,'app/preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
   windowRef.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   windowRef.webContents.on('will-navigate',(e,u)=>{if(u!==origin+'/ui/index.html')e.preventDefault();});

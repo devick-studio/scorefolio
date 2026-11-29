@@ -1,3 +1,4 @@
+import {importSong,outline,inspector} from './windows-redesign-helpers.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -70,7 +71,7 @@ try {
   },{source,exported});
   await button('새 악보집').click();
   await win.getByLabel('악보집 이름',{exact:true}).fill(title);
-  await button('새 곡 추가').click();
+  await importSong(win);
   await art().locator('image').waitFor();
   await win.getByLabel('이 페이지 송폼',{exact:true}).fill(form);
   await win.getByLabel('표시 키',{exact:true}).fill('C');
@@ -112,6 +113,7 @@ try {
   await button('악보집 목록으로').click();
   await button(title+' 열기').click();
   const marks=target=>Promise.all(parts.map(({id,text})=>target.locator('[data-id="'+id+'"]').getByText(text,{exact:true}).waitFor()));
+  await outline(win,'페이지');
   await marks(win.locator('#pages .current svg'));
   if(output){
     await button('확대').click();
@@ -120,7 +122,7 @@ try {
     await win.locator('.editing').screenshot({path:join(output,'part-stamps.png')});
   }
   await button('악보집 미리보기').click();
-  await marks(win.locator('.preview-page'));
+  await marks(win.locator('.book-preview-stage .workflow-paper'));
   await win.getByRole('dialog').getByRole('button',{name:'PDF 내보내기',exact:true}).click();
   await status('PDF 내보내기 완료');
   const bytes=await readFile(exported);
@@ -150,16 +152,18 @@ try {
   assert.deepEqual(reopened.pages,saved.pages);
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(920,640));
   await button('파트 도장').click();
+  await inspector(win);
   await win.locator('[data-notation="sections"]').click();
   await choice('B').click();
   const fits=await win.locator('[data-options="part"]').evaluate(node=>{
-    const container=node.closest('.score-editor').getBoundingClientRect();
+    const container=node.closest('#workspace-inspector').getBoundingClientRect();
     return [...node.querySelectorAll('button,input')].filter(el=>el.offsetWidth>0).every(el=>{
       const box=el.getBoundingClientRect();
       return box.left>=container.left && box.right<=container.right+1;
     });
   });
   assert.ok(fits,'작은 창에서 도장 선택과 모양 설정을 편집기 안에 표시합니다.');
+  await button('속성 닫기').click();
   await button('선택').click();
   await art().locator('[data-id="'+parts[0].id+'"]').dblclick();
   const field=win.getByRole('textbox',{name:'도장 글자',exact:true});

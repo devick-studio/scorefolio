@@ -1,22 +1,120 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'none'">
-<title>ScoreFolio</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./service.css"><link rel="stylesheet" href="./songbooks.css"><link rel="stylesheet" href="./library.css"><link rel="stylesheet" href="./editor.css"></head>
-<body><aside class="rail" inert><div class="brand"><img class="brandmark" src="../assets/scorefolio.ico" width="28" height="28" alt="">ScoreFolio</div>
-<nav aria-label="작업 공간"><button data-nav="service"><svg aria-hidden="true"><use href="../assets/navigation.svg#service"/></svg>악보집</button><button data-nav="library"><svg aria-hidden="true"><use href="../assets/navigation.svg#library"/></svg>곡 라이브러리</button></nav><div class="foot"><button id="chords"><svg aria-hidden="true"><use href="../assets/navigation.svg#transpose"/></svg>조옮김 계산기</button><button id="settings"><svg aria-hidden="true"><use href="../assets/navigation.svg#backup"/></svg>백업 및 복원</button><button id="app-update" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg><span>앱 업데이트<small id="update-available" hidden>새 버전 있음</small></span></button></div></aside>
-<main><header inert><div class="document-heading"><button id="back-to-books" aria-label="악보집 목록으로" title="악보집 목록으로" hidden><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><h1 id="heading">악보집</h1><span id="save-state" hidden></span></div><div class="actions"><button id="create">새 악보집</button><button id="save" class="primary" aria-keyshortcuts="Control+S" hidden>악보집 저장</button></div></header>
-<section inert id="service-view"><div id="service-home" class="service-home">
-<div id="service-current"></div>
-<div id="songbooks"></div></div>
-<div id="workspace" hidden><div class="properties" id="metadata"></div><div class="columns"><div class="outline">
-<section id="song-import-zone"><div class="outline-heading"><h2 id="entries-heading">곡 순서</h2>
-<div class="song-add-actions"><button id="add-song" class="primary">새 곡 추가</button><button popovertarget="song-add-options" aria-label="곡 추가 옵션" title="곡 추가 옵션">▾</button></div>
-<div id="song-add-options" class="entry-menu" popover><button id="blank-song" autofocus>빈 곡 추가</button></div></div>
-<div id="entries" role="group" aria-labelledby="entries-heading" tabindex="-1"></div>
-<div class="file-drop-hint" aria-hidden="true">여기에 놓아 새 곡 추가</div></section>
-<div class="outline-heading"><h2 id="pages-heading">페이지</h2></div>
-<div id="pages" role="group" aria-labelledby="pages-heading" aria-haspopup="menu" aria-controls="page-menu" aria-keyshortcuts="Shift+F10" tabindex="-1"></div><div id="pages-drop-hint" class="file-drop-hint" aria-hidden="true" hidden></div><div class="stack"><button id="page-actions">페이지 관리</button></div></div>
-<div class="editing"><div id="page-fields"></div><div id="editor"></div><div id="page-drop-hint" class="file-drop-hint" aria-hidden="true"></div></div></div></div></section>
+<title>ScoreFolio</title>
+<link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./service.css"><link rel="stylesheet" href="./songbooks.css"><link rel="stylesheet" href="./library.css"><link rel="stylesheet" href="./editor.css"><link rel="stylesheet" href="./workspace.css"><link rel="stylesheet" href="./workflow.css">
+</head>
+<body>
+<main>
+<div class="app-menu" id="app-menu" inert>
+  <div class="menu-triggers" role="group" aria-label="명령 메뉴">
+    <button data-menu="file-menu" aria-haspopup="menu" aria-controls="file-menu" aria-expanded="false">파일</button>
+    <button data-menu="edit-menu" aria-haspopup="menu" aria-controls="edit-menu" aria-expanded="false" data-document-command>편집</button>
+    <button data-menu="view-menu" aria-haspopup="menu" aria-controls="view-menu" aria-expanded="false">보기</button>
+    <button data-menu="tools-menu" aria-haspopup="menu" aria-controls="tools-menu" aria-expanded="false">도구</button>
+    <button data-menu="help-menu" aria-haspopup="menu" aria-controls="help-menu" aria-expanded="false">도움말</button>
+  </div>
+  <nav aria-label="작업 공간"><button data-nav="service">악보집</button><button data-nav="library">곡 라이브러리</button></nav>
+  <div id="file-menu" class="app-commands entry-menu" popover role="menu" aria-label="파일">
+    <button role="menuitem" data-command="create">새 악보집 <kbd>Ctrl+N</kbd></button>
+    <button role="menuitem" data-command="books">악보집 목록</button>
+    <button role="menuitem" data-command="library">곡 라이브러리 열기</button>
+    <button role="menuitem" data-command="songPicker" data-document-command>곡 추가</button>
+    <button role="menuitem" data-command="importSong" data-document-command>파일을 새 곡으로 가져오기</button>
+    <button role="menuitem" data-command="importPages" data-document-command>파일을 새 페이지로 가져오기</button>
+    <button role="menuitem" data-command="importCanvas" data-document-command data-page-command>현재 페이지에 파일 삽입</button>
+    <button role="menuitem" data-command="properties" data-document-command>악보집 정보</button>
+    <button role="menuitem" data-command="save" data-document-command>저장 <kbd>Ctrl+S</kbd></button>
+    <button role="menuitem" data-command="preview" data-document-command data-page-command>PDF 미리보기</button>
+    <button role="menuitem" data-command="export" data-document-command>PDF 내보내기</button>
+    <button id="settings" role="menuitem" data-command="backup">백업 및 복원</button>
+  </div>
+  <div id="edit-menu" class="app-commands entry-menu" popover role="menu" aria-label="편집">
+    <button role="menuitem" data-edit="undo">실행 취소 <kbd>Ctrl+Z</kbd></button>
+    <button role="menuitem" data-edit="redo">다시 실행 <kbd>Ctrl+Y</kbd></button>
+    <button role="menuitem" data-edit="copy">복사 <kbd>Ctrl+C</kbd></button>
+    <button role="menuitem" data-edit="paste">붙여넣기 <kbd>Ctrl+V</kbd></button>
+    <button role="menuitem" data-edit="delete">삭제 <kbd>Delete</kbd></button>
+  </div>
+  <div id="view-menu" class="app-commands entry-menu" popover role="menu" aria-label="보기">
+    <button role="menuitem" data-command="outline" data-document-command>곡·페이지 패널</button>
+    <button role="menuitem" data-command="inspector" data-document-command>속성 패널</button>
+    <button role="menuitem" data-command="fit" data-document-command data-page-command>페이지 맞춤</button>
+    <button role="menuitem" data-command="fitWidth" data-document-command data-page-command>너비 맞춤</button>
+    <button role="menuitem" data-command="pan" data-document-command data-page-command>화면 이동</button>
+    <button role="menuitemradio" data-theme="system">시스템 테마</button>
+    <button role="menuitemradio" data-theme="light">밝은 테마</button>
+    <button role="menuitemradio" data-theme="dark">어두운 테마</button>
+  </div>
+  <div id="tools-menu" class="app-commands entry-menu" popover role="menu" aria-label="도구">
+    <button id="chords" role="menuitem" data-command="chords">조옮김 계산기</button>
+    <button role="menuitem" data-command="cover" data-document-command>표지 추가</button>
+    <button role="menuitem" data-command="pageActions" data-document-command>페이지 관리</button>
+  </div>
+  <div id="help-menu" class="app-commands entry-menu" popover role="menu" aria-label="도움말">
+    <button role="menuitem" data-command="shortcuts">키보드 단축키</button>
+    <button id="app-update" role="menuitem" aria-haspopup="dialog">앱 업데이트<small id="update-available" hidden>새 버전 있음</small></button>
+  </div>
+</div>
+<header inert>
+  <div class="document-heading">
+    <button type="button" id="back-to-books" aria-label="악보집 목록으로" title="악보집 목록으로" hidden><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <h1 id="heading">악보집</h1><span id="document-date" class="muted" hidden></span>
+  </div>
+  <div class="actions">
+    <button id="document-info" aria-label="악보집 정보" title="악보집 정보" hidden>정보</button>
+    <button id="preview-book" hidden>악보집 미리보기</button>
+    <button id="create" class="primary">새 악보집</button>
+    <button id="save" class="primary" aria-keyshortcuts="Control+S" hidden>악보집 저장</button>
+  </div>
+</header>
+<section inert id="service-view">
+  <div id="service-home" class="service-home"><div id="service-current"></div><div id="songbooks"></div></div>
+  <div id="workspace" hidden>
+    <div class="workspace-panels">
+      <aside class="outline" id="workspace-outline" aria-label="악보집 탐색">
+        <div class="outline-tabs" role="tablist" aria-label="악보집 구성">
+          <button id="songs-tab" role="tab" aria-controls="song-import-zone" aria-selected="true" data-tab="songs">곡 순서</button>
+          <button id="pages-tab" role="tab" aria-controls="page-outline" aria-selected="false" tabindex="-1" data-tab="pages">페이지</button>
+        </div>
+        <section id="song-import-zone" role="tabpanel" aria-labelledby="songs-tab">
+          <button id="add-song" aria-label="곡 추가">곡 추가</button>
+          <div id="entries" role="group" aria-label="곡 순서" tabindex="-1"></div>
+          <p class="outline-empty muted">추가된 곡이 없습니다.</p>
+          <div class="file-drop-hint" aria-hidden="true">여기에 놓아 새 곡 추가</div>
+        </section>
+        <section id="page-outline" role="tabpanel" aria-labelledby="pages-tab" hidden>
+          <div class="page-outline-actions"><button id="page-actions">페이지 관리</button><span id="selection-count" class="muted" aria-live="polite"></span></div>
+          <div id="pages" role="group" aria-label="페이지" aria-haspopup="menu" aria-controls="page-menu" aria-keyshortcuts="Shift+F10" tabindex="-1"></div>
+          <div id="pages-drop-hint" class="file-drop-hint" aria-hidden="true" hidden></div>
+        </section>
+      </aside>
+      <div class="panel-splitter" id="outline-splitter" role="separator" aria-orientation="vertical" aria-label="곡·페이지 패널 너비" tabindex="0"></div>
+      <div class="editing">
+        <div id="editor"></div>
+        <div id="empty-start" hidden><h2>첫 곡을 추가하세요</h2><div class="row"><button id="find-first" class="primary">라이브러리에서 찾기</button><button id="import-first">파일 가져오기</button></div><p class="muted">PDF 또는 이미지를 여기에 놓아도 됩니다.</p></div>
+        <div id="page-drop-hint" class="file-drop-hint" aria-hidden="true"></div>
+      </div>
+      <div class="panel-splitter" id="inspector-splitter" role="separator" aria-orientation="vertical" aria-label="속성 패널 너비" tabindex="0"></div>
+      <aside class="properties" id="workspace-inspector" aria-label="속성">
+        <div class="inspector-heading"><h2>속성</h2><select id="properties-scope" aria-label="속성 범위"><option value="page">현재 페이지</option><option value="document">악보집 정보</option></select><button id="close-inspector" aria-label="속성 닫기" title="속성 닫기">×</button></div>
+        <div id="metadata"></div><div id="page-properties"><div id="editor-options" hidden></div><div id="page-fields"></div></div>
+      </aside>
+    </div>
+  </div>
+</section>
 <section inert id="library-view" hidden><div id="songs"></div></section>
-<footer><div id="update-notice" hidden><span id="update-notice-message" role="status"></span><button id="update-details" aria-haspopup="dialog">업데이트 보기</button><button id="update-later">나중에</button></div><span id="status" role="status" aria-live="polite">라이브러리를 여는 중…</span></footer></main>
-<dialog id="modal" aria-labelledby="modal-heading"><div id="modal-body"></div></dialog><script type="module" src="./shell.mjs"></script></body></html>
+<footer class="app-status">
+  <div id="update-notice" hidden><span id="update-notice-message" role="status"></span><button id="update-details" aria-haspopup="dialog">업데이트 보기</button><button id="update-later">나중에</button></div>
+  <div class="status-line">
+    <span id="save-state" hidden></span><span id="status" role="status" aria-live="polite">라이브러리를 여는 중…</span>
+    <span id="page-state" hidden></span><div id="editor-view-controls" hidden></div>
+  </div>
+</footer>
+</main>
+<dialog id="modal" aria-labelledby="modal-heading"><div id="modal-body"></div></dialog>
+<script type="module" src="./shell.mjs"></script>
+</body>
+</html>

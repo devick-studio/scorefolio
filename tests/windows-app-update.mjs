@@ -1,3 +1,4 @@
+import {command} from './windows-redesign-helpers.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -15,11 +16,17 @@ try {
   const errors=[];
   win.on('pageerror',error=>errors.push(error.message));
   const button=(name,scope=win)=>scope.getByRole('button',{name,exact:typeof name==='string'});
-  const launcher=button(/^앱 업데이트/);
+  const launcher=win.getByRole('menuitem',{name:/^앱 업데이트/});
+  const openUpdate=()=>command(win,'도움말',/^앱 업데이트/);
+  const updateLabel=async()=>{
+    await button('도움말').click();
+    await launcher.getByText('새 버전 있음').waitFor();
+    await win.keyboard.press('Escape');
+  };
   const update=win.getByRole('dialog',{name:'앱 업데이트',exact:true});
   const notice=win.locator('#update-notice');
 
-  await launcher.click();
+  await openUpdate();
   await update.getByText(/설치된 .*앱에서/).waitFor();
   assert.equal(await button('업데이트 확인',update).count(),0);
   await button('닫기',update).click();
@@ -77,7 +84,7 @@ try {
     });
   });
   await win.reload();
-  await launcher.click();
+  await openUpdate();
   await button('업데이트 확인',update).click();
   await update.getByRole('alert').getByText('연결 실패').waitFor();
   await button('다시 시도',update).click();
@@ -93,35 +100,35 @@ try {
   await name.fill('업데이트 전에 편집');
   await button('나중에',notice).click();
   await notice.waitFor({state:'hidden'});
-  await launcher.getByText('새 버전 있음').waitFor();
+  await updateLabel();
   await win.reload();
-  await launcher.getByText('새 버전 있음').waitFor();
+  await updateLabel();
   assert.equal(await notice.isVisible(),false);
   await app.evaluate(()=>globalThis.updateGuiTest.send('available',{version:'1.8.0'}));
   await notice.getByText(/1\.8\.0/).waitFor();
   await app.evaluate(()=>globalThis.updateGuiTest.send('available',{version:'1.7.0'}));
   await notice.waitFor({state:'hidden'});
 
-  await button('백업 및 복원').click();
+  await command(win,'파일','백업 및 복원');
   const backup=win.getByRole('dialog',{name:'백업 및 복원',exact:true});
   await button('전체 라이브러리 백업',backup).waitFor();
   await button('닫기',backup).click();
 
-  await launcher.click();
+  await openUpdate();
   await button('다운로드',update).click();
   await update.getByRole('progressbar',{name:'다운로드 진행률'}).waitFor();
   assert.equal(await update.getByRole('progressbar').getAttribute('value'),'37');
   await app.evaluate(()=>globalThis.updateGuiTest.finishDownload());
   await update.getByRole('alert').getByText('다운로드 실패').waitFor();
   await win.reload();
-  await launcher.click();
+  await openUpdate();
   await button('다시 시도',update).click();
   await update.getByRole('progressbar').waitFor();
   await button('닫기',update).click();
   await app.evaluate(()=>globalThis.updateGuiTest.finishDownload());
 
-  await button('새 곡 추가').click();
-  await launcher.click();
+  await command(win,'파일','파일을 새 곡으로 가져오기');
+  await openUpdate();
   await button('재시작하여 설치',update).click();
   await update.getByRole('alert').getByText(/진행 중인 작업/).waitFor();
   assert.equal(await app.evaluate(()=>globalThis.updateGuiTest.installs),0);
@@ -129,9 +136,10 @@ try {
   await app.evaluate(()=>globalThis.updateGuiTest.closeFilePicker());
 
   await app.evaluate(()=>{globalThis.updateGuiTest.rejectDraft=true;});
+  await button('악보집 정보').click();
   await name.fill('최신 변경을 보존할 악보집');
   await win.locator('#status').getByText(/초안 저장 실패/).waitFor();
-  await launcher.click();
+  await openUpdate();
   await button('재시작하여 설치',update).click();
   await update.getByRole('alert').getByText(/초안 저장/).waitFor();
   assert.equal(await app.evaluate(()=>globalThis.updateGuiTest.installs),0);
@@ -147,7 +155,7 @@ try {
   }));
   assert.equal((await installed()).draft.title,'최신 변경을 보존할 악보집');
   await win.reload();
-  await launcher.click();
+  await openUpdate();
   await update.getByRole('alert').getByText('설치 파일이 없습니다.').waitFor();
   assert.equal(await button('다운로드',update).count(),0);
   await button('다시 시도',update).click();
@@ -159,7 +167,7 @@ try {
   await button('재시작하여 설치',update).click();
   await update.getByRole('alert').getByText('설치를 시작하지 못했습니다.').waitFor();
   await win.reload();
-  await launcher.click();
+  await openUpdate();
   await button('다운로드',update).waitFor();
   await app.evaluate(()=>{globalThis.updateGuiTest.installFailure=null;});
   await button('다시 시도',update).press('Enter');

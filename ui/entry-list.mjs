@@ -1,4 +1,4 @@
-import {button,el,handle} from './controls.mjs';
+import {button,el,finishOutsideAppMenu,handle} from './controls.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
 import {pageDragType} from './page-list.mjs';
 
@@ -32,7 +32,7 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
     let composing=false;
     input.addEventListener('compositionstart',()=>{composing=true;});
     input.addEventListener('compositionend',()=>{composing=false;});
-    input.onblur=finish;
+    input.onblur=event=>finishOutsideAppMenu(event,finish);
     input.onkeydown=handle(event=>{
       if(composing||event.isComposing||event.keyCode===229||!['Enter','Escape'].includes(event.key))return;
       event.preventDefault();

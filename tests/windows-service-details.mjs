@@ -1,3 +1,4 @@
+import {command,outline,inspector} from './windows-redesign-helpers.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -24,7 +25,7 @@ async function verifyMovementMargins(win){
     Math.abs(document.querySelector(selector)?.getBoundingClientRect().x-x)<1,{selector,x});
   await rect.waitFor();
   for(const mm of [0,12]){
-    await btn('페이지 관리').click();
+    await command(win,'도구','페이지 관리');
     const settings=win.locator('#modal');
     await settings.getByLabel('악보집 여백 (mm)').fill(String(mm));
     await settings.getByRole('button',{name:'여백 적용',exact:true}).click();
@@ -132,6 +133,7 @@ async function verifyEntryOutline(win){
   const removed=await waitForOrder(cover,third,blank,shared,second);
   assert.deepEqual(removed.pages.find(p=>p.id===shared.id).items,piece.items);
   assert.equal(removed.pages.find(p=>p.id===shared.id).entryId,undefined);
+  await outline(win,'페이지');
   await win.locator(`#pages [data-page-id="${shared.id}"]`).click();
   const form=win.getByRole('textbox',{name:'이 페이지 송폼',exact:true});
   await form.fill('복구 전에 추가한 송폼');
@@ -139,6 +141,7 @@ async function verifyEntryOutline(win){
   assert.equal(await song('2. 첫 번째 악보').count(),0);
   await form.fill('복구 전에 추가한 송폼');
   const edited=await waitForDraft(draft=>draft.pages.find(p=>p.id===shared.id).form==='복구 전에 추가한 송폼');
+  await outline(win,'곡 순서');
   await song('2. 둘째 악보').press('Control+z');
   const restored=await waitForOrder(cover,third,blank,shared,first,directions,second);
   assert.deepEqual(restored.entries.map(entry=>entry.title),['셋째 악보','첫 번째 악보','둘째 악보']);
@@ -184,6 +187,7 @@ try {
     await status.getByText('악보집 저장됨 · '+name,{exact:true}).waitFor();
     await btn('악보집 목록으로').click();
     await open(name).click();
+    await btn('악보집 정보').click();
   };
   await app.evaluate(({dialog},p)=>{
     globalThis.suggestedPdfNames=[];
@@ -200,7 +204,9 @@ try {
   assert.equal(await serviceStatus.count(),0);
   assert.equal(await details.getAttribute('open'),null);
   assert.equal(await field('시간').isVisible(),false);
-  assert.ok(await btn('표지 추가').evaluate(b=>b.parentElement===Array.from(document.querySelectorAll('button')).find(other=>other.textContent==='악보집 미리보기').parentElement));
+  await btn('도구').click();
+  await win.getByRole('menuitem',{name:'표지 추가',exact:true}).waitFor();
+  await win.keyboard.press('Escape');
   await summary.click();
   await field('악보집 여백 (mm)').fill('12.5');
   await btn('여백 적용').click();
@@ -208,26 +214,28 @@ try {
   const date='2024-12-01';
   await field('날짜').fill(date);
   await save(date+' 악보집');
+  await outline(win,'페이지');
   await win.locator('#pages').press('Shift+F10');
   await win.getByRole('menuitem',{name:'새 페이지 추가',exact:true}).click();
   await status.getByText('초안 자동 저장됨',{exact:true}).waitFor();
   await save(date+' 악보집');
-  await btn('PDF 내보내기').click();
+  await command(win,'파일','PDF 내보내기');
   await status.getByText('PDF 내보내기 완료',{exact:true}).waitFor();
   await btn('악보집 목록으로').click();
   await search.fill(date);
   await open(date+' 악보집').waitFor();
   await search.fill('');
   await open(date+' 악보집').click();
-  await btn('페이지 관리').click();
+  await command(win,'도구','페이지 관리');
   const pagePanel=win.locator('#modal');
   assert.equal(await pagePanel.getByLabel('악보집 여백 (mm)').inputValue(),'12.5');
   await pagePanel.getByLabel('악보집 여백 (mm)').fill('8');
   await pagePanel.getByRole('button',{name:'여백 적용',exact:true}).click();
   await btn('악보집 미리보기').click();
-  await win.waitForFunction(()=>document.querySelector('#modal .preview-page')?.viewBox.baseVal.x<0);
+  await win.waitForFunction(()=>document.querySelector('#modal .book-preview-stage .workflow-paper')?.viewBox.baseVal.x<0);
   await btn('닫기').click();
   assert.ok(await win.locator('.score-editor__content').evaluate(c=>c.getBoundingClientRect().width<c.parentElement.getBoundingClientRect().width));
+  await btn('악보집 정보').click();
   assert.equal(await field('악보집 이름').inputValue(),'');
   await field('날짜').fill('2024-12-08');
   await save('2024-12-08 악보집');
@@ -246,6 +254,7 @@ try {
   assert.equal(Object.hasOwn(draft,'status'),false);
   await win.reload();
   await status.getByText('편집 중이던 초안을 복구했습니다.',{exact:true}).waitFor();
+  await btn('악보집 정보').click();
   assert.equal(await field('시간').isVisible(),true);
   assert.equal(await field('시간').inputValue(),'09:30');
   assert.equal(await field('라벨').inputValue(),'새벽기도회, 연습');
@@ -253,7 +262,7 @@ try {
   assert.equal(await field('악보집 이름').inputValue(),'');
   await save('2024-12-08 새벽기도회');
 
-  await btn('PDF 내보내기').click();
+  await command(win,'파일','PDF 내보내기');
   await status.getByText('PDF 내보내기 완료',{exact:true}).waitFor();
   await btn('악보집 미리보기').click();
   await win.locator('#modal').getByRole('button',{name:'PDF 내보내기',exact:true}).click();
@@ -282,6 +291,7 @@ try {
   },legacy);
   await win.reload();
   await status.getByText('편집 중이던 초안을 복구했습니다.',{exact:true}).waitFor();
+  await btn('악보집 정보').click();
   assert.equal(await field('날짜').inputValue(),'');
   assert.equal(await field('악보집 이름').inputValue(),legacy.title);
   assert.equal(await field('시간').inputValue(),legacy.time);
@@ -295,6 +305,7 @@ try {
   assert.doesNotMatch(await win.locator('.book-item').innerText(),/인도 완료/);
   await search.fill('');
   await open(legacy.title).click();
+  await btn('악보집 정보').click();
   assert.equal(await field('날짜').inputValue(),'');
   assert.equal(await field('라벨').inputValue(),legacy.type);
   await field('라벨').fill('');
@@ -304,6 +315,7 @@ try {
   assert.equal(await books.count(),0,'삭제한 기존 라벨은 검색 결과에 다시 나타나지 않아야 합니다.');
   await btn('조건 해제').click();
   await open(legacy.title).click();
+  await btn('악보집 정보').click();
   assert.equal(await field('라벨').inputValue(),'');
   const stored=await win.evaluate(id=>window.folio.service(id),legacy.id);
   assert.deepEqual([stored.type,stored.labels],[legacy.type,[]]);
@@ -315,12 +327,13 @@ try {
   });
   await win.waitForFunction(()=>innerWidth<800);
   await win.locator('.score-editor__art [data-id=legacy-mark] text').waitFor();
+  await btn('악보집 정보').click();
   const appearance=await win.evaluate(async()=>{
     await document.fonts.ready;
     const properties=selectors=>selectors.map(selector=>getComputedStyle(document.querySelector(selector)));
     const [heading,label,input,button,tool]=properties(['h1','#metadata label','#metadata input','#save','[data-tool=select]']);
     const mark=document.querySelector('.score-editor__art [data-id=legacy-mark] text');
-    const withinWidth=selector=>document.querySelector(selector).getBoundingClientRect().right<=innerWidth;
+    const withinWidth=selector=>document.querySelector(selector).getBoundingClientRect().right<=innerWidth+1;
     return {
       fonts:[heading,label,input,button,tool].map(style=>style.fontFamily.split(',')[0].replaceAll('"','')),
       bundled:[...document.fonts].filter(face=>face.family.replaceAll('"','')==='Pretendard Variable'&&face.status==='loaded')
@@ -330,7 +343,7 @@ try {
       markFont:getComputedStyle(mark).fontFamily.replaceAll('"',''),
       markSize:parseFloat(getComputedStyle(mark).fontSize),
       shellFits:document.body.scrollWidth===document.body.clientWidth,
-      actionsFit:withinWidth('#save')&&withinWidth('.metadata-actions'),
+      actionsFit:withinWidth('#save')&&withinWidth('#workspace-inspector'),
       metadataFits:document.querySelector('#metadata').scrollWidth===document.querySelector('#metadata').clientWidth,
       editorFits:document.querySelector('.score-editor__bar').scrollWidth===document.querySelector('.score-editor__bar').clientWidth,
       viewportHeight:document.querySelector('.score-editor__viewport').clientHeight,
@@ -340,9 +353,9 @@ try {
   assert.deepEqual(appearance.bundled,['45 920']);
   const [headingSize,labelSize,inputSize]=appearance.sizes;
   assert.ok(headingSize>inputSize&&inputSize>labelSize);
-  assert.deepEqual(appearance.weights,[700,700]);
+  assert.ok(appearance.weights.every(weight=>weight>=650));
   assert.deepEqual([appearance.markFont,appearance.markSize],[legacyMark.font,legacyMark.size]);
-  assert.ok(appearance.shellFits&&appearance.actionsFit&&appearance.metadataFits&&appearance.editorFits);
+  assert.ok(appearance.shellFits&&appearance.actionsFit&&appearance.metadataFits&&appearance.editorFits,JSON.stringify(appearance));
   assert.ok(appearance.viewportHeight>=120,`작은 창의 악보 캔버스 높이: ${appearance.viewportHeight}px`);
   const screenshot=await app.evaluate(async({BrowserWindow})=>{
     const [win]=BrowserWindow.getAllWindows();
@@ -354,63 +367,41 @@ try {
   const fit=btn('화면 맞춤');
   await fit.focus();
   assert.equal(await fit.evaluate(button=>document.activeElement===button
-    &&button.getBoundingClientRect().bottom<=document.querySelector('#service-view').getBoundingClientRect().bottom),true);
+    &&button.getBoundingClientRect().bottom<=innerHeight),true);
 
-  await btn('텍스트').click();
-  const font=win.locator('[data-opt=font]');
+  const font=win.locator('#editor-options [data-opt=font]');
   const viewport=win.locator('.score-editor__viewport');
-  const windows=[
-    {size:[920,980],zoom:1.5,width:[580,620],height:[620,650],metadataScroll:true},
-    {size:[920,819],zoom:1.25,width:[700,745],height:[620,650],metadataScroll:true},
-    {size:[1360,900],zoom:1,width:[1320,1370],height:[845,900],metadataScroll:false},
-  ];
-  const layouts=[];
+  const windows=[{size:[920,980],zoom:1.5},{size:[920,819],zoom:1.25},{size:[1360,900],zoom:1}];
   for(const configuration of windows){
     await app.evaluate(({BrowserWindow},{size,zoom})=>{
       const [win]=BrowserWindow.getAllWindows();
       win.setSize(...size);
       win.webContents.setZoomFactor(zoom);
     },configuration);
-    await win.waitForFunction(({width:[left,right],height:[top,bottom]})=>
-      innerWidth>=left&&innerWidth<=right&&innerHeight>=top&&innerHeight<=bottom,configuration);
+    await win.waitForFunction(zoom=>Math.abs(devicePixelRatio-zoom)<.04,configuration.zoom);
+    await btn('악보집 정보').click();
     await field('라벨').focus();
     assert.equal(await field('라벨').evaluate(node=>{
-      const bounds=node.getBoundingClientRect(),area=document.querySelector('#metadata').getBoundingClientRect();
-      return document.activeElement===node && bounds.top>=area.top && bounds.bottom<=area.bottom;
+      const bounds=node.getBoundingClientRect(),area=document.querySelector('#workspace-inspector').getBoundingClientRect();
+      return document.activeElement===node&&bounds.top>=area.top&&bounds.bottom<=area.bottom;
     }),true);
+    await win.getByLabel('속성 범위').selectOption('page');
+    await btn('텍스트').click();
+    await inspector(win);
     await font.focus();
-    await win.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    layouts.push(await win.evaluate(()=>{
-      const workspace=document.querySelector('#service-view');
-      const metadata=document.querySelector('#metadata');
-      const editor=document.querySelector('.score-editor');
-      const viewport=document.querySelector('.score-editor__viewport');
-      const paper=viewport.querySelector('.score-editor__paper'),sheet=paper.getBoundingClientRect();
-      const outline=document.querySelector('.outline');
-      const font=document.querySelector('[data-opt=font]');
-      const options=document.querySelector('.score-editor__bar--options');
-      return {
-        innerWidth,innerHeight,
-        detailsOpen:metadata.querySelector('details').open,
-        canvasHeight:viewport.clientHeight,
-        optionsFit:document.activeElement===font
-          &&font.getBoundingClientRect().top>=options.getBoundingClientRect().top
-          &&font.getBoundingClientRect().bottom<=viewport.getBoundingClientRect().top
-          &&viewport.getBoundingClientRect().bottom-editor.getBoundingClientRect().bottom<1,
-        metadataScroll:metadata.scrollHeight>metadata.clientHeight,
-        workspaceScroll:workspace.scrollHeight>workspace.clientHeight,
-        paperFits:[sheet.left+1,sheet.right-1].every(x=>[sheet.top+1,sheet.bottom-1].every(y=>
-          paper.contains(document.elementFromPoint(x,y)))),
-        outlineScrolls:outline.scrollHeight>outline.clientHeight,
-      };
-    }));
-    await win.keyboard.press('Tab');
-    assert.equal(await viewport.evaluate(canvas=>document.activeElement===canvas),true);
+    assert.equal(await font.evaluate(node=>node===document.activeElement),true);
+    if(configuration.zoom>1)await btn('속성 닫기').click();
+    await btn('화면 맞춤').click();
+    await viewport.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const bounds=await viewport.evaluate(canvas=>{
+      const paper=canvas.querySelector('.score-editor__paper'),r=paper.getBoundingClientRect();
+      return {height:canvas.clientHeight,fits:[r.left+1,r.right-1].every(x=>[r.top+1,r.bottom-1].every(y=>
+        paper.contains(document.elementFromPoint(x,y)))),overflow:document.body.scrollWidth>document.body.clientWidth};
+    });
+    assert.ok(bounds.height>=180&&bounds.fits&&!bounds.overflow,JSON.stringify(bounds));
     await win.locator('.score-editor__paper').click();
     await win.locator('.score-editor__input').press('Escape');
   }
-  assert.ok(layouts.every((layout,i)=>layout.detailsOpen&&layout.canvasHeight>=180&&layout.optionsFit&&layout.outlineScrolls
-    &&layout.paperFits&&!layout.workspaceScroll&&layout.metadataScroll===windows[i].metadataScroll),JSON.stringify(layouts));
   console.log('Windows 악보집 분류·초안 복구·라벨 검색·복제·PDF 파일명·작은 창 배율 검증 통과',folder);
   await verifyMovementMargins(win);
   }

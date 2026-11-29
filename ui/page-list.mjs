@@ -10,7 +10,7 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
   let destinations=[];
   const menu=el('div',null,'entry-menu');
   menu.id='page-menu';menu.popover='auto';menu.setAttribute('role','menu');menu.setAttribute('aria-label','페이지 작업');
-  host.after(menu);
+  document.body.append(menu);
   function closeMenu(){
     menu.hidePopover();menuSource.focus({preventScroll:true});
   }

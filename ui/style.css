@@ -6,21 +6,50 @@
 }
 :root {
   --ui-font: "Pretendard Variable","Segoe UI","Malgun Gothic",sans-serif;
-  --ink: #29354a;
-  --muted: #566478;
-  --surface: #f7f8fa;
-  --rail-surface: #eef1f7;
-  --paper: #fff;
-  --line: #d8dfea;
-  --control-line: #8793a7;
-  --hover: #edf0f5;
-  --accent: #425da5;
-  --accent-ink: #344978;
-  --accent-surface: #dfe6f6;
-  --error: #943522;
-  font: 400 14px/1.55 var(--ui-font);
+  font: 400 13px/1.54 var(--ui-font);
   color: var(--ink);
   background: var(--surface);
+  --ink: #191f2a;
+  --muted: #505a6b;
+  --surface: #f8f9fb;
+  --rail-surface: #edf1f7;
+  --paper: #fff;
+  --sheet: #fff;
+  --chrome: #f4f5f7;
+  --canvas: #e9edf2;
+  --line: #d8dde5;
+  --control-line: #818b9c;
+  --hover: #eef1f6;
+  --accent: #234d95;
+  --accent-hover: #193f7e;
+  --accent-ink: #234d95;
+  --accent-surface: #e8effc;
+  --focus: #245fc1;
+  --primary-ink: #fff;
+  --error: #a92d36;
+  --control-radius: 4px;
+  --dialog-radius: 8px;
+  color-scheme: light;
+}
+:root[data-effective-theme=dark] {
+  --ink: #f1f3f7;
+  --muted: #b3bdcd;
+  --surface: #1c2028;
+  --rail-surface: #1c2028;
+  --paper: #22262f;
+  --chrome: #191d25;
+  --canvas: #13171e;
+  --line: #363f4f;
+  --control-line: #767f91;
+  --hover: #303744;
+  --accent: #9ebbff;
+  --accent-hover: #b7cdff;
+  --accent-ink: #9ebbff;
+  --accent-surface: #263a5c;
+  --focus: #a9c4ff;
+  --primary-ink: #142136;
+  --error: #f4a7aa;
+  color-scheme: dark;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -42,17 +71,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 button:disabled { opacity: .45; cursor: default; }
 .primary { background: var(--accent); color: var(--paper); border-color: var(--accent); }
 .primary:hover:enabled { background: #43588e; }
-.rail { width: 174px; background: var(--rail-surface); border-inline-end: 1px solid var(--line); padding: 25px 12px 14px; display: flex; flex-direction: column; flex: none; }
-.brand { display: flex; align-items: center; gap: 6px; font-size: 21px; font-weight: 710; letter-spacing: -.035em; line-height: 1.25; white-space: nowrap; margin: 2px 5px 46px; }
-.brandmark { flex: none; }
-.rail button { display: flex; align-items: center; gap: 9px; color: inherit; background: transparent; border: 0; text-align: left; width: 100%; padding: 11px 14px; font-size: 14px; }
-.rail button svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.rail button:where(:hover:enabled) { background: #e7ecf4; }
-.rail nav button { border-inline-start: 3px solid transparent; padding-inline-start: 11px; }
-.rail nav button.active { background: var(--accent-surface); color: var(--accent-ink); border-inline-start-color: var(--accent); }
-.rail nav,.foot { display: grid; gap: 4px; }
-.foot { margin-top: auto; }
-.foot button { font-size: 13px; }
+
 main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 header { min-height: 76px; padding: 12px 25px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); background: var(--paper); }
 h1 { font-size: 26px; font-weight: 700; line-height: 1.25; margin: 0; letter-spacing: -.035em; }
@@ -66,13 +85,7 @@ main>section { flex: 1; min-height: 0; overflow: auto; }
 input:not([type=checkbox]):not([type=color]):not([type=range]),select,textarea { border: 1px solid var(--control-line); border-radius: 5px; padding: 5px 7px; background: var(--paper); max-width: 100%; }
 label.field { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
 label.field :is(input,select,textarea) { font-size: 14px; font-weight: 400; color: var(--ink); }
-.columns { display: flex; flex: 1; min-height: 0; }
 .outline { width: 195px; contain: size; overflow: auto; border-right: 1px solid var(--line); background: var(--surface); padding: 10px; }
-.outline h2 { font-size: 14px; color: var(--muted); }
-.outline-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.outline-heading button { padding: 3px 7px; font-size: 12px; }
-.song-add-actions { display: flex; gap: 4px; }
-#song-add-options { position-area: bottom span-left; margin-block-start: 4px; }
 #song-import-zone, .editing { position: relative; }
 [data-file-drag] :is(#song-import-zone,#pages,.score-editor__viewport) {
   outline: 1px dashed var(--accent);
@@ -101,7 +114,6 @@ label.field :is(input,select,textarea) { font-size: 14px; font-weight: 400; colo
 #song-import-zone:has(#entries:empty) .file-drop-hint { position: static; display: block; visibility: hidden; }
 [data-file-drag] #song-import-zone:has(#entries:empty) .file-drop-hint { visibility: visible; }
 #pages-drop-hint { position: fixed; inset: auto; margin: 0; max-width: min(260px, 50vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.outline .stack { margin: 12px 0 24px; display: grid; gap: 5px; }
 .list-btn { display: block; text-align: left; width: 100%; margin: 3px 0; padding: 7px; }
 .list-btn.current { background: var(--accent-surface); color: var(--accent-ink); border-inline-start: 3px solid var(--accent); padding-inline-start: 5px; }
 #pages { position: relative; display: grid; gap: 5px; padding-block: 4px 12px; }
@@ -178,7 +190,6 @@ dialog .row { margin-top: 8px; }
 .service-name input { width: 100%; }
 .field-optional { color: var(--muted); font-size: 12px; font-weight: 400; }
 .metadata-primary input[type=date] { width: 146px; }
-.metadata-actions { margin-left: auto; }
 .service-details { border-top: 1px solid var(--line); padding-top: 4px; }
 :is(.service-details,.song-settings-details) summary {
   width: fit-content;
@@ -203,14 +214,7 @@ dialog .row { margin-top: 8px; }
 .song-settings-actions { justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 12px; }
 
 @media (max-width: 850px) {
-  .rail { width: 148px; padding: 18px 8px 10px; }
-  .brand { font-size: 18px; margin-bottom: 32px; }
-  .rail button { padding-inline: 10px; }
-  .rail nav button { padding-inline-start: 7px; }
   header { min-height: 60px; padding: 8px 14px; }
   .properties, #page-fields { padding-inline: 10px; }
-  .metadata-actions { margin-left: 0; }
   .outline { width: 155px; padding: 8px; }
-  .outline .stack { margin: 8px 0 16px; }
-  .outline .stack button { word-break: keep-all; }
 }

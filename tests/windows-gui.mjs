@@ -41,7 +41,7 @@ try {
   const home=win.getByRole('navigation').getByRole('button',{name:'악보집',exact:true});
   const books=win.locator('.book-results .book-open');
   const open=name=>button(name+' 열기');
-  const saveState=text=>win.locator('header #save-state').getByText(text,{exact:true});
+  const saveState=text=>win.locator('.app-status #save-state').getByText(text,{exact:true});
   const status=win.locator('#status');
   await button('새 악보집').click();
   await title.fill('통합 검증 예배');
@@ -136,6 +136,7 @@ try {
   await win.getByRole('status').filter({hasText:'시작 실패 재현'}).waitFor();
   assert.equal(await win.locator('#create').evaluate(button=>{button.focus();return document.activeElement===button;}),false);
   await win.getByRole('button',{name:'다시 시도',exact:true}).click();
+  await button('악보집 정보').click();
   await title.waitFor();
   assert.equal(await title.inputValue(),'복구할 초안');
   assert.deepEqual(errors,[]);

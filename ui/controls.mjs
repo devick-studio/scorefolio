@@ -51,3 +51,18 @@ export function pagePreviewKeys(box,previous,next){
 export function row(...children){const r=el('div',null,'row');r.append(...children);return r;}
 export function tags(text){return [...new Set(text.split(',').map(x=>x.trim()).filter(Boolean))];}
 export function svg(){return document.createElementNS('http://www.w3.org/2000/svg','svg');}
+
+export function finishOutsideAppMenu(event,finish){
+  const inMenu=node=>node instanceof Element&&Boolean(node.closest('#app-menu [data-menu],#app-menu .app-commands'));
+  if(!inMenu(event.relatedTarget)){finish();return;}
+  const field=event.currentTarget;
+  const wait=new AbortController();
+  const resume=next=>{
+    if(inMenu(next.target))return;
+    wait.abort();
+    if(next.target!==field&&field.isConnected)finish();
+  };
+  const options={capture:true,signal:wait.signal};
+  document.addEventListener('focusin',resume,options);
+  document.addEventListener('pointerdown',resume,options);
+}

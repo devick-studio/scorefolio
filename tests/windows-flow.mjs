@@ -1,3 +1,4 @@
+import {command,importSong,outline,inspector} from './windows-redesign-helpers.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -55,10 +56,11 @@ try {
     await dialog.waitFor({state:'hidden'});
   }
   await btn('새 악보집').click();await win.getByLabel('악보집 이름',{exact:true}).fill('주일 통합예배');
-  await btn('PDF 내보내기').click();
+  await command(win,'파일','PDF 내보내기');
   await win.getByRole('status').getByText('내보낼 페이지를 추가하세요.').waitFor();
   const warning=await win.locator('#status').evaluate(node=>getComputedStyle(node).color);
-  await btn('새 곡 추가').click();
+  await importSong(win);
+  await outline(win,'페이지');
   await win.locator('#pages button').nth(1).waitFor();
   await win.locator('.score-editor__art image').waitFor();
   const select=btn('선택');
@@ -66,13 +68,13 @@ try {
   await select.press('Tab');
   const appearance=await win.evaluate(()=>{
     const style=selector=>getComputedStyle(document.querySelector(selector));
-    const rail=style('.rail'), save=style('#save'), focus=style('.score-editor :focus-visible');
+    const rail=style('#workspace-outline'), save=style('#save'), focus=style('.score-editor :focus-visible');
     const paper=style('.score-editor__paper');
-    const selection=['[data-nav].active','#entries .current','#pages .current','[data-tool][aria-pressed=true]']
+    const selection=['#entries .current','#pages .current','[data-tool][aria-pressed=true]']
       .map(style).map(({backgroundColor,color,borderLeftColor})=>({backgroundColor,color,borderLeftColor}));
     return {
       rail:rail.backgroundColor,
-      railTitle:style('.brand').color,
+      railTitle:style('#workspace-outline').color,
       workbench:style('.score-editor__viewport').backgroundColor,
       save:save.backgroundColor,
       saveText:save.color,
@@ -112,7 +114,7 @@ try {
   });
   assert.ok(railFocus.visible&&railFocus.width>=2&&blue(railFocus.color)&&contrast(railFocus.color,appearance.rail)>=3);
   await btn('펜').click();
-  const paletteTrigger=win.locator('#editor').getByRole('group',{name:'빠른 색상',exact:true})
+  const paletteTrigger=win.locator('#editor-options').getByRole('group',{name:'빠른 색상',exact:true})
     .getByRole('button',{pressed:true});
   await paletteTrigger.click();
   const chooseColors=win.getByRole('dialog',{name:'빠른 색상 바꾸기',exact:true});
@@ -146,6 +148,7 @@ try {
   assert.equal(await paletteTrigger.evaluate(node=>document.activeElement===node),true);
   assert.equal(await btn('펜').getAttribute('aria-pressed'),'true');
   assert.equal(await win.locator('#editor svg image').count(),1);
+  await btn('선택').click();
   await win.getByLabel('이 페이지 송폼').fill('A×2 → C');
   await btn('곡 전체에 적용').click();await btn('2쪽 · A×2 → C').click();
   await win.getByLabel('이 페이지 송폼').fill('C [목소리로]');
@@ -222,7 +225,7 @@ try {
   await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('악보집 저장됨'));
   await btn('악보집 목록으로').click();
   await btn('주일 통합예배 열기').click();
-  await btn('PDF 내보내기').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('PDF 내보내기 완료'));
+  await command(win,'파일','PDF 내보내기');await win.waitForFunction(()=>document.getElementById('status').textContent.includes('PDF 내보내기 완료'));
   assert.equal((await PDFDocument.load(await fs.readFile(output))).getPageCount(),2);
   await btn('곡 라이브러리').click();await btn('곡 선택 input').click();await btn('버전 설정').click();
   await win.getByLabel('버전 이름').fill('첫 예배');await btn('변경 저장').click();
@@ -232,9 +235,9 @@ try {
   await btn('악보집').click();await btn('악보집 목록으로').click();await btn('주일 통합예배 더보기').click();await btn('악보집 복제').click();
   await win.getByLabel('악보집 이름',{exact:true}).fill('다음 예배');
   await btn('악보집 저장').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('악보집 저장됨'));
-  await btn('조옮김 계산기').click();await win.getByLabel('코드 진행').fill('C G/B Am F');
+  await command(win,'도구','조옮김 계산기');await win.getByLabel('코드 진행').fill('C G/B Am F');
   assert.equal(await win.getByLabel('계산 결과').inputValue(),'D A/C♯ Bm G');await btn('닫기').click();
-  await btn('백업 및 복원').click();await btn('전체 라이브러리 백업').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('백업 및 무결성'));
+  await command(win,'파일','백업 및 복원');await btn('전체 라이브러리 백업').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('백업 및 무결성'));
   catalogAtBackup=await win.evaluate(()=>window.folio.list());
   foldersAtBackup=await win.evaluate(()=>window.folio.listFolders());
   assert.deepEqual(foldersAtBackup.map(folder=>folder.name),['다음 달 자료','주일 자료']);
@@ -262,7 +265,7 @@ try {
   });
   assert.ok(thumbFocus.visible&&thumbFocus.width>=2&&blue(thumbFocus.color)&&thumbFocus.shadow==='none',
     `확대 썸네일의 키보드 초점이 보여야 합니다: ${JSON.stringify(thumbFocus)}`);
-  await btn('새 악보집').click();
+  await command(win,'파일',/^새 악보집/);
   await win.getByLabel('악보집 이름',{exact:true}).fill('저장할 이름');
   const savePending=await win.evaluate(()=>{
     const save=document.querySelector('#save');
@@ -295,6 +298,8 @@ try {
   await win.getByRole('combobox',{name:'폴더',exact:true}).selectOption({label:'주일 자료'});
   await win.getByRole('button',{name:'주일 통합예배 열기',exact:true}).click();
   await reopened.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(920,640));
+  await win.waitForFunction(()=>innerWidth<=920);
+  await inspector(win);
   await win.getByRole('button',{name:'송폼·키 서식',exact:true}).click();
   const form=win.getByRole('group',{name:'송폼',exact:true});
   const key=win.getByRole('group',{name:'표시 키',exact:true});
@@ -313,9 +318,11 @@ try {
   }
   await win.keyboard.press('Escape');
   await win.keyboard.press('Escape');
-  await btn('새 악보집').click();
+  await command(win,'파일',/^새 악보집/);
+  await outline(win,'페이지');
   await win.locator('#pages').click({button:'right'});
   await win.getByRole('menuitem',{name:'새 페이지 추가',exact:true}).click();
+  await inspector(win);
   await btn('송폼·키 서식').click();
   assert.equal(await form.getByRole('button',{name:'자두색',exact:true}).isVisible(),true);
   assert.equal(await form.getByRole('button',{name:'진한 빨강',exact:true}).isVisible(),true);
@@ -336,7 +343,7 @@ try {
     dialog.showSaveDialog=async()=>({canceled:false,filePath:paths.reprint});
   },{destination,portable,reprint});
   await button('악보집').click();assert.equal(await win.locator('.book-results .book-open').count(),0);
-  await button('백업 및 복원').click();await button('다른 폴더로 복원').click();
+  await command(win,'파일','백업 및 복원');await button('다른 폴더로 복원').click();
   await win.waitForFunction(()=>document.querySelector('#status').textContent.includes('전환했습니다'));
   assert.deepEqual(await win.evaluate(()=>window.folio.list()),catalogAtBackup);
   assert.deepEqual(await win.evaluate(()=>window.folio.listFolders()),foldersAtBackup);
@@ -348,7 +355,7 @@ try {
   assert.equal(restoredHash,source);
   await button('악보집').click();
   await button('주일 통합예배 열기').click();
-  await button('PDF 내보내기').click();await win.waitForFunction(()=>document.querySelector('#status').textContent.includes('PDF 내보내기 완료'));
+  await command(win,'파일','PDF 내보내기');await win.waitForFunction(()=>document.querySelector('#status').textContent.includes('PDF 내보내기 완료'));
   assert.deepEqual(await pageHashes(reprint),await pageHashes(output));
   console.log('독립 Windows 앱 프로필 복원 · 원본 SHA-256, 편곡 버전과 악보집, 빈 폴더와 배정, 출력 각 페이지 픽셀 일치');
 } finally {await fresh.close();}
