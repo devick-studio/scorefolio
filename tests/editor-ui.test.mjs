@@ -498,9 +498,16 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
 
     await show(null);
 
-    await t.test('Shift로 악보의 변 핸들을 드래그하면 이미지의 해당 변을 자른다',async()=>{
-      await show({...initial,id:'shift-crop'});
+    await t.test('Shift로 악보의 변 핸들을 안팎으로 드래그하면 자른 악보와 연결 마킹을 복구한다',async()=>{
+      const linked={id:'cropped-mark',kind:'pen',parentId:'sample',size:4,points:[[92,45],[97,45]]};
+      const items=[...initial.items,linked];
+      await show({...initial,id:'shift-crop',items});
       await score.waitFor();
+      const markPoint=await at(438.4,320);
+      const hitMark=async expected=>win.waitForFunction(({x,y,expected})=>{
+        return (document.elementFromPoint(x,y)?.closest('[data-id]')?.dataset.id==='cropped-mark')===expected;
+      },{...markPoint,expected});
+      await hitMark(true);
       await click(280,340);
       await win.keyboard.down('Shift');
       try { await drag(460,340,380,360); }
@@ -509,8 +516,25 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.ok(Math.abs(cropped.w-280)<2);
       assert.ok(Math.abs(cropped.crop.w-(280/360*100))<1);
       assert.deepEqual([cropped.x,cropped.y,cropped.h],[100,140,400]);
+      await hitMark(false);
+      await win.keyboard.down('Shift');
+      try { await drag(cropped.x+cropped.w,340,500,350); }
+      finally { await win.keyboard.up('Shift'); }
+      const [restored,restoredMark]=(await current()).items;
+      assert.deepEqual(restored.crop,{x:0,y:0,w:100,h:100});
+      assert.ok(Math.abs(restored.w-360)<1e-8);
+      assert.deepEqual(restoredMark,linked);
+      await hitMark(true);
+      assert.match(await win.evaluate(()=>statuses.at(-1)),/복원/);
       await button('실행 취소').click();
-      assert.deepEqual((await current()).items,initial.items);
+      assert.deepEqual((await current()).items,[cropped,linked]);
+      await hitMark(false);
+      await button('다시 실행').click();
+      assert.deepEqual((await current()).items,[restored,linked]);
+      await hitMark(true);
+      await button('실행 취소').click();
+      await button('실행 취소').click();
+      assert.deepEqual((await current()).items,items);
     });
 
     const edgeScore={...initial.items[0],x:20,y:200,w:60,h:80};

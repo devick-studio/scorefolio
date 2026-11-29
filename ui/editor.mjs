@@ -267,7 +267,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     note.hidden=!page || Boolean(style && !isStroke(mode));
     note.textContent=mode==='crop'?'남길 범위를 드래그하세요.'
       :mode==='pan'?'종이를 드래그해 화면을 이동합니다.'
-      :editingScore?'Shift를 누르고 핸들을 드래그하면 악보를 자릅니다.'
+      :editingScore?'Shift를 누르고 핸들을 드래그해 자르거나 자른 영역을 복원합니다.'
       :isStroke(mode)?'Shift를 누르면 직선을 그립니다.'
       :mode==='erase'?'지울 마킹을 클릭하세요.'
       :selectedIds.size>1?`${selectedIds.size}개 선택 · Ctrl 또는 Shift를 누른 채 클릭해 선택을 바꾸세요.`
@@ -910,7 +910,13 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (!preview || (type==='place' && !event) || (preview.kind==='mask' && !(preview.w>0 && preview.h>0))) return;
     selectedIds=new Set([preview.id]);
     if (type!=='draw' && type!=='place') mode='select';
-    updateItem(preview,type==='crop' || type==='crop-handle'?'악보를 잘랐습니다.':undefined);
+    let message;
+    if (type==='crop' || type==='crop-handle') {
+      const before=sourceCrop(item),after=sourceCrop(preview);
+      message=after.w>before.w+1e-7 || after.h>before.h+1e-7
+        ?'잘라낸 악보 영역을 복원했습니다.':'악보를 잘랐습니다.';
+    }
+    updateItem(preview,message);
     paper.dataset.mode=mode;
     syncControls();
     redrawOverlay();

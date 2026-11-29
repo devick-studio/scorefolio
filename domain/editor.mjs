@@ -42,7 +42,7 @@ function applyCrop(score,left,top,right,bottom) {
   if (left===x && top===y && right===x+w && bottom===y+h) return score;
   const width=(right-left)*score.w/w;
   const height=(bottom-top)*score.h/h;
-  // 자르기 전후에 남은 원본 픽셀의 페이지 위치를 보존한다.
+  // 자르거나 가려진 영역을 복원해도 원본 픽셀의 페이지 위치를 보존한다.
   const center=pagePoint(score,{x:(left+right)/2,y:(top+bottom)/2});
   return {...score,x:center.x-width/2,y:center.y-height/2,w:width,h:height,
     crop:{x:left,y:top,w:right-left,h:bottom-top}};
@@ -65,10 +65,10 @@ export function cropScoreHandle(score,handle,to) {
   const {x,y,w,h}=sourceCrop(score);
   const minWidth=Math.min(w,4*w/score.w);
   const minHeight=Math.min(h,4*h/score.h);
-  const left=handle.includes('w')?clamp(target.x,x,x+w-minWidth):x;
-  const right=handle.includes('e')?clamp(target.x,x+minWidth,x+w):x+w;
-  const top=handle.includes('n')?clamp(target.y,y,y+h-minHeight):y;
-  const bottom=handle.includes('s')?clamp(target.y,y+minHeight,y+h):y+h;
+  const left=handle.includes('w')?clamp(target.x,0,x+w-minWidth):x;
+  const right=handle.includes('e')?clamp(target.x,x+minWidth,score.nativeWidth):x+w;
+  const top=handle.includes('n')?clamp(target.y,0,y+h-minHeight):y;
+  const bottom=handle.includes('s')?clamp(target.y,y+minHeight,score.nativeHeight):y+h;
   return applyCrop(score,left,top,right,bottom);
 }
 

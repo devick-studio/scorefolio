@@ -38,13 +38,35 @@ test('회전된 악보의 모서리 핸들 자르기는 반대편과 원본 좌�
   near(position(cropped,10,100),position(score,10,100));
 });
 
-test('변 핸들 자르기는 한 축만 변경하고 현재 자르기 바깥으로 확장하지 않는다',()=>{
+test('변 핸들 자르기는 한 축만 변경하며 남기는 변과 최소 표시 폭을 유지한다',()=>{
   const cropped=cropScoreHandle(score,'e',position(score,80,40));
   assert.deepEqual(cropped.crop,{x:10,y:20,w:70,h:80});
-  assert.equal(cropScoreHandle(score,'w',position(score,0,60)),score);
   const minimum=cropScoreHandle(score,'w',position(score,120,60));
   assert.equal(minimum.w,4);
   near(position(minimum,110,60),position(score,110,60));
+});
+
+test('Shift 핸들로 자른 변과 모서리를 원본 범위까지 복구해도 회전된 원본 좌표가 고정된다',()=>{
+  const cut={...score,angle:33,w:150,h:100,crop:{x:22,y:17,w:75,h:67}};
+  const cases=[
+    ['w',-5,50,{x:0,y:17,w:97,h:67}],['e',140,50,{x:22,y:17,w:98,h:67}],
+    ['n',50,-5,{x:22,y:0,w:75,h:84}],['s',50,120,{x:22,y:17,w:75,h:83}],
+    ['nw',-5,-5,{x:0,y:0,w:97,h:84}],['se',140,120,{x:22,y:17,w:98,h:83}],
+    ['ne',140,-5,{x:22,y:0,w:98,h:84}],['sw',-5,120,{x:0,y:17,w:97,h:83}],
+  ];
+  for (const [handle,x,y,bounds] of cases) {
+    const restored=cropScoreHandle(cut,handle,position(cut,x,y));
+    assert.deepEqual(restored.crop,bounds,handle);
+    assert.equal(restored.angle,cut.angle);
+    for(const [px,py] of [[0,0],[22,17],[97,84],[120,100]])near(position(restored,px,py),position(cut,px,py));
+  }
+  const corner=cropScoreHandle(cut,'nw',position(cut,-5,-5));
+  const full=cropScoreHandle(corner,'se',position(corner,140,120));
+  assert.deepEqual(full.crop,{x:0,y:0,w:120,h:100});
+  assert.equal(cropScoreHandle(full,'se',position(full,140,120)),full);
+  const halfway=cropScoreHandle(cut,'e',position(cut,108,60));
+  near(halfway.crop,{x:22,y:17});
+  near({x:halfway.crop.w,y:halfway.crop.h},{x:86,y:67});
 });
 
 test('자르기 영역을 회전해 표시한 악보와 A4가 면적으로 겹치는지 판단한다',()=>{
