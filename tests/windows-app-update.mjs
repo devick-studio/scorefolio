@@ -13,6 +13,8 @@ try {
   app=await electron.launch({args:['.'],env});
   const win=await app.firstWindow();
   win.setDefaultTimeout(4500);
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1024,768));
+  await win.waitForFunction(()=>innerWidth===1024);
   const errors=[];
   win.on('pageerror',error=>errors.push(error.message));
   const button=(name,scope=win)=>scope.getByRole('button',{name,exact:typeof name==='string'});
@@ -97,6 +99,7 @@ try {
   await notice.getByText(/1\.7\.0/).waitFor();
   await button('새 악보집').click();
   const name=win.getByLabel('악보집 이름',{exact:true});
+  await button('악보집 정보').click();
   await name.fill('업데이트 전에 편집');
   await button('나중에',notice).click();
   await notice.waitFor({state:'hidden'});

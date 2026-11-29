@@ -4,12 +4,21 @@ on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '다시 빌드할 기존 릴리스 태그'
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+env:
+  RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+
 concurrency:
-  group: windows-release-${{ github.ref }}
+  group: windows-release-${{ inputs.release_tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -26,8 +35,14 @@ jobs:
       - name: 태그 버전 적용
         shell: pwsh
         run: |
-          $version = node scripts/release-assets.mjs version $env:GITHUB_REF_NAME
+          $version = node scripts/release-assets.mjs version $env:RELEASE_TAG
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            git fetch --no-tags --depth=1 origin tag $env:RELEASE_TAG
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            git diff --exit-code "refs/tags/$env:RELEASE_TAG" HEAD -- app domain ui assets package.json package-lock.json README.md
+            if ($LASTEXITCODE) { throw '릴리스 태그와 패키지에 포함될 파일이 다릅니다.' }
+          }
           npm version $version --no-git-tag-version --allow-same-version --ignore-scripts
       - name: Windows 회귀 테스트
         run: node --test --test-concurrency=1 tests/*.test.mjs
@@ -38,9 +53,9 @@ jobs:
       - name: 산출물과 실제 설치·실행·제거 검증
         shell: pwsh
         run: |
-          node scripts/release-assets.mjs verify $env:GITHUB_REF_NAME dist
+          node scripts/release-assets.mjs verify $env:RELEASE_TAG dist
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $version = $env:RELEASE_TAG.Substring(1)
           $installer = (Resolve-Path "dist/ScoreFolio-Setup-$version.exe").Path
           $installRoot = Join-Path $env:RUNNER_TEMP 'ScoreFolio'
           $app = Join-Path $installRoot 'ScoreFolio.exe'

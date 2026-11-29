@@ -41,5 +41,5 @@ export async function prepareDraft(tag, command = gh, digest = artifactDigest) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await prepareDraft(process.env.GITHUB_REF_NAME);
+  await prepareDraft(process.env.RELEASE_TAG ?? process.env.GITHUB_REF_NAME);
 }

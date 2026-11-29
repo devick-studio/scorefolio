@@ -55,7 +55,7 @@ try {
     await btn('만들기').click();
     await dialog.waitFor({state:'hidden'});
   }
-  await btn('새 악보집').click();await win.getByLabel('악보집 이름',{exact:true}).fill('주일 통합예배');
+  await btn('새 악보집').click();await btn('악보집 정보').click();await win.getByLabel('악보집 이름',{exact:true}).fill('주일 통합예배');
   await command(win,'파일','PDF 내보내기');
   await win.getByRole('status').getByText('내보낼 페이지를 추가하세요.').waitFor();
   const warning=await win.locator('#status').evaluate(node=>getComputedStyle(node).color);
@@ -270,6 +270,7 @@ try {
   assert.ok(thumbFocus.visible&&thumbFocus.width>=2&&inkBlue(thumbFocus.color)&&thumbFocus.shadow==='none',
     `확대 썸네일의 키보드 초점이 보여야 합니다: ${JSON.stringify(thumbFocus)}`);
   await command(win,'파일',/^새 악보집/);
+  await btn('악보집 정보').click();
   await win.getByLabel('악보집 이름',{exact:true}).fill('저장할 이름');
   const savePending=await win.evaluate(()=>{
     const save=document.querySelector('#save');
