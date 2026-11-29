@@ -1,8 +1,8 @@
 # ScoreFolio Windows UI/UX 재설계 검토안
 
-2026-11-29 · Phase 1–4 · 사용자 검토 대기
+2026-11-29 · A안 사용자 승인
 
-아래 권장 방향은 설계 제안이다. 검토에서 확정한 규칙은 이후 `docs/DESIGN.md`에 정리하고 `AGENTS.md`에서 참조한다.
+사용자가 2026-11-29에 A안을 승인했다. 공통 규칙은 [디자인 규칙](../../DESIGN.md)에서 관리한다.
 
 - 같은 악보집의 [A 문서 중심형](https://www.figma.com/design/1n0rrplDiwF1KYhuSpvIGq?node-id=4-2), [B 리본형](https://www.figma.com/design/1n0rrplDiwF1KYhuSpvIGq?node-id=4-444), [C 콘티 보드형](https://www.figma.com/design/1n0rrplDiwF1KYhuSpvIGq?node-id=4-897).
 - 권장안의 15개 검토 프레임과 주요 클릭 전환. 새 악보집, 기존 곡 추가, 송폼·표시 키, 형광펜, 다중 페이지, 조옮김, PDF, 라이브러리·이력, 오류 및 좁은 창 화면을 포함한다. [권장 흐름](https://www.figma.com/design/1n0rrplDiwF1KYhuSpvIGq?node-id=2-90) · [클릭 프로토타입 시작](https://www.figma.com/proto/1n0rrplDiwF1KYhuSpvIGq/ScoreFolio?node-id=5-25)
