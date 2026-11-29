@@ -97,6 +97,7 @@ label.field :is(input,select,textarea) { font-size: 14px; font-weight: 400; colo
 }
 [data-file-drag] .file-drop-hint { display: block; }
 #song-import-zone .file-drop-hint { top: 38px; bottom: auto; }
+/* 빈 곡 안내가 나타날 때 페이지 목록이 포인터 아래에서 이동하지 않게 한다. */
 #song-import-zone:has(#entries:empty) .file-drop-hint { position: static; display: block; visibility: hidden; }
 [data-file-drag] #song-import-zone:has(#entries:empty) .file-drop-hint { visibility: visible; }
 #pages-drop-hint { position: fixed; inset: auto; margin: 0; max-width: min(260px, 50vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

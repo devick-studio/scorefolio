@@ -377,9 +377,14 @@ try {
     for(const type of ['dragEnter','dragOver'])await session.send('Input.dispatchDragEvent',{type,...params});
     return (type='drop')=>session.send('Input.dispatchDragEvent',{type,...params});
   }
-  const dropIntoEmpty=await nativeDrag('#pages',.5,second,third);
+  const cancelIntoEmpty=await nativeDrag('#pages',.5,second,third);
   assert.ok(await listHint().isVisible(),'빈 탐색기의 중앙에 파일을 끌어도 안내 영역이 포인터 아래에서 밀리지 않습니다.');
-  await dropIntoEmpty();
+  await session.send('Input.dispatchDragEvent',{type:'dragOver',x:-10,y:-10,
+    data:{items:[],files:[files.get(second.name),files.get(third.name)],dragOperationsMask:1}});
+  await listHint().waitFor({state:'hidden'});
+  await cancelIntoEmpty('dragCancel');
+  assert.equal(await pages().count(),0);
+  await (await nativeDrag('#pages',.5,second,third))();
   let standalone=await draft(next=>next.id!==record.id&&next.pages.length===2);
   assert.deepEqual(standalone.entries,[]);
   assert.deepEqual(standalone.pages.map(page=>[page.shared,page.items[0].nativeWidth]),[[true,75],[true,100]]);
