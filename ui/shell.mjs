@@ -22,7 +22,8 @@ import {$,el,button,field,row,dialog,closeDialog,tags,status,handle,isActionPend
 
 const api=window.folio;
 let catalog={songs:[],services:[],folders:[]}, doc=null,pageId=null,entryId=null,view='service',dirty=false,queue=Promise.resolve(),generation=0;
-let editingService=false,saving=null,returnToEditor=false,failedDraftRevision;
+let editingService=false,saving=null,closingDocument=false,returnToEditor=false,failedDraftRevision;
+let discardingDocument=null;
 let bookListScroll=0,propertiesPage;
 const layout=mountWorkspace();
 const currentPage=()=>doc?.pages.find(p=>p.id===pageId);
@@ -53,7 +54,7 @@ function editSequence(action){
   pageList.focus();
 }
 function pageChanged(page){
-  const i=doc?.pages.findIndex(p=>p.id===page.id);
+  const i=doc?.pages.findIndex(p=>p.id===page.id)??-1;
   if(i<0)return;
   const before=doc.pages[i];
   doc.pages[i]=page;pageList.refreshPage(page);changed();
@@ -70,7 +71,7 @@ function setSaveState(message){
   label.classList.toggle('error',message==='저장 실패');
 }
 function changed({draftSaved=false}={}){
-  if(!doc)return;
+  if(!doc||doc===discardingDocument)return;
   dirty=true;
   setSaveState('변경 사항 있음');
   const revision=++generation,target=doc;
@@ -88,14 +89,20 @@ async function refresh(){
   if(view==='library')library.draw();
   if(editingService)entryList.refreshVersions();
 }
-async function save(){
+function syncSaveControls(){
+  const busy=Boolean(saving)||closingDocument;
+  $('save').disabled=busy;
+  document.querySelector('[data-command=save]').disabled=busy||!editingService;
+}
+async function save({fromClose=false}={}){
+  if(closingDocument&&!fromClose)return;
   editor.flush();
   if(!doc)return;
   const target=doc,revision=generation;
   if(saving){
     if(saving.target===target&&saving.revision===revision)return saving.done;
     await saving.done;
-    if(doc===target)return save();
+    if(doc===target)return save({fromClose});
     return;
   }
   const snapshot=structuredClone(target);
@@ -114,7 +121,7 @@ async function save(){
   queue=write.catch(()=>{});
   const attempt={target,revision};
   saving=attempt;
-  $('save').disabled=true;
+  syncSaveControls();
   setSaveState('저장 중…');
   status('악보집 저장 중…');
   attempt.done=(async()=>{
@@ -131,16 +138,56 @@ async function save(){
       if(current())setSaveState('저장 실패');
       throw error;
     }finally{
-      if(saving===attempt){saving=null;$('save').disabled=false;}
+      if(saving===attempt){saving=null;syncSaveControls();}
     }
   })();
   return attempt.done;
 }
+function askToSave(title){
+  const box=dialog('악보집을 저장할까요?',{showClose:false});
+  let choice='cancel';
+  const decide=option=>{choice=option;closeDialog();};
+  const cancel=button('취소',()=>decide('cancel'));
+  const actions=row(button('저장 안 함',()=>decide('discard')),cancel,button('저장',()=>decide('save'),'primary'));
+  actions.classList.add('document-close-actions');
+  box.append(el('p','「'+title+'」에 저장하지 않은 변경 사항이 있습니다. 저장 안 함을 선택하면 이번 변경 사항이 사라집니다.'),actions);
+  cancel.focus();
+  return new Promise(resolve=>$('modal').addEventListener('close',()=>resolve(choice),{once:true}));
+}
 async function canReplace(){
-  editor.flush();
-  if(dirty && !confirm('현재 악보집을 저장하고 이동할까요? 취소하면 편집을 계속합니다.'))return false;
-  if(dirty)await save();
-  return !dirty;
+  if(closingDocument)return false;
+  closingDocument=true;
+  syncSaveControls();
+  try{
+    editor.flush();
+    if(!doc)return true;
+    if(saving)await saving.done;
+    const target=doc,revision=generation;
+    if(dirty){
+      const choice=await askToSave(serviceDisplayName(target));
+      if(choice==='cancel'||doc!==target||generation!==revision)return false;
+      if(choice==='save'){
+        await save({fromClose:true});
+        if(doc!==target||dirty)return false;
+      }else{
+        discardingDocument=target;
+        document.querySelector('main').inert=true;
+        const clear=queue.then(()=>api.discardDraft(target.id));
+        queue=clear.catch(()=>{});
+        await clear;
+        status('저장하지 않은 변경 사항을 버렸습니다.');
+      }
+    }
+    setDoc(null);
+    return true;
+  }finally{
+    if(discardingDocument){
+      discardingDocument=null;
+      document.querySelector('main').inert=false;
+    }
+    closingDocument=false;
+    syncSaveControls();
+  }
 }
 // 실행 취소와 내부 클립보드도 열려 있는 문서의 보조 원본을 사용할 수 있다.
 let heldPageAssets=new Map();
@@ -167,12 +214,12 @@ function setDoc(next,{draft=false}={}){
   doc=next;pageId=doc?.pages[0]?.id;dirty=draft;
   if(next){
     const saved=!draft && catalog.services.some(service=>service.id===next.id);
-    setSaveState(saved?'저장됨':'변경 사항 있음');
+    setSaveState(saved?'저장됨':draft?'변경 사항 있음':'새 악보집');
   }
   if(doc){sequence.sync(doc,pageId,entryId,{opening:true});entryId=sequence.entryId;}
   $('metadata').replaceChildren();
   navigate('service',{edit:true});
-  $('service-view').scrollTop=0;
+  if(next)$('service-view').scrollTop=0;
 }
 function navigate(name,{edit=false}={}){
   editor.flush();
@@ -196,6 +243,7 @@ function navigate(name,{edit=false}={}){
   for(const id of ['save','save-state','preview-book','document-info','document-date','page-state','editor-view-controls'])$(id).hidden=!editingService;
   $('create').hidden=name!=='service'||editingService;
   for(const b of document.querySelectorAll('[data-document-command]'))b.disabled=!editingService;
+  syncSaveControls();
   $('service-home').hidden=editingService;
   $('workspace').hidden=!editingService;
   if(editingService){
@@ -208,10 +256,11 @@ function navigate(name,{edit=false}={}){
   if(name==='library')library.draw();
 }
 async function create(){
+  const folderId=view==='service'&&!editingService?books.folderId:null;
   if(!await canReplace())return;
   const next=newService();
-  if(view==='service'&&!editingService&&books.folderId)next.folderId=books.folderId;
-  setDoc(next);changed();
+  if(folderId)next.folderId=folderId;
+  setDoc(next);
   if(innerWidth>=1100)layout.showProperties('document',{focus:true});
   else $('find-first').focus({preventScroll:true});
 }
@@ -238,27 +287,23 @@ async function openService(id,songId){
       drawSelection();drawPage();
       status('현재 편집본에 이 곡의 악보가 배치된 페이지가 없습니다.');
     }
-    layout.setTab('songs',{open:true});
+    layout.setTab('both',{open:true});
     $('entries').querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
   }else $('editor').querySelector('.score-editor__viewport').focus({preventScroll:true});
+}
+async function showBooks(songId){
+  if(!await canReplace())return;
+  if(songId)books.filterSong(songId);
+  navigate('service');
+  $('songbooks').querySelector('input')?.focus({preventScroll:true});
 }
 function backToBooks(){
   if(view==='library'&&returnToEditor){
     navigate('service',{edit:true});$('editor').querySelector('.score-editor__viewport').focus({preventScroll:true});return;
   }
-  navigate('service');
-  $('songbooks').querySelector('input')?.focus({preventScroll:true});
+  return showBooks();
 }
-function drawServiceHome(){
-  const current=$('service-current');
-  current.replaceChildren();
-  if(doc){
-    const info=el('div');
-    info.append(el('small',dirty?'편집 중인 악보집':'열려 있는 악보집','muted'),el('strong',serviceDisplayName(doc)));
-    current.append(info,button('편집 계속',()=>openService(doc.id)));
-  }
-  books.draw();
-}
+function drawServiceHome(){books.draw();}
 function drawService(){
   const meta=$('metadata');
   const metadataChanged=()=>{
@@ -319,8 +364,9 @@ function drawSelection(){
 }
 function selectEntry(id){
   editor.flush();layout.showProperties('page',{open:false});sequence.selectEntry(id);
+  layout.showSongPages();
   pageId=sequence.pageId;entryId=sequence.entryId;
-  drawSelection();drawPage();
+  drawSelection();pageList.revealCurrent();drawPage();
 }
 function songOnPage(page){
   const song=currentEntry();
@@ -337,7 +383,7 @@ function refreshPageIdentity(){
     scope.firstElementChild.textContent='곡 전체 송폼 · '+song.title+' ('+count+'장)';
   }
   const songs=doc.entries.filter(entry=>pageHasEntry(page,entry.id));
-  const owner=songs.find(entry=>entry.id===page.entryId)??(!page.shared&&songs.length===1?songs[0]:null);
+  const owner=doc.entries.find(entry=>entry.id===page.entryId)??(!page.shared&&songs.length===1?songs[0]:null);
   const related=songs.filter(entry=>entry!==owner);
   const scopeName=page.kind==='cover'?'악보집 표지':page.shared?'악보집 공용 페이지':owner?'페이지 소속 · '+owner.title:'악보집 페이지';
   identity.replaceChildren(el('small',scopeName,'muted'));
@@ -362,7 +408,8 @@ function drawPage(){
     function editHeader(key,value){
       editor.flush();updateHeader(currentPage(),key,value);changed();editor.show(currentPage());drawOutline();
     }
-    const f=field('이 페이지 송폼',p.form,{oninput:value=>editHeader('form',value)});
+    const f=field('이 페이지 송폼',p.form,{multi:true,oninput:value=>editHeader('form',value)});
+    f.control.rows=3;
     enableArrowInput(f.control);
     const k=field('표시 키',p.key,{oninput:value=>editHeader('key',value)});
     const format=button('송폼·키 서식',()=>{
@@ -418,7 +465,7 @@ function fileDestination(mode,song,point,anchor){
   return {mode,song,point,doc,view,editingService,pageId:page?.id,owner:importOwner(page,entryId)};
 }
 function checkDestination(target){
-  if(target.doc!==doc||target.view!==view||target.editingService!==editingService||
+  if(discardingDocument||target.doc!==doc||target.view!==view||target.editingService!==editingService||
     (target.mode==='page'&&(pageId!==target.pageId||!currentPage()||importOwner(currentPage(),entryId)!==target.owner))){
     throw new Error('편집 위치가 바뀌었습니다. 파일을 넣을 위치에서 다시 시도하세요.');
   }
@@ -540,32 +587,58 @@ async function addBlankSong(){
   const page={...emptyPage(),entryId:entry.id};
   doc.entries.push(entry);doc.pages.push(page);
   entryId=entry.id;pageId=page.id;changed();drawOutline();drawPage();
-  layout.setTab('songs',{open:true});entryList.startRename(entry.id);
+  layout.setTab('both',{open:true});entryList.startRename(entry.id);
 }
 function songPagesToMove(){
   return doc.pages.filter(page=>page.kind!=='cover'&&sequence.selected.has(page.id));
+}
+function newSongName(count){
+  const box=dialog('새 곡으로 만들기',{showClose:false}),form=el('form');
+  const name=field('곡 이름');
+  name.control.required=true;
+  let title=null;
+  const cancel=button('취소',closeDialog);cancel.type='button';
+  const accept=el('button','만들기','primary');accept.type='submit';
+  const actions=row(cancel,accept);actions.classList.add('document-close-actions');
+  form.append(el('p','선택한 '+count+'장을 새 곡에 넣습니다.'),name.wrap,actions);box.append(form);
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const value=name.control.value.trim();
+    if(!value){name.control.setCustomValidity('곡 이름을 입력하세요.');name.control.reportValidity();return;}
+    title=value;closeDialog();
+  };
+  name.control.oninput=()=>name.control.setCustomValidity('');
+  name.control.focus();
+  return new Promise(resolve=>$('modal').addEventListener('close',()=>resolve(title),{once:true}));
 }
 async function movePagesToEntry(entry){
   if(entry){editSequence(()=>sequence.moveToEntry(entry));return;}
   editor.flush();
   const moving=songPagesToMove();
   if(!moving.length)return;
-  const assetId=moving.flatMap(page=>page.items).find(item=>item.kind==='score')?.assetId;
-  if(assetId){editSequence(()=>sequence.moveToEntry(untitledEntry(assetId),{create:true}));return;}
-  const target=fileDestination('song'),revision=generation,token=crypto.randomUUID();
-  const asset=await storeTransparentAsset(token);
-  let retained=false;
-  try{
+  const target=fileDestination('song'),revision=generation;
+  const title=await newSongName(moving.length);
+  if(!title)return;
+  function checkSelection(){
     checkDestination(target);
     const selected=songPagesToMove();
     if(generation!==revision||moving.length!==selected.length||moving.some((page,index)=>page.id!==selected[index].id)){
       throw new Error('편집 위치가 바뀌었습니다. 이동할 페이지를 다시 선택하세요.');
     }
+  }
+  checkSelection();
+  const assetId=moving.flatMap(page=>page.items).find(item=>item.kind==='score')?.assetId;
+  if(assetId){editSequence(()=>sequence.moveToEntry(createEntry(title,assetId),{create:true}));return;}
+  const token=crypto.randomUUID();
+  const asset=await storeTransparentAsset(token);
+  let retained=false;
+  try{
+    checkSelection();
     // 실행 취소한 빈 곡을 다시 실행할 때도 원본을 사용할 수 있어야 한다.
     if(!heldPageAssets.has(asset.id)){
       heldPageAssets.set(asset.id,token);retained=true;
     }
-    editSequence(()=>sequence.moveToEntry(untitledEntry(asset.id),{create:true}));
+    editSequence(()=>sequence.moveToEntry(createEntry(title,asset.id),{create:true}));
   }finally{
     if(!retained)await api.cancelImport(token);
   }
@@ -651,7 +724,7 @@ async function removeEntry(id){
   try{
     await pendingEntryHold;
   }finally{pendingEntryHold=null;}
-  if(target!==doc){await api.cancelImport(token);return;}
+  if(target!==doc||target===discardingDocument){await api.cancelImport(token);return;}
   if(entryId!==id)selectEntry(id);
   editor.flush();
   clearEntryDeletion();
@@ -766,7 +839,7 @@ function chooseVersion(entry){
     const listing=await api.list();
     const liveSong=listing.songs.find(item=>item.id===song.id&&!item.deleted);
     const group=liveSong&&arrangementsFor(liveSong).find(item=>item.headVersionId===versionId);
-    if(!group||doc!==target||!doc.entries.includes(entry)||entry.songId!==song.id){
+    if(!group||doc!==target||target===discardingDocument||!doc.entries.includes(entry)||entry.songId!==song.id){
       if(doc===target){catalog.songs=listing.songs;entryList.refreshVersions();}
       throw new Error('곡 또는 버전이 변경됐습니다. 버전 선택을 다시 열어 주세요.');
     }
@@ -790,7 +863,7 @@ async function addVersion(song,a,v){
   e.title=song.title;
   entryId=e.id;pageId=doc.pages[first]?.id;
   closeDialog();navigate('service',{edit:true});changed();
-  layout.setTab('songs',{open:true});focusEntry(entryId);
+  layout.setTab('both',{open:true});focusEntry(entryId);
 }
 async function duplicateBook(id){
   if(!await canReplace())return;
@@ -815,6 +888,12 @@ async function deleteBook(id){
 }
 const books=createSongbooks($('songbooks'),{
   catalog:()=>catalog,openBook:openService,duplicateBook,deleteBook,
+  async moveBook(id,folderId){
+    await queue;
+    await api.moveServiceToFolder(id,folderId);
+    await refresh();
+    status(folderId?'악보집을 폴더로 옮겼습니다.':'악보집을 미분류로 옮겼습니다.');
+  },
   async paintCover(sheet,id){
     const first=await api.firstPage(id);
     if(!first||!sheet.isConnected)return false;
@@ -837,7 +916,7 @@ const books=createSongbooks($('songbooks'),{
   }
 });
 const library=createLibrary({api,refresh,catalog:()=>catalog,getBookName:()=>doc?serviceDisplayName(doc):'',addVersion,importSong:pickFiles,exportPages,
-  history:id=>{books.filterSong(id);navigate('service');$('songbooks').querySelector('input')?.focus({preventScroll:true});}});
+  history:showBooks});
 function chords(){
   const box=dialog('조옮김 계산기'),from=field('시작 키','C'),to=field('목표 키','D'),input=field('코드 진행','',{multi:true}),output=field('계산 결과','',{multi:true});
   input.control.placeholder='C  G/B  Am  F';output.control.readOnly=true;
@@ -909,7 +988,7 @@ function enableWorkspace(){
     'back-to-books':backToBooks,'preview-book':bookPreview,'page-actions':pageActions,'document-info':properties}))$(id).onclick=handle(fn);
   mountCommands({canEdit,edit:runEdit,commands:{
     create,save,properties,preview:bookPreview,export:exportService,cover:addCover,pageActions,chords,shortcuts,backup:settings,
-    books:()=>navigate('service'),library:()=>navigate('library'),songPicker:chooseSong,
+    books:()=>showBooks(),library:()=>navigate('library'),songPicker:chooseSong,
     importSong:()=>pickFiles(),importPages:()=>pickFiles(null,'pages'),importCanvas:()=>pickFiles(null,'page'),
     outline:layout.toggleOutline,inspector:layout.toggleInspector,fit:()=>viewButton('fit')?.click(),
     fitWidth:()=>editor.fitWidth(),pan:()=>$('editor-view-controls').querySelector('[data-tool=pan]')?.click()
@@ -976,7 +1055,7 @@ function enableWorkspace(){
     const target=event.target.closest?.('[data-tab], .workspace-view button[aria-controls=workspace-outline]');
     const types=event.dataTransfer?.types??[];
     if(target&&canImportFiles()&&(types.includes('Files')||types.includes('application/x-scorefolio-pages'))){
-      layout.dragToTab(target.dataset.tab??'songs');
+      layout.dragToTab(target.dataset.tab??'both');
     }
     showHints(event);
   },true);

@@ -68,6 +68,13 @@ async function dragPageToSong(win,page,target,position){
 
 const endOfSongs=box=>({x:box.x+20,y:box.y+box.height-4});
 
+async function nameSong(win,name){
+  const dialog=win.getByRole('dialog',{name:'새 곡으로 만들기',exact:true});
+  await dialog.getByRole('textbox',{name:'곡 이름',exact:true}).fill(name);
+  await dialog.getByRole('button',{name:'만들기',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+}
+
 test('곡 클릭은 표지를 제외한 모든 장을 선택하고 빈 곡은 캔버스를 비운다',()=>withBook(async ({win,button,a,b,selected,current})=>{
   await button('1. 첫 곡').click();
   assert.deepEqual(await selected(),[a,b]);
@@ -118,6 +125,7 @@ test('여러 장을 곡 목록 빈 영역과 기존 곡 행으로 드롭하고 �
   await page(b).click();await page(a).click({modifiers:['Control']});
   const entries=win.locator('#entries');
   await dragPageToSong(win,page(a),entries,endOfSongs);
+  await nameSong(win,'옮긴 곡');
   await win.getByRole('status').filter({hasText:'초안 자동 저장됨'}).waitFor();
   assert.deepEqual(await order(),[cover,blank,a,b]);
   assert.deepEqual(await selected(),[a,b]);
@@ -126,7 +134,7 @@ test('여러 장을 곡 목록 빈 영역과 기존 곡 행으로 드롭하고 �
   assert.deepEqual(created.pages.slice(2).map(page=>page.items[0].entryId),[id,id]);
   await win.keyboard.press('Control+z');
   assert.deepEqual(await order(),[cover,a,b,blank]);
-  assert.equal(await win.locator('#entries [aria-label="3. 제목 없는 곡"]').count(),0);
+  assert.equal(await win.locator('#entries [aria-label="3. 옮긴 곡"]').count(),0);
   await win.keyboard.press('Control+y');
   assert.deepEqual(await order(),[cover,blank,a,b]);
   await dragPageToSong(win,page(a),button('2. 빈 곡'));
@@ -144,14 +152,15 @@ test('여러 장을 곡 목록 빈 영역과 기존 곡 행으로 드롭하고 �
 test('악보 객체 없는 장으로 만든 곡을 저장하고 다시 실행한다',()=>withBook(async ({win,button,blank,page,selected,draft})=>{
   const entries=win.locator('#entries');
   await dragPageToSong(win,page(blank),entries,endOfSongs);
+  await nameSong(win,'옮긴 곡');
   await outline(win,'곡 순서');
-  await button('3. 제목 없는 곡').waitFor();
+  await button('3. 옮긴 곡').waitFor();
   await win.getByRole('status').filter({hasText:'초안 자동 저장됨'}).waitFor();
   const created=await draft();
   assert.equal(created.pages.at(-1).entryId,created.entries[2].id);
   assert.equal(created.pages.at(-1).items.length,0);
   assert.ok(created.entries[2].assetId);
-  await button('3. 제목 없는 곡').press('Shift+F10');
+  await button('3. 옮긴 곡').press('Shift+F10');
   await win.getByRole('menuitem',{name:'곡 설정',exact:true}).click();
   await button('새 곡으로 저장').click();
   await win.locator('#modal').waitFor({state:'hidden'});
@@ -159,17 +168,17 @@ test('악보 객체 없는 장으로 만든 곡을 저장하고 다시 실행한
   await outline(win,'페이지');
   await page(blank).focus();
   await win.keyboard.press('Control+z');
-  await win.locator('#entries [aria-label="3. 제목 없는 곡"]').waitFor({state:'detached'});
+  await win.locator('#entries [aria-label="3. 옮긴 곡"]').waitFor({state:'detached'});
   await win.keyboard.press('Control+y');
   await outline(win,'곡 순서');
-  await button('3. 제목 없는 곡').waitFor();
+  await button('3. 옮긴 곡').waitFor();
   assert.deepEqual(await selected(),[blank]);
   await button('악보집 저장').click();
   await win.getByRole('status').filter({hasText:'악보집 저장됨'}).waitFor();
   await win.reload();
   await win.getByRole('status').filter({hasText:'준비됨'}).waitFor();
   await button('페이지 메뉴 검증 열기').click();
-  await button('3. 제목 없는 곡').click();
+  await button('3. 옮긴 곡').click();
   assert.deepEqual(await selected(),[blank]);
   const saved=await win.evaluate(async()=>{const list=await window.folio.list();return window.folio.service(list.services[0].id);});
   assert.deepEqual(saved.entries[2],published);
@@ -180,8 +189,9 @@ test('공용 장을 새 곡으로 옮긴 직후 쓴 주석도 그 곡에 남는�
   await page(blank).click();
   const entries=win.locator('#entries');
   await dragPageToSong(win,page(blank),entries,endOfSongs);
+  await nameSong(win,'옮긴 곡');
   await outline(win,'곡 순서');
-  const song=button('3. 제목 없는 곡');
+  const song=button('3. 옮긴 곡');
   await song.waitFor();
   await button('펜').click();
   await win.locator('#editor .score-editor__art').click({position:{x:35,y:40}});
@@ -274,8 +284,14 @@ test('곡이 없는 악보집에서 캔버스 메뉴로 새 곡을 만든다',()
   await win.locator('.score-editor__art').click({button:'right',position:{x:5,y:5}});
   assert.equal(await menu('기존 곡으로 이동').isDisabled(),true);
   await menu('새 곡으로 만들기').click();
+  const dialog=win.getByRole('dialog',{name:'새 곡으로 만들기',exact:true});
+  await dialog.getByRole('button',{name:'취소',exact:true}).click();
+  assert.equal(await draft(),null);
+  await win.locator('.score-editor__art').click({button:'right',position:{x:5,y:5}});
+  await menu('새 곡으로 만들기').click();
+  await nameSong(win,'옮긴 곡');
   await outline(win,'곡 순서');
-  await button('1. 제목 없는 곡').waitFor();
+  await button('1. 옮긴 곡').waitFor();
   await win.waitForFunction(async()=>Boolean((await window.folio.loadDraft())?.entries.length));
   const saved=await draft();
   assert.equal(saved.pages[0].entryId,saved.entries[0].id);

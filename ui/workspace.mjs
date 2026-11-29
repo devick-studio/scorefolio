@@ -4,8 +4,9 @@ export function mountWorkspace() {
   const workspace=$('workspace'),outline=$('workspace-outline'),inspector=$('workspace-inspector');
   const panels=workspace.querySelector('.workspace-panels');
   const tabs=[...outline.querySelectorAll('[role=tab]')];
+  const content=$('outline-content'),songs=$('song-import-zone'),pages=$('page-outline');
   const compactOutline=matchMedia('(max-width: 959px)'),compactInspector=matchMedia('(max-width: 1099px)');
-  let tab='songs', dragStart;
+  let tab='both', dragStart;
   const switches=el('div',null,'workspace-view');
   const showOutline=button('곡·페이지',()=>setPanel('outline',!isOpen('outline'),{focus:true}));
   const showInspector=button('속성',()=>setPanel('inspector',!isOpen('inspector'),{focus:true}));
@@ -27,21 +28,25 @@ export function mountWorkspace() {
   }
   function setTab(next,{open=false,focus=false}={}){
     tab=next;
+    outline.dataset.outlineMode=tab;
+    songs.hidden=tab==='pages';
+    pages.hidden=tab==='songs';
     for(const b of tabs){
       const active=b.dataset.tab===tab;
       b.setAttribute('aria-selected',String(active));
       b.tabIndex=active?0:-1;
-      $(b.getAttribute('aria-controls')).hidden=!active;
-      if(active&&focus)b.focus({preventScroll:true});
+      if(active)content.setAttribute('aria-labelledby',b.id);
     }
     if(open)setPanel('outline',true);
+    if(focus)tabs.find(b=>b.dataset.tab===tab).focus({preventScroll:true});
   }
   for(const b of tabs){
     b.onclick=()=>setTab(b.dataset.tab);
     b.onkeydown=e=>{
-      const next={ArrowLeft:tab==='pages'?'songs':'pages',ArrowRight:tab==='pages'?'songs':'pages',Home:'songs',End:'pages'}[e.key];
-      if(!next)return;
-      e.preventDefault();setTab(next,{focus:true});
+      const index=tabs.indexOf(b);
+      const next={ArrowLeft:(index+tabs.length-1)%tabs.length,ArrowRight:(index+1)%tabs.length,Home:0,End:tabs.length-1}[e.key];
+      if(next===undefined)return;
+      e.preventDefault();setTab(tabs[next].dataset.tab,{focus:true});
     };
   }
   function showProperties(mode='page',{open=true,focus=false}={}){
@@ -51,7 +56,7 @@ export function mountWorkspace() {
     if(focus)$((mode==='document')?'metadata':'page-properties').querySelector('input,button')?.focus({preventScroll:true});
   }
   function reset(){
-    setTab('songs');
+    setTab('both');
     setPanel('outline',!compactOutline.matches);
     setPanel('inspector',!compactInspector.matches);
     showProperties('page',{open:false});
@@ -95,6 +100,7 @@ export function mountWorkspace() {
   reset();
   return {
     reset,setTab,showProperties,
+    showSongPages(){if(tab==='songs')setTab('both');},
     toggleOutline:()=>showOutline.click(),toggleInspector:()=>showInspector.click(),
     dragToTab(next){
       dragStart??={tab,outline:isOpen('outline'),inspector:isOpen('inspector')};

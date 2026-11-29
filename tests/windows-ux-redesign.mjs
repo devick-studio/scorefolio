@@ -36,7 +36,9 @@ try {
   },path);
   await importFile.click();
   await picker.waitFor({state:'hidden'});
-  await win.getByLabel('이 페이지 송폼',{exact:true}).waitFor();
+  const form=win.getByLabel('이 페이지 송폼',{exact:true});
+  await form.waitFor();
+  assert.ok(await form.evaluate(node=>node.tagName==='TEXTAREA'&&node.offsetWidth>150&&node.offsetHeight>64));
   await win.locator('#entries .list-btn').first().waitFor();
   const song=win.locator('#entries .list-btn').first();
   await song.click();
@@ -75,7 +77,7 @@ try {
   await win.keyboard.press('Escape');
   await button('악보집 미리보기').waitFor();
   assert.equal(await win.locator('#pages [aria-current=page]').getAttribute('data-page-id'),active);
-  await win.getByLabel('이 페이지 송폼',{exact:true}).fill('A → B');
+  await form.fill('A → B\nC → D');
   await button('곡 전체에 적용').click();
   await button('도구').click();
   await win.getByRole('menuitem',{name:'표지 추가',exact:true}).click();
@@ -83,7 +85,7 @@ try {
   assert.equal(await button('곡 전체에 적용').count(),0);
   await win.waitForFunction(async()=>{
     const doc=await window.folio.loadDraft();
-    return doc.pages[0].form==='표지 머리글'&&doc.pages.slice(1).every(page=>page.form==='A → B');
+    return doc.pages[0].form==='표지 머리글'&&doc.pages.slice(1).every(page=>page.form==='A → B\nC → D');
   });
   await button('악보집 정보').click();
   await button('형광펜').click();

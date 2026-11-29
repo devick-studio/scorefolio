@@ -7,7 +7,6 @@
   min-height: min(55vh,440px); container: book-browser / inline-size;
 }
 #service-home { display: flex; flex-direction: column; min-height: 100%; max-width: none; margin: 0; padding: 0; background: var(--paper); }
-#service-current:not(:empty) { margin: 0; padding: 8px 16px; }
 #service-home > .book-browser { flex: 1; }
 .book-listing {
   --book-columns: minmax(96px,1fr) minmax(0,2.5fr) minmax(0,1.15fr) minmax(0,1.25fr) minmax(50px,.55fr);

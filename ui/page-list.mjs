@@ -1,11 +1,26 @@
-import {importOwner} from '../domain/document.mjs';
+import {importOwner,pageHasEntry} from '../domain/document.mjs';
 import {button,el,handle,svg} from './controls.mjs';
 import {renderPage} from './scene.mjs';
 
 export const pageDragType='application/x-scorefolio-pages';
 
+export function createPageDropPreview() {
+  const hint=el('div',null,'outline-drop-preview');
+  hint.hidden=true;hint.setAttribute('aria-hidden','true');document.body.append(hint);
+  return {
+    show(message,event){
+      if(hint.textContent!==message)hint.textContent=message;
+      hint.hidden=false;
+      hint.style.left=Math.max(8,Math.min(event.clientX+14,innerWidth-hint.offsetWidth-8))+'px';
+      hint.style.top=Math.max(8,Math.min(event.clientY+14,innerHeight-hint.offsetHeight-8))+'px';
+    },
+    clear(){hint.hidden=true;},
+  };
+}
+
 export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContext,onError,insertPage,managePages,canMovePages,onMovePages}) {
   const rows=new Map();
+  const preview=createPageDropPreview();
   let dragging=false,marker,menuSource,menuPosition,menuAnchor,choosingDestination=false;
   let destinations=[];
   const menu=el('div',null,'entry-menu');
@@ -114,6 +129,25 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
     rows.get(page.id)?.button.toggleAttribute('data-owner-boundary',
       index>0&&importOwner(pages[index-1],sequence.entryId)!==importOwner(page,sequence.entryId));
   }
+  function pageOwnership(page) {
+    if(page.kind==='cover')return '표지';
+    const songs=sequence.doc.entries.filter(entry=>pageHasEntry(page,entry.id));
+    const owner=sequence.doc.entries.find(entry=>entry.id===page.entryId);
+    const related=songs.filter(entry=>entry!==owner).map(entry=>entry.title);
+    if(page.shared)return ['공용 페이지',...songs.map(entry=>entry.title)].join(' · ');
+    if(owner)return related.length?owner.title+' · 함께 수록 '+related.join(', '):owner.title;
+    if(related.length===1)return related[0];
+    if(related.length>1)return '메들리 · '+related.join(', ');
+    return '악보집 페이지';
+  }
+  function refreshLabel(row,page,index){
+    const label=(index+1)+'쪽';
+    const ownership=pageOwnership(page);
+    row.label.textContent=label;
+    row.ownership.textContent=ownership;
+    row.button.setAttribute('aria-label',label+(page.kind==='cover'?' · 표지':'')+(page.form?' · '+page.form:''));
+    row.button.setAttribute('aria-description',ownership);
+  }
   function refreshThumbnail(page) {
     const row=rows.get(page.id);
     if(!row)return;
@@ -126,6 +160,8 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
   function refreshPage(page) {
     refreshThumbnail(page);
     const index=sequence.doc.pages.findIndex(item=>item.id===page.id);
+    const row=rows.get(page.id);
+    if(row&&index>=0)refreshLabel(row,page,index);
     drawBoundary(index);
     drawBoundary(index+1);
   }
@@ -140,17 +176,18 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
       let row=rows.get(page.id);
       if(!row) {
         const button=el('button',null,'list-btn page-thumb'),sheet=svg(),label=el('span');
+        const details=el('span',null,'page-thumb-details'),ownership=el('span',null,'page-ownership');
+        details.append(label,ownership);
         button.draggable=true;button.dataset.pageId=page.id;
         button.setAttribute('aria-haspopup','menu');
         button.setAttribute('aria-controls',menu.id);
         button.setAttribute('aria-keyshortcuts','Shift+F10');
-        sheet.setAttribute('aria-hidden','true');button.append(label,sheet);
-        row={button,sheet,label};rows.set(page.id,row);
+        sheet.setAttribute('aria-hidden','true');button.append(details,sheet);
+        row={button,sheet,label,ownership};rows.set(page.id,row);
         observer.observe(button);
       }
-      const {button,label}=row;
-      label.textContent=(index+1)+'쪽'+(page.kind==='cover'?' · 표지':'');
-      button.setAttribute('aria-label',label.textContent+(page.form?' · '+page.form:''));
+      const {button}=row;
+      refreshLabel(row,page,index);
       button.setAttribute('aria-pressed',String(sequence.selected.has(page.id)));
       if(page.id===sequence.pageId)button.setAttribute('aria-current','page');
       else button.removeAttribute('aria-current');
@@ -159,6 +196,15 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
       drawBoundary(index);
       refreshThumbnail(page);
     });
+  }
+  function revealCurrent(){
+    const current=rows.get(sequence.pageId)?.button;
+    if(!current?.getClientRects().length)return;
+    const pane=current.closest('#workspace-outline');
+    const viewport=pane.dataset.outlineMode==='both'?current.closest('#page-outline'):pane;
+    const last=rows.get([...sequence.selected].at(-1))?.button;
+    const below=sequence.selected.size>1&&last.getBoundingClientRect().bottom>viewport.getBoundingClientRect().bottom;
+    current.scrollIntoView({block:below?'start':'nearest',inline:'nearest'});
   }
   function focus() {
     (rows.get(sequence.pageId)?.button??host).focus();
@@ -246,13 +292,18 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
     if(!position)return;
     e.preventDefault();e.dataTransfer.dropEffect='move';
     markDrop(position);
+    const index=sequence.doc.pages.findIndex(page=>page.id===position.pageId);
+    const page=sequence.doc.pages[index];
+    const side=position.after?' 뒤':' 앞';
+    const destination=page?' · '+(index+1)+'쪽'+side+' · '+pageOwnership(page):'';
+    preview.show(sequence.selected.size+'장 이동'+destination,e);
   });
-  host.addEventListener('dragleave',e=>{if(!host.contains(e.relatedTarget))clearMarker();});
-  host.addEventListener('dragend',()=>{dragging=false;clearMarker();});
+  host.addEventListener('dragleave',e=>{if(!host.contains(e.relatedTarget)){clearMarker();preview.clear();}});
+  window.addEventListener('dragend',()=>{dragging=false;clearMarker();preview.clear();});
   host.addEventListener('drop',handle(e=>{
     const position=dropTarget(e);
     if(!position)return;
-    e.preventDefault();dragging=false;clearMarker();
+    e.preventDefault();dragging=false;clearMarker();preview.clear();
     const index=sequence.doc.pages.findIndex(p=>p.id===position.pageId);
     onAction(()=>sequence.move(index+Number(position.after)));
   }));
@@ -266,5 +317,5 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
       if(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10'))openContext(event,undefined,viewport);
     }));
   }
-  return {draw,refreshPage,focus,fileDropPosition,markDrop,bindCanvas};
+  return {draw,refreshPage,revealCurrent,focus,fileDropPosition,markDrop,bindCanvas};
 }

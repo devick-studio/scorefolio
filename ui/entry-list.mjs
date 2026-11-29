@@ -1,6 +1,6 @@
 import {button,el,finishOutsideAppMenu,handle} from './controls.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
-import {pageDragType} from './page-list.mjs';
+import {createPageDropPreview,pageDragType} from './page-list.mjs';
 
 const dragType='application/x-scorefolio-entry';
 
@@ -192,10 +192,11 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
     onMove(id,boundary-Number(from<boundary));
   });
   const pageDropZone=host.closest('#song-import-zone');
+  const pageDropPreview=createPageDropPreview();
   let pageDropMarker;
   function clearPageDrop(){
     if(pageDropMarker)delete pageDropMarker.dataset.pageDrop;
-    pageDropMarker=null;
+    pageDropMarker=null;pageDropPreview.clear();
   }
   function isPageDrop(event){
     return event.dataTransfer.types.includes(pageDragType)&&canMovePages();
@@ -203,9 +204,12 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
   pageDropZone.addEventListener('dragover',event=>{
     if(!isPageDrop(event))return;
     event.preventDefault();event.dataTransfer.dropEffect='move';
-    const target=rows[rowAt(event.target)]?.node??pageDropZone;
-    if(target===pageDropMarker)return;
-    clearPageDrop();pageDropMarker=target;target.dataset.pageDrop='';
+    const row=rows[rowAt(event.target)];
+    const target=row?.node??pageDropZone;
+    if(target!==pageDropMarker){
+      clearPageDrop();pageDropMarker=target;target.dataset.pageDrop='';
+    }
+    pageDropPreview.show(row?'곡 「'+row.entry.title+'」으로 이동':'새 곡으로 만들기',event);
   });
   pageDropZone.addEventListener('dragleave',event=>{
     if(!pageDropZone.contains(event.relatedTarget))clearPageDrop();

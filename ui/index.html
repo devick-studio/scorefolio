@@ -71,25 +71,26 @@
   </div>
 </header>
 <section inert id="service-view">
-  <div id="service-home" class="service-home"><div id="service-current"></div><div id="songbooks"></div></div>
+  <div id="service-home" class="service-home"><div id="songbooks"></div></div>
   <div id="workspace" hidden>
     <div class="workspace-panels">
       <aside class="outline" id="workspace-outline" aria-label="악보집 탐색">
         <div class="outline-tabs" role="tablist" aria-label="악보집 구성">
-          <button id="songs-tab" role="tab" aria-controls="song-import-zone" aria-selected="true" data-tab="songs">곡 순서</button>
-          <button id="pages-tab" role="tab" aria-controls="page-outline" aria-selected="false" tabindex="-1" data-tab="pages">페이지</button>
+          <button id="both-tab" role="tab" aria-controls="outline-content" aria-selected="true" data-tab="both">함께 보기</button>
+          <button id="songs-tab" role="tab" aria-controls="outline-content" aria-selected="false" tabindex="-1" data-tab="songs">곡 순서</button>
+          <button id="pages-tab" role="tab" aria-controls="outline-content" aria-selected="false" tabindex="-1" data-tab="pages">페이지</button>
         </div>
-        <section id="song-import-zone" role="tabpanel" aria-labelledby="songs-tab">
+        <div id="outline-content" role="tabpanel" aria-labelledby="both-tab"><section id="song-import-zone">
           <button id="add-song" aria-label="곡 추가">곡 추가</button>
           <div id="entries" role="group" aria-label="곡 순서" tabindex="-1"></div>
           <p class="outline-empty muted">추가된 곡이 없습니다.</p>
           <div class="file-drop-hint" aria-hidden="true">여기에 놓아 새 곡 추가</div>
         </section>
-        <section id="page-outline" role="tabpanel" aria-labelledby="pages-tab" hidden>
+        <section id="page-outline">
           <div class="page-outline-actions"><button id="page-actions">페이지 관리</button><span id="selection-count" class="muted" aria-live="polite"></span></div>
           <div id="pages" role="group" aria-label="페이지" aria-haspopup="menu" aria-controls="page-menu" aria-keyshortcuts="Shift+F10" tabindex="-1"></div>
           <div id="pages-drop-hint" class="file-drop-hint" aria-hidden="true" hidden></div>
-        </section>
+        </section></div>
       </aside>
       <div class="panel-splitter" id="outline-splitter" role="separator" aria-orientation="vertical" aria-label="곡·페이지 패널 너비" tabindex="0"></div>
       <div class="editing">

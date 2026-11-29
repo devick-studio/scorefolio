@@ -295,7 +295,8 @@ try {
   const btn=s=>win.getByRole('button',{name:s,exact:true});
   win.on('dialog',modal=>modal.accept());
   await win.getByRole('button',{name:'악보집 목록으로',exact:true}).click();
-  await win.getByRole('combobox',{name:'폴더',exact:true}).selectOption({label:'주일 자료'});
+  await win.getByRole('dialog',{name:'악보집을 저장할까요?',exact:true}).getByRole('button',{name:'저장 안 함',exact:true}).click();
+  await win.getByRole('button',{name:'주일 자료',exact:true}).click();
   await win.getByRole('button',{name:'주일 통합예배 열기',exact:true}).click();
   await reopened.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(920,640));
   await win.waitForFunction(()=>innerWidth<=920);

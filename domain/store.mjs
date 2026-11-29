@@ -383,6 +383,19 @@ export class Store {
     this.#write(()=>this.#storeDraft(doc));
   }
 
+  discardDraft(id) {
+    this.#write(()=>{
+      const row=this.#db.prepare('SELECT document,digest FROM draft WHERE slot=1').get();
+      if(!row)return;
+      const draft=verifiedDocument(row);
+      if(draft.id!==id)return;
+      // 명시적으로 버린 초안의 원본은 다른 저장본과 보류 참조가 사라졌을 때만 회수한다.
+      const retire=this.#db.prepare('INSERT OR IGNORE INTO retired_score_assets VALUES(?)');
+      for(const assetId of documentAssets(draft))retire.run(assetId);
+      this.#storeDraft(null);
+    });
+  }
+
   #storeDraft(doc) {
     if(doc!=null)checkReferences(this.#db,doc,{draft:true});
     const removed=this.#replacedAssets(null,doc);
@@ -484,6 +497,20 @@ export class Store {
       this.#db.prepare("DELETE FROM draft WHERE json_extract(document,'$.id')=?").run(doc.id);
       for(const id of removed)this.#collectRetiredAsset(id);
       return saved;
+    });
+  }
+
+  moveServiceToFolder(id, folderId) {
+    if(folderId!==null&&typeof folderId!=='string')throw new Error('옮길 폴더를 선택해 주세요.');
+    return this.#write(() => {
+      const row=this.#db.prepare('SELECT document,digest FROM services WHERE id=?').get(id);
+      if(!row)throw new Error('악보집을 찾을 수 없습니다.');
+      const service=verifiedDocument(row);
+      if((service.folderId??null)===folderId)return;
+      service.folderId=folderId;
+      checkFolderReference(this.#db,service);
+      const document=JSON.stringify(service);
+      this.#db.prepare('UPDATE services SET document=?,digest=? WHERE id=?').run(document,sha(document),id);
     });
   }
 

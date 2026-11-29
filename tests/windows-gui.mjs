@@ -65,27 +65,61 @@ try {
 
   await button('악보집 목록으로').click();
   await saveState('저장됨').waitFor({state:'hidden'});
+  const decision=win.getByRole('dialog',{name:'악보집을 저장할까요?',exact:true});
+  assert.equal(await decision.isVisible(),false);
+  assert.equal(await button('편집 계속').count(),0);
   await open('통합 검증 예배').click();
+  await button('악보집 정보').click();
   assert.equal(await title.inputValue(),'통합 검증 예배');
   await saveState('저장됨').waitFor();
-  await title.fill('편집 중인 악보집');
-  await saveState('변경 사항 있음').waitFor();
+  await title.fill('버릴 변경 사항');
+  await status.getByText('초안 자동 저장됨',{exact:true}).waitFor();
   await button('악보집 목록으로').click();
-  await win.keyboard.press('Control+s');
-  await open('통합 검증 예배').click();
-  assert.equal(await title.inputValue(),'편집 중인 악보집');
-  await button('악보집 목록으로').click();
+  await decision.getByRole('button',{name:'취소',exact:true}).click();
+  assert.equal(await title.inputValue(),'버릴 변경 사항');
+  assert.equal((await win.evaluate(()=>window.folio.loadDraft())).title,'버릴 변경 사항');
   await button('곡 라이브러리').click();
-  await win.keyboard.press('Control+s');
   await home.click();
-  await button('편집 계속').click();
-  assert.equal(await title.inputValue(),'편집 중인 악보집');
-  await saveState('변경 사항 있음').waitFor();
-
+  assert.equal(await title.inputValue(),'버릴 변경 사항');
+  await app.evaluate(({ipcMain})=>{
+    const handler=ipcMain._invokeHandlers.get('folio:discardDraft');
+    let fail=true;
+    const gate=new Promise(resolve=>{globalThis.finishDiscard=resolve;});
+    ipcMain.removeHandler('folio:discardDraft');
+    ipcMain.handle('folio:discardDraft',async(event,id)=>{
+      if(fail){fail=false;throw new Error('초안 폐기 실패 재현');}
+      await gate;
+      return handler(event,id);
+    });
+  });
+  await button('악보집 목록으로').click();
+  await decision.getByRole('button',{name:'저장 안 함',exact:true}).click();
+  await status.getByText('초안 폐기 실패 재현').waitFor();
+  assert.equal(await win.locator('main').evaluate(main=>main.inert),false);
+  assert.equal(await title.inputValue(),'버릴 변경 사항');
+  assert.equal((await win.evaluate(()=>window.folio.loadDraft())).title,'버릴 변경 사항');
+  await button('악보집 목록으로').click();
+  await decision.getByRole('button',{name:'저장 안 함',exact:true}).click();
+  await decision.waitFor({state:'hidden'});
+  assert.equal(await win.locator('main').evaluate(main=>main.inert),true,'초안을 버리는 동안에는 편집할 수 없어야 합니다.');
+  await title.evaluate(input=>input.focus());
+  await win.keyboard.insertText('폐기 중 새 입력');
+  assert.equal(await title.inputValue(),'버릴 변경 사항');
+  await win.keyboard.press('Control+s');
+  await app.evaluate(()=>globalThis.finishDiscard());
+  await win.getByRole('heading',{name:'악보집',exact:true}).waitFor();
+  assert.equal(await win.locator('main').evaluate(main=>main.inert),false);
+  assert.equal((await win.evaluate(()=>window.folio.list())).services[0].title,'통합 검증 예배');
+  await open('통합 검증 예배').click();
+  await button('악보집 정보').click();
+  assert.equal(await title.inputValue(),'통합 검증 예배');
+  assert.equal(await win.evaluate(()=>window.folio.loadDraft()),null);
+  await title.fill('편집 중인 악보집');
   const db=new DatabaseSync(path.join(temp,'library.sqlite'));
   try {
     db.exec("CREATE TRIGGER simulate_save_failure BEFORE INSERT ON services BEGIN SELECT RAISE(ABORT,'저장 실패 재현'); END");
-    await button('악보집 저장').click();
+    await button('악보집 목록으로').click();
+    await decision.getByRole('button',{name:'저장',exact:true}).click();
     await saveState('저장 실패').waitFor();
     await status.getByText('저장 실패 재현').waitFor();
     assert.equal(await title.inputValue(),'편집 중인 악보집');
@@ -127,7 +161,14 @@ try {
   assert.deepEqual(await names(),expectedOrder);
   await open('지난 예배 악보집').click();
   await button('악보집 목록으로').click();
+  assert.equal(await decision.isVisible(),false);
   assert.deepEqual(await names(),expectedOrder);
+  await button('새 악보집').click();
+  await title.fill('뒤로가며 저장');
+  await button('악보집 목록으로').click();
+  await decision.getByRole('button',{name:'저장',exact:true}).click();
+  await open('뒤로가며 저장').waitFor();
+  assert.equal(await win.evaluate(()=>window.folio.loadDraft()),null);
   await button('새 악보집').click();
   await title.fill('복구할 초안');
   await win.waitForFunction(async()=>(await window.folio.loadDraft())?.title==='복구할 초안');
@@ -140,5 +181,5 @@ try {
   await title.waitFor();
   assert.equal(await title.inputValue(),'복구할 초안');
   assert.deepEqual(errors,[]);
-  console.log('Windows 악보집 편집 검증 통과 · Ctrl+S와 버튼 저장, 상태 표시와 실패 후 재시도, 저장 중 편집, 편집 계속, 전체 날짜 정렬');
+  console.log('Windows 악보집 편집 검증 통과 · Ctrl+S와 버튼 저장, 상태 표시와 실패 후 재시도, 저장 중 편집, 문서 닫기 선택, 초안 자동 복구, 전체 날짜 정렬');
 } finally {await app.close();}

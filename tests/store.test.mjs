@@ -49,6 +49,41 @@ test('악보집에서 버전을 게시한 직후 재시작해도 초안이 같�
   }finally{recovered.close();}
 });
 
+test('초안을 버리면 보류 참조가 끝난 원본만 제거한다',t=>{
+  const {store,doc,assetId}=setup(t);
+  const saved=store.saveService(doc);
+  const unused=store.putAsset(jpeg,'image/jpeg','초안 버전').id;
+  const draft={...doc,id:'초안',entries:[{...doc.entries[0],assetId:unused,versionId:'초안 버전',songId:'s2',arrangementId:'a2'}],
+    pages:[{...doc.pages[0],items:[{...doc.pages[0].items[0],assetId:unused}]}]};
+  store.saveDraft(draft);
+  store.discardDraft('다른 초안');
+  assert.deepEqual(store.loadDraft(),draft);
+  store.holdAsset(unused,'실행 취소');
+  store.discardDraft(draft.id);
+  assert.equal(store.loadDraft(),null);
+  assert.deepEqual(store.asset(unused).bytes,jpeg);
+  store.cancelImport('실행 취소');
+  assert.throws(()=>store.asset(unused),/원본/);
+  assert.deepEqual(store.service(doc.id),saved);
+  assert.deepEqual(store.asset(assetId).bytes,png);
+});
+
+test('악보집 폴더 이동은 저장된 분류만 바꾸고 버전과 다른 초안을 보존한다',t=>{
+  const {store,doc}=setup(t);
+  const saved=store.saveService(doc),folder=store.createFolder('예배 자료');
+  const draft={...saved,id:'다른 초안',title:'편집 중'};
+  store.saveDraft(draft);
+  const library=store.list().songs;
+  store.moveServiceToFolder(doc.id,folder.id);
+  assert.deepEqual(store.service(doc.id),{...saved,folderId:folder.id});
+  assert.deepEqual(store.list().songs,library);
+  assert.deepEqual(store.loadDraft(),draft);
+  assert.throws(()=>store.moveServiceToFolder(doc.id,'없는 폴더'),/폴더를 찾을 수 없습니다/);
+  assert.equal(store.service(doc.id).folderId,folder.id);
+  store.moveServiceToFolder(doc.id,null);
+  assert.equal(store.service(doc.id).folderId,null);
+});
+
 test('빈 폴더의 정리된 이름과 생성 순서를 조회하고 삭제한다', t => {
   const {store} = setup(t);
   assert.deepEqual(store.listFolders(),[]);

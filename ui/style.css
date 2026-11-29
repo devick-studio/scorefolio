@@ -130,9 +130,8 @@ label.field :is(input,select,textarea) { font-size: 14px; font-weight: 400; colo
 .editing { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #editor { display: flex; flex: 1; min-height: 0; }
 #editor>.score-editor { flex: 1; height: auto; }
-#page-fields label:first-child { flex: 1 1 12rem; min-width: min(100%, 10rem); }
-#page-fields label:nth-child(2) { width: 5rem; }
-#page-fields input { min-width: 0; width: 100%; }
+#page-fields :is(input,textarea) { min-width: 0; width: 100%; }
+#page-fields textarea { min-height: 5.5em; resize: vertical; }
 @media (max-height: 700px) {
   #metadata { max-height: 20%; overflow: auto; }
   #page-fields { max-height: 60px; overflow: auto; }
