@@ -22,6 +22,7 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL('build/pdf.worker.mjs', pdfDir).hr
 const pendingRender = new WeakMap();
 const previewCaches = new WeakMap();
 const loadedFonts = new Map();
+const readyFonts = new Set();
 let nextClip = 0;
 
 const protectedPdfMessage = '암호화된 PDF입니다. 보호 설정이 없는 원본을 선택하세요.';
@@ -90,6 +91,7 @@ function loadFont(name) {
       .load()
       .then(font => {
         document.fonts.add(font);
+        readyFonts.add(name);
       })
       .catch(error => {
         loadedFonts.delete(name);
@@ -105,12 +107,23 @@ export async function prepareHeaderFont(page = {}) {
   await Promise.all([...fonts].map(loadFont));
 }
 
-let headerContext;
+let measureContext;
+function measureText(text, size, font, kerning) {
+  measureContext ??= document.createElement('canvas').getContext('2d');
+  measureContext.font = size + 'px "' + font + '"';
+  measureContext.fontKerning = kerning;
+  return measureContext.measureText(text);
+}
+
 function headerMeasure(text, size, font) {
-  headerContext ??= document.createElement('canvas').getContext('2d');
-  headerContext.font = size + 'px "' + font + '"';
-  headerContext.fontKerning = 'none';
-  return headerContext.measureText(text).width;
+  return measureText(text, size, font, 'none').width;
+}
+
+export function measureMarkText(item, text) {
+  const stamp = item.kind === 'part';
+  const font = stamp ? HEADER_FONT : fontName(item);
+  // 새 글꼴이 준비되기 전에는 대체 글꼴로 이동 경계를 계산하지 않는다.
+  if (readyFonts.has(font)) return measureText(text, markStyle(item).size, font, stamp ? 'none' : 'auto');
 }
 
 export function pageHeaderBottom(page) {

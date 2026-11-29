@@ -1,10 +1,10 @@
 import {
-  canChangeParent, cropScore, cropScoreHandle, editorHistory, localPoint, moveItem, moveSelection, pagePoint, pasteItems,
+  canChangeParent, cropScore, cropScoreHandle, editorHistory, localPoint, pagePoint, pasteItems, prepareSelectionMove,
   resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent,
 } from '../domain/editor.mjs';
 import { A4, fontName, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, validPartText } from '../domain/geometry.mjs';
 import { pageAfterEditingItems } from '../domain/document.mjs';
-import { renderPage } from './scene.mjs';
+import { measureMarkText, renderPage } from './scene.mjs';
 import { editorIcon } from './editor-icons.mjs';
 import { enableArrowInput } from './arrow-input.mjs';
 import { createColorPalette } from './color-palette.mjs';
@@ -188,7 +188,6 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   let pan=null;
   let spaceHeld=false;
   let typing=null;
-  let movingText=null;
   let movingNodes=[];
   let partTextComposing=false;
   let partTextDraft=null;
@@ -316,7 +315,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   }
 
   function dragOffset(parent,item) {
-    const from=localPoint(parent,drag.from,item),to=localPoint(parent,drag.to,item);
+    const from=localPoint(parent,drag.from,item),to=localPoint(parent,drag.moveTo,item);
     return {x:to.x-from.x,y:to.y-from.y};
   }
 
@@ -328,14 +327,19 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
 
   function redrawOverlay() {
     overlay.replaceChildren();
-    const movingGroup=drag?.type==='move' && selectedIds.size>1;
-    overlay.style.mixBlendMode=drag?.preview?.kind==='highlight' && !movingGroup?'multiply':'';
+    overlay.style.mixBlendMode=drag?.preview?.kind==='highlight'?'multiply':'';
     for (const node of movingNodes) node.style.removeProperty('translate');
     movingNodes=[];
-    syncRenderedText();
-    if (typing) return;
-    if (movingGroup && drag.preview) {
-      const group=svg('g',{transform:`translate(${drag.to.x-drag.from.x} ${drag.to.y-drag.from.y})`});
+    if (typing) {
+      if (typing.existing) {
+        const node=Array.from(art.querySelectorAll('[data-id]')).find(node=>node.dataset.id===typing.item.id);
+        if (node) node.style.visibility='hidden';
+      }
+      return;
+    }
+    if (drag?.moveTo) {
+      const {x,y}=dragOffset();
+      const group=svg('g',{transform:`translate(${x} ${y})`});
       overlay.append(group);
       for (const id of selectedIds) outline(group,itemById(id),true);
       const items=new Map(page.items.map(item=>[item.id,item]));
@@ -353,12 +357,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
       const item=drag.preview;
       if (item.kind==='score') outline(overlay,item,true);
       else if (isTextMark(item.kind)) outline(overlay,drag.item,true);
-      else if (drag.type==='move') {
-        const node=Array.from(art.querySelectorAll('[data-id]')).find(node=>node.dataset.id===item.id);
-        const target=node?.firstElementChild;
-        if (target) translateRendered(target,owner(item),drag.item);
-        outline(overlay,item.kind==='mask'?item:drag.item,true);
-      } else {
+      else {
         drawnPreview(item);
         if (item.kind==='mask') outline(overlay,item,true);
       }
@@ -367,22 +366,6 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     if (mode==='select' || mode==='crop') for (const id of selectedIds) {
       const item=itemById(id);
       if (item) outline(overlay,item,false,selectedIds.size===1 && mode==='select' && (item.kind==='score' || item.kind==='mask'));
-    }
-  }
-
-  function syncRenderedText() {
-    movingText?.removeAttribute('transform');
-    movingText=null;
-    const moving=drag?.type==='move' && selectedIds.size===1 && isTextMark(drag.preview?.kind);
-    const item=typing?.existing?typing.item:moving?drag.item:null;
-    if (!item) return;
-    const node=Array.from(art.querySelectorAll('[data-id]')).find(node=>node.dataset.id===item.id);
-    if (!node) return;
-    if (typing?.existing) node.style.visibility='hidden';
-    else {
-      movingText=node.firstElementChild;
-      const {x,y}=dragOffset(owner(item),item);
-      movingText.setAttribute('transform',`translate(${x} ${y})`);
     }
   }
 
@@ -535,6 +518,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
 
   function applyItems(items,{record=true,message,onReplay}={}) {
     if (!page || items===page.items) return;
+    if (drag?.type==='move') cancelDrag();
     if (record) history.record(page.items,onReplay);
     page=pageAfterEditingItems(page,items);
     pruneSelection();
@@ -746,6 +730,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   }
 
   function startDrag(event) {
+    if (drag) {
+      event.preventDefault();
+      return;
+    }
     if(event.target===paper && content.style.transform)return;
     if (!page || event.button!==0 || mode==='pan' || pan || event.target.closest('.score-editor__input')) return;
     if (typing) {
@@ -807,7 +795,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     if (!drag || drag.pointerId!==event.pointerId) return;
     if (drag.type==='move') {
       const {clientX,clientY}=event;
-      if (drag.clientX===clientX && drag.clientY===clientY) return;
+      if (drag.clientX===clientX && drag.clientY===clientY && (!drag.moveTo || drag.movePlan)) return;
       Object.assign(drag,{clientX,clientY});
     }
     updateDragPreview(getPoint(event),event.shiftKey);
@@ -819,7 +807,12 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     const parent=owner(item);
     const distance=Math.hypot(p.x-from.x,p.y-from.y)*zoom;
     let preview;
-    if (type==='place') {
+    if (type==='move') {
+      if (distance>=3) {
+        drag.movePlan ??= prepareSelectionMove(page.items,selectedIds,from,measureMarkText);
+        drag.moveTo=drag.movePlan?.constrain(p) ?? from;
+      } else drag.moveTo=undefined;
+    } else if (type==='place') {
       if (distance<3) preview={...item};
     } else if (type==='draw') {
       if (item.kind==='mask') {
@@ -840,7 +833,6 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
         })};
       }
     } else if (distance>=3) {
-      if (type==='move') preview=moveItem(item,item.kind==='score'?null:parent,from,p);
       if (type==='crop') preview=cropScore(item,from,p);
       if (type==='resize' || type==='crop-handle') {
         const to={x:p.x+drag.offset.x,y:p.y+drag.offset.y};
@@ -859,8 +851,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     }
   }
 
-  function cancelDrag() {
-    if (!drag) return;
+  function cancelDrag(event) {
+    if (!drag || (event && event.pointerId!==drag.pointerId)) return;
     const {pointerId,type}=drag;
     drag=null;
     if (paper.hasPointerCapture(pointerId)) paper.releasePointerCapture(pointerId);
@@ -871,16 +863,15 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   function finishDrag(event) {
     if (!drag || (event && drag.pointerId!==event.pointerId)) return;
     if (event) updateDrag(event);
-    const {type,preview,from,to,item}=drag;
+    const {type,preview,from,item,moveTo,movePlan}=drag;
     cancelDrag();
     if (type==='move') {
-      if (!preview) {
+      if (!moveTo) {
         if (event && mode==='text') startText(from,item);
         else if (event && selectedIds.size>1) select(item);
         return;
       }
-      const result=moveSelection(page.items,selectedIds,from,to,Boolean(event));
-      applyItems(result.items,{message:result.removed?'페이지 밖으로 나간 악보를 삭제했습니다. Ctrl+Z로 복구할 수 있습니다.':undefined});
+      if (movePlan) applyItems(movePlan.apply(moveTo));
       return;
     }
     if (!preview || (type==='place' && !event) || (preview.kind==='mask' && !(preview.w>0 && preview.h>0))) return;
@@ -1090,7 +1081,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   paper.addEventListener('lostpointercapture',cancelDrag);
   paper.addEventListener('dblclick',event=>{
     if(event.target===paper && content.style.transform)return;
-    if (!page || typing || mode!=='select' || spaceHeld || event.ctrlKey || event.shiftKey) return;
+    if (!page || drag || typing || mode!=='select' || spaceHeld || event.ctrlKey || event.shiftKey) return;
     // 포인터 캡처를 사용하므로 더블클릭의 이벤트 타깃 대신 화면 아래 객체를 찾는다.
     const item=hit(document.elementFromPoint(event.clientX,event.clientY));
     if (item?.kind==='part') {

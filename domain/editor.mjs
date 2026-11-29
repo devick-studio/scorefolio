@@ -1,4 +1,4 @@
-import { A4, inversePoint, itemMatrix, markingScale, markStyle, sourceCrop, strokePoints, transformPoint } from './geometry.mjs';
+import { A4, inversePoint, itemMatrix, markingScale, markStyle, partStampLayout, sourceCrop, strokePoints, transformPoint } from './geometry.mjs';
 import {defaultPlacement} from './document.mjs';
 
 export { markingScale } from './geometry.mjs';
@@ -194,18 +194,81 @@ export function moveItem(item,parent,from,to) {
   return {...item,...translate(item)};
 }
 
-export function moveSelection(items,ids,from,to,drop) {
-  const outside=new Set();
-  const moved=items.map(item=>{
-    if (!ids.has(item.id) || ids.has(item.parentId)) return item;
-    const parent=item.parentId && items.find(other=>other.id===item.parentId);
-    const next=moveItem(item,parent,from,to);
-    if (next.kind==='score' && !scoreOverlapsPage(next)) outside.add(next.id);
-    return next;
-  });
-  if (!outside.size) return {items:moved,removed:false};
-  if (!drop) return {items,removed:false};
-  return {items:moved.filter(item=>!outside.has(item.id) && !outside.has(item.parentId)),removed:true};
+function extendMoveBounds(bounds,item,parent,measureText) {
+  const matrix=item.kind==='score'?itemMatrix(item):parent?itemMatrix(parent,item):[1,0,0,1,0,0];
+  function include(x,y,padX=0,padY=0) {
+    const p=transformPoint(matrix,x,y);
+    bounds.left=Math.min(bounds.left,p.x-padX);
+    bounds.right=Math.max(bounds.right,p.x+padX);
+    bounds.top=Math.min(bounds.top,p.y-padY);
+    bounds.bottom=Math.max(bounds.bottom,p.y+padY);
+  }
+  function includeBox(left,top,right,bottom) {
+    include(left,top);
+    include(right,top);
+    include(right,bottom);
+    include(left,bottom);
+  }
+  function includeText(x,baseline,metrics) {
+    includeBox(x-Math.max(0,metrics.actualBoundingBoxLeft),baseline-metrics.actualBoundingBoxAscent,
+      x+Math.max(metrics.width,metrics.actualBoundingBoxRight),baseline+metrics.actualBoundingBoxDescent);
+  }
+  if (item.kind==='score' || item.kind==='mask') {
+    const {x,y,w,h}=item.kind==='score'?sourceCrop(item):item;
+    includeBox(x,y,x+w,y+h);
+  } else if (item.kind==='part') {
+    const metrics=measureText?.(item,item.text);
+    if (!metrics) return false;
+    const {x,y,width,height,strokeWidth,textX,baseline}=partStampLayout(item,metrics.width);
+    const half=strokeWidth/2;
+    includeBox(x-half,y-half,x+width+half,y+height+half);
+    includeText(textX,baseline,metrics);
+  } else if (item.kind==='text') {
+    const {size}=markStyle(item);
+    const text=String(item.text ?? '');
+    if (!text.trim()) include(item.x,item.y);
+    for (const [index,line] of text.split(/\r?\n/).entries()) {
+      if (!line.trim()) continue;
+      const metrics=measureText?.(item,line);
+      if (!metrics) return false;
+      includeText(item.x,item.y+size+index*size*1.25,metrics);
+    }
+  } else {
+    const [a,b,c,d]=matrix;
+    const radius=markStyle(item).size/2;
+    const padX=radius*Math.hypot(a,c), padY=radius*Math.hypot(b,d);
+    for (const [x,y] of strokePoints(item)) include(x,y,padX,padY);
+  }
+  return true;
+}
+
+export function prepareSelectionMove(items,ids,from,measureText) {
+  const selection=new Set(ids);
+  const byId=new Map(items.map(item=>[item.id,item]));
+  const bounds={left:Infinity,top:Infinity,right:-Infinity,bottom:-Infinity};
+  for (const item of items) {
+    const parentMoves=selection.has(item.parentId);
+    // 함께 이동하는 마킹은 파트 도장만 악보의 자르기 영역 밖에 표시된다.
+    if (parentMoves?item.kind!=='part':!selection.has(item.id)) continue;
+    if (!extendMoveBounds(bounds,item,byId.get(item.parentId),measureText)) return;
+  }
+  // 기존에 범위를 넘은 객체는 초과한 방향으로 더 이동하지 않도록 한다.
+  const minX=Math.min(0,-bounds.left),maxX=Math.max(0,A4.width-bounds.right);
+  const minY=Math.min(0,-bounds.top),maxY=Math.max(0,A4.height-bounds.bottom);
+  function constrain(to) {
+    const dx=clamp(to.x-from.x,minX,maxX);
+    const dy=clamp(to.y-from.y,minY,maxY);
+    return dx || dy?{x:from.x+dx,y:from.y+dy}:from;
+  }
+  return {
+    constrain,
+    apply(to) {
+      const target=constrain(to);
+      if (target===from || !selection.size) return items;
+      return items.map(item=>selection.has(item.id) && !selection.has(item.parentId)
+        ?moveItem(item,byId.get(item.parentId),from,target):item);
+    },
+  };
 }
 
 export function pasteItems(clipboard,items,generate=()=>crypto.randomUUID()) {

@@ -6,6 +6,63 @@ import {setTimeout} from 'node:timers/promises';
 import {_electron as electron} from 'playwright-core';
 import {createCover,createEntry,emptyPage,newService,sourcePages,today} from '../domain/document.mjs';
 
+async function verifyMovementMargins(win){
+  const title='이동 경계 검증';
+  const mark={id:'margin-mark',kind:'mask',x:120,y:225,w:70,h:30};
+  const page={...emptyPage(),items:[mark]};
+  const doc={...newService(),title,pages:[page]};
+  await win.evaluate(record=>window.folio.saveDraft(record),doc);
+  await win.reload();
+  const btn=name=>win.getByRole('button',{name,exact:true});
+  const status=win.getByRole('status');
+  const paper=win.locator('.score-editor__paper');
+  const canvas=paper.locator('.score-editor__art');
+  const selector='.score-editor__art [data-id="margin-mark"] rect';
+  const rect=win.locator(selector);
+  const viewport=win.getByLabel('악보 편집 캔버스',{exact:true});
+  const waitForMarkLeft=x=>win.waitForFunction(({selector,x})=>
+    Math.abs(document.querySelector(selector)?.getBoundingClientRect().x-x)<1,{selector,x});
+  await rect.waitFor();
+  for(const mm of [0,12]){
+    await btn('페이지 관리').click();
+    const settings=win.locator('#modal');
+    await settings.getByLabel('악보집 여백 (mm)').fill(String(mm));
+    await settings.getByRole('button',{name:'여백 적용',exact:true}).click();
+    await settings.waitFor({state:'hidden'});
+    const [sheet,area,box]=await Promise.all([paper.boundingBox(),canvas.boundingBox(),rect.boundingBox()]);
+    const inset=sheet.width*mm*72/(25.4*595.28);
+    assert.ok(Math.abs(area.x-sheet.x-inset)<1);
+    const y=box.y+box.height/2;
+    const start=box.x+box.width/2;
+    await win.mouse.move(start,y);
+    await win.mouse.down();
+    await win.mouse.move(mm?sheet.x+inset/2:sheet.x-8,y,{steps:8});
+    await win.mouse.up();
+    await rect.waitFor();
+    const placed=await rect.boundingBox();
+    assert.ok(Math.abs(placed.x-area.x)<1,JSON.stringify({mm,placed:placed.x,edge:area.x}));
+    await viewport.press('Control+z');
+    await waitForMarkLeft(box.x);
+    await viewport.press('Control+y');
+    await waitForMarkLeft(area.x);
+    if (!mm) {
+      await viewport.press('Control+z');
+      await waitForMarkLeft(box.x);
+    }
+  }
+  await btn('악보집 저장').click();
+  await status.getByText('악보집 저장됨 · '+title,{exact:true}).waitFor();
+  await btn('악보집 목록으로').click();
+  await btn(title+' 열기').click();
+  await rect.waitFor();
+  const stored=await win.evaluate(id=>window.folio.service(id),doc.id);
+  assert.equal(stored.marginMm,12);
+  assert.deepEqual(stored.pages[0].items,[{...mark,x:0}]);
+  const [sheet,area,placed]=await Promise.all([paper.boundingBox(),canvas.boundingBox(),rect.boundingBox()]);
+  assert.ok(area.x>sheet.x+1 && Math.abs(placed.x-area.x)<1);
+  console.log('Windows 0mm·12mm 여백 이동 경계·실행 취소·저장 후 다시 열기 검증 통과');
+}
+
 async function verifyEntryOutline(win){
   await win.getByRole('status').getByText(/^준비됨$|^악보집 저장됨/).waitFor();
   const doc={...newService(),title:'곡 순서 검증'};
@@ -354,6 +411,7 @@ try {
   assert.ok(layouts.every((layout,i)=>layout.detailsOpen&&layout.canvasHeight>=180&&layout.optionsFit&&layout.outlineScrolls
     &&layout.paperFits&&!layout.workspaceScroll&&layout.metadataScroll===windows[i].metadataScroll),JSON.stringify(layouts));
   console.log('Windows 악보집 분류·초안 복구·라벨 검색·복제·PDF 파일명·작은 창 배율 검증 통과',folder);
+  await verifyMovementMargins(win);
   }
   await verifyEntryOutline(win);
   console.log('Windows 곡 목록 제자리 이름 편집·메뉴·키보드·드래그·메들리 삭제 복구 검증 통과');

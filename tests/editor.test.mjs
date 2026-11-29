@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canChangeParent, cropScore, cropScoreHandle, editorHistory, moveItem, moveSelection, pagePoint, pasteItems, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, stampPoints, switchParent } from '../domain/editor.mjs';
+import { canChangeParent, cropScore, cropScoreHandle, editorHistory, moveItem, pagePoint, pasteItems, prepareSelectionMove, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, stampPoints, switchParent } from '../domain/editor.mjs';
 import { scoreMatrix, strokePoints, transformPoint } from '../domain/geometry.mjs';
 
 const score={id:'score',kind:'score',nativeWidth:120,nativeHeight:100,x:30,y:20,w:100,h:80,angle:90,crop:{x:10,y:20,w:100,h:80}};
 const line={id:'line',kind:'line',parentId:'score',points:[[20,30],[50,50]],size:3};
 const text={id:'text',kind:'text',parentId:null,x:75,y:56,text:'둘째 절',size:13};
 const items=[score,line,text];
+const start={x:0,y:0};
+const measureText=()=>({width:48,actualBoundingBoxLeft:2,actualBoundingBoxRight:49,
+  actualBoundingBoxAscent:12,actualBoundingBoxDescent:3});
 
 function near(actual,expected) {
   assert.ok(Math.hypot(actual.x-expected.x,actual.y-expected.y)<1e-8,
@@ -14,6 +17,10 @@ function near(actual,expected) {
 }
 
 function position(piece,x,y) { return transformPoint(scoreMatrix(piece),x,y); }
+
+function moveSelection(items,ids,from,to,measure) {
+  return prepareSelectionMove(items,ids,from,measure).apply(to);
+}
 
 test('회전된 악보를 자른 뒤 연결 마킹은 기존 원본 위치에 남는다',()=>{
   const cropped=cropScore(score,position(score,80,95),position(score,25,35));
@@ -106,14 +113,88 @@ test('다중 이동은 부모의 이동과 자식의 원본 좌표 이동을 중
   const other={...score,id:'other',w:200,h:40,angle:-15};
   const another={...line,id:'another',parentId:other.id};
   const from={x:24,y:20},to={x:33,y:18};
-  const result=moveSelection([score,line,other,another,text],new Set([score.id,line.id,another.id,text.id]),from,to,true);
-  const [moved,child,unchanged,indirect,free]=result.items;
+  const [moved,child,unchanged,indirect,free]=moveSelection([score,line,other,another,text],
+    new Set([score.id,line.id,another.id,text.id]),from,to,measureText);
   assert.deepEqual(child,line);
   near(moved,{x:39,y:18});
   assert.equal(unchanged,other);
   const start=position(other,...another.points[0]);
   near(position(other,...indirect.points[0]),{x:start.x+9,y:start.y-2});
   near(free,{x:text.x+9,y:text.y-2});
+});
+
+test('페이지 한참 밖으로 끌어도 회전한 악보와 연결 마킹은 가장자리에서 멈춘다',()=>{
+  const result=moveSelection([score,line],new Set([score.id]),start,{x:-800,y:1200},measureText);
+  assert.equal(result.length,2);
+  near(result[0],{x:-10,y:751.89});
+  assert.equal(result[1],line);
+});
+
+test('악보와 함께 이동하는 부모 경계 밖 파트 도장이 그룹 이동을 제한한다',()=>{
+  const owner={...score,angle:0};
+  const part={id:'part',kind:'part',parentId:owner.id,x:125,y:40,text:'V1',size:20,stampStyle:'outline'};
+  const result=moveSelection([owner,part],new Set([owner.id]),start,{x:900,y:0},measureText);
+  assert.equal(result.length,2);
+  // 도장의 표시 오른쪽 끝은 30 + (125 - 10) + 48 + 20 * 0.6이다.
+  near(result[0],{x:420.28,y:20});
+  assert.equal(result[1],part);
+});
+
+test('선 두께를 포함한 가장 바깥 객체가 다중 선택 이동 거리를 제한한다',()=>{
+  const pen={id:'pen',kind:'pen',points:[[564,200],[580,205]],size:12};
+  const mask={id:'mask',kind:'mask',x:200,y:200,w:30,h:20};
+  const result=moveSelection([pen,mask],new Set(['pen','mask']),start,{x:35,y:10});
+  const [x,y]=result[0].points[1];
+  near({x,y},{x:589.28,y:215});
+  near(result[1],{x:209.28,y:210});
+});
+
+test('이동을 준비한 뒤 선택을 바꿔도 계산한 경계와 이동 대상이 일치한다',()=>{
+  const selected={id:'selected',kind:'mask',x:20,y:200,w:20,h:30};
+  const other={...selected,id:'other',x:500};
+  const ids=new Set([selected.id]);
+  const movement=prepareSelectionMove([selected,other],ids,start);
+  ids.delete(selected.id);
+  ids.add(other.id);
+  const [moved,unchanged]=movement.apply({x:-200,y:0});
+  near(moved,{x:0,y:200});
+  assert.equal(unchanged,other);
+});
+
+test('비균등하게 확대한 악보에 연결된 점은 화면에 보이는 획 너비로 멈춘다',()=>{
+  const owner={...score,angle:0,x:400,w:300,h:40};
+  const pen={id:'pen',kind:'pen',parentId:owner.id,points:[[55,60]],size:10};
+  const result=moveSelection([owner,pen],new Set(['pen']),start,{x:100,y:0});
+  // 좌우 반지름은 점의 크기 절반 5pt에 악보의 가로 배율 3을 곱한 값이다.
+  const [x,y]=result[1].points[0];
+  near(position(owner,x,y),{x:580.28,y:40});
+});
+
+test('여러 줄 텍스트의 글리프 돌출과 마지막 줄 아래쪽이 이동 경계를 제한한다',()=>{
+  const item={...text,text:'첫 줄\n둘째 절',size:20};
+  const result=moveSelection([item],new Set([item.id]),start,{x:-500,y:1200},measureText);
+  near(result[0],{x:2,y:793.89});
+});
+
+test('기존 빈 텍스트는 기준점도 페이지 밖으로 옮기지 않는다',()=>{
+  const item={...text,text:' \n '};
+  const result=moveSelection([item],new Set([item.id]),start,{x:-500,y:1200});
+  near(result[0],{x:0,y:841.89});
+});
+
+test('기존 범위 초과를 더 키우지 않으며 페이지 안으로 옮길 수 있다',()=>{
+  const mask={id:'mask',kind:'mask',x:-30,y:50,w:100,h:20};
+  const masks=[mask];
+  const ids=new Set([mask.id]);
+  const blocked=moveSelection(masks,ids,start,{x:-100,y:0});
+  assert.equal(blocked,masks);
+  near(moveSelection(masks,ids,start,{x:55,y:0})[0],{x:25,y:50});
+});
+
+test('페이지보다 큰 객체는 새로 반대쪽 경계를 넘지 않는 거리까지 움직인다',()=>{
+  const mask={id:'mask',kind:'mask',x:-160,y:50,w:700,h:20};
+  const result=moveSelection([mask],new Set([mask.id]),start,{x:300,y:0});
+  near(result[0],{x:-104.72,y:50});
 });
 
 test('서로 다른 악보의 마킹을 다른 페이지에 붙이면 각 원본의 변환을 보존한다',()=>{
@@ -132,7 +213,7 @@ test('구형 선의 시작점과 끝점이 그룹 이동 및 다른 장 붙이�
   for(const shape of [{},{points:[]}]){
     const old={id:'old',kind:'line',x:10,y:20,w:30,h:0,parentId:owner.id,...shape};
     const [copy]=pasteItems({items:[old],parents:[owner]},[]);
-    const moved=moveSelection([owner,old],new Set(['old']),{x:0,y:0},{x:9,y:9},true).items[1];
+    const moved=moveSelection([owner,old],new Set(['old']),start,{x:9,y:9})[1];
     assert.equal(copy.size,4);
     for(const [i,[x,y]] of strokePoints(old).entries()){
       const original=position(owner,x,y),expected={x:original.x+9,y:original.y+9};
