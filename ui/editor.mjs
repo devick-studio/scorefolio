@@ -3,6 +3,7 @@ import {
   resizeMask, resizeScore, restoreScore, scoreAt, stampPoints, switchParent,
 } from '../domain/editor.mjs';
 import { A4, fontName, markStyle, scoreMatrix, sourceCrop, validPartText } from '../domain/geometry.mjs';
+import { pageAfterEditingItems } from '../domain/document.mjs';
 import { renderPage } from './scene.mjs';
 import { editorIcon } from './editor-icons.mjs';
 import { createColorPalette, normalizeColor } from './color-palette.mjs';
@@ -439,10 +440,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     repaint();
   }
 
-  function applyItems(items,{record=true,message}={}) {
+  function applyItems(items,{record=true,message,onReplay}={}) {
     if (!page || items===page.items) return;
-    if (record) history.record(page.items);
-    page={...page,items};
+    if (record) history.record(page.items,onReplay);
+    page=pageAfterEditingItems(page,items);
     pruneSelection();
     paper.dataset.mode=mode;
     syncControls();
@@ -1099,7 +1100,14 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   }
 
   syncControls();
-  return {show,flush,destroy(){
+  function insertScores(items,onReplay){
+    flush();
+    mode='select';
+    selectedIds=new Set(items.map(item=>item.id));
+    applyItems([...page.items,...items],{onReplay});
+    viewport.focus({preventScroll:true});
+  }
+  return {show,flush,insertScores,dropPoint:event=>paper.contains(event.target)?getPoint(event):undefined,destroy(){
     if (destroyed) return;
     flush();
     destroyed=true;

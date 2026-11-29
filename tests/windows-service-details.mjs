@@ -146,8 +146,7 @@ try {
   const date='2024-12-01';
   await field('날짜').fill(date);
   await save(date+' 악보집');
-  await btn('페이지 관리').click();
-  await btn('빈 페이지 추가').click();
+  await btn('새 페이지').click();
   await status.getByText('초안 자동 저장됨',{exact:true}).waitFor();
   await save(date+' 악보집');
   await btn('PDF 내보내기').click();

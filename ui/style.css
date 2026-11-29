@@ -69,6 +69,12 @@ label.field :is(input,select,textarea) { font-size: 14px; font-weight: 400; colo
 .columns { display: flex; flex: 1 0 auto; }
 .outline { width: 195px; contain: size; overflow: auto; border-right: 1px solid var(--line); background: var(--surface); padding: 10px; }
 .outline h2 { font-size: 14px; color: var(--muted); }
+.outline-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.outline-heading button { padding: 3px 7px; font-size: 12px; }
+.outline-import { width: 100%; margin: 8px 0 12px; }
+#song-import-zone, #page-import-zone { position: relative; }
+[data-file-hint] { outline: 2px dashed var(--accent); outline-offset: -2px; }
+[data-file-hint]::after { content: attr(data-file-hint); position: absolute; z-index: 4; top: 12px; inset-inline: 8px; margin: auto; width: fit-content; max-width: calc(100% - 16px); padding: 6px 10px; pointer-events: none; color: var(--paper); background: var(--accent-ink); border-radius: 5px; font-size: 13px; }
 .outline .stack { margin: 12px 0 24px; display: grid; gap: 5px; }
 .list-btn { display: block; text-align: left; width: 100%; margin: 3px 0; padding: 7px; }
 .list-btn.current { background: var(--accent-surface); color: var(--accent-ink); border-inline-start: 3px solid var(--accent); padding-inline-start: 5px; }

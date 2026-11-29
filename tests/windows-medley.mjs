@@ -126,20 +126,18 @@ try {
     await editor.fill(text);
     await editor.press('Control+Enter');
   };
-  const addFile=async(event,name,type,bytes)=>{
-    await win.locator('.score-editor__viewport').evaluate((target,source)=>{
+  const addFile=async(target,name,type,bytes)=>{
+    await win.locator(target).evaluate((node,source)=>{
       const transfer=new DataTransfer();
       transfer.items.add(new File([new Uint8Array(source.bytes)],source.name,{type:source.type}));
-      const options={bubbles:true,cancelable:true};
-      const incoming=source.event==='drop'?new DragEvent('drop',{...options,dataTransfer:transfer})
-        :new ClipboardEvent('paste',{...options,clipboardData:transfer});
-      if (target.dispatchEvent(incoming)) throw new Error('가져오기 이벤트가 처리되지 않았습니다.');
-    },{event,name,type,bytes:Array.from(bytes)});
+      const incoming=new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer});
+      if (node.dispatchEvent(incoming)) throw new Error('가져오기 이벤트가 처리되지 않았습니다.');
+    },{name,type,bytes:Array.from(bytes)});
   };
 
   await button('새 악보집').click();
   await field('악보집 이름').fill(serviceName);
-  await addFile('drop',firstSong+'.pdf','application/pdf',input.pdf);
+  await addFile('.score-editor__viewport',firstSong+'.pdf','application/pdf',input.pdf);
   await pages.nth(2).waitFor();
   await form.fill(commonForm);
   await button('곡 전체에 적용').click();
@@ -151,7 +149,7 @@ try {
     assert.equal(await form.inputValue(),commonForm);
   }
 
-  await addFile('paste',nextSong+'.png','image/png',input.png);
+  await addFile('#song-import-zone',nextSong+'.png','image/png',input.png);
   await pages.nth(3).waitFor();
   await status('악보를 추가했습니다');
   await button('악보집 저장').click();

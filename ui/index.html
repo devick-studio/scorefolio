@@ -8,9 +8,13 @@
 <section inert id="service-view"><div id="service-home" class="service-home">
 <div id="service-current"></div>
 <div id="songbooks"></div></div>
-<div id="workspace" hidden><div class="properties" id="metadata"></div><div class="columns"><div class="outline"><h2 id="entries-heading">곡 순서</h2><div id="entries" role="group" aria-labelledby="entries-heading" tabindex="-1"></div>
-<div class="stack"><button id="import">새 악보 가져오기</button></div><h2 id="pages-heading">페이지</h2><div id="pages" role="group" aria-labelledby="pages-heading" tabindex="-1"></div><div class="stack"><button id="add-cover">표지 추가</button><button id="page-actions">페이지 관리</button></div></div>
-<div class="editing"><div id="page-fields"></div><div id="editor"></div></div></div></div></section>
+<div id="workspace" hidden><div class="properties" id="metadata"></div><div class="columns"><div class="outline">
+<section id="song-import-zone"><div class="outline-heading"><h2 id="entries-heading">곡 순서</h2><button id="blank-song">빈 곡 추가</button></div>
+<div id="entries" role="group" aria-labelledby="entries-heading" tabindex="-1"></div><button id="import" class="outline-import">파일로 새 곡 추가</button></section>
+<div class="outline-heading"><h2 id="pages-heading">페이지</h2><button id="new-page">새 페이지</button></div>
+<button id="insert-file" class="outline-import" title="이미지 또는 PDF의 첫 쪽을 현재 장에 놓고, PDF의 나머지 쪽은 이 장 뒤에 추가합니다.">현재 페이지에 파일 삽입</button>
+<div id="pages" role="group" aria-labelledby="pages-heading" tabindex="-1"></div><div class="stack"><button id="add-cover">표지 추가</button><button id="page-actions">페이지 관리</button></div></div>
+<div class="editing" id="page-import-zone"><div id="page-fields"></div><div id="editor"></div></div></div></div></section>
 <section inert id="library-view" hidden><div id="songs"></div></section>
 <footer><span id="status" role="status" aria-live="polite">라이브러리를 여는 중…</span></footer></main>
 <dialog id="modal" aria-labelledby="modal-heading"><div id="modal-body"></div></dialog><script type="module" src="./shell.mjs"></script></body></html>

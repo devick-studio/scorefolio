@@ -142,6 +142,15 @@ test('구형 선의 시작점과 끝점이 그룹 이동 및 다른 장 붙이�
   }
 });
 
+test('여러 장 파일 삽입의 후속 작업은 해당 편집을 취소하거나 복원할 때 함께 실행된다',()=>{
+  const history=editorHistory(),calls=[];
+  history.record([],direction=>calls.push(direction));
+  history.record(['악보']);
+  history.undo(['악보','가사']);assert.deepEqual(calls,[]);
+  history.undo(['악보']);history.redo([]);
+  assert.deepEqual(calls,['undo','redo']);
+});
+
 test('실행 취소와 다시 실행은 객체 목록을 복구하고 새 분기에서 다시 실행을 비운다',()=>{
   const history=editorHistory();
   history.record(items);

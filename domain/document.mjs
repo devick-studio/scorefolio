@@ -60,6 +60,51 @@ export function sourcePages(entry,sizes) {
       crop:{x:0,y:0,w:width,h:height}}]};
   });
 }
+export function pageAfterEditingItems(page,items) {
+  const next={...page,items};
+  if(page.entryId||page.shared||page.kind==='cover'||items.some(item=>item.kind==='score'))return next;
+  const owners=new Set(page.items.filter(item=>item.kind==='score').map(item=>item.entryId));
+  if(owners.size===1){
+    const [owner]=owners;
+    if(owner)next.entryId=owner;
+  }
+  return next;
+}
+
+export function importOwner(page,selectedEntryId) {
+  if(!page||page.kind==='cover')return undefined;
+  const owners=page.items.filter(item=>item.kind==='score'&&item.entryId).map(item=>item.entryId);
+  return owners.includes(selectedEntryId)?selectedEntryId:page.entryId??owners[0];
+}
+
+export function preparePageInsertion(page,entryId,files,point) {
+  const items=[],following=[];
+  for(const {assetId,sizes} of files){
+    const [first,...rest]=sourcePages({id:entryId,assetId},sizes);
+    const score=first.items[0];
+    if(!entryId){
+      for(const sheet of [first,...rest]){
+        delete sheet.items[0].entryId;
+        sheet.shared=true;
+      }
+    }else{
+      for(const sheet of rest)sheet.entryId=entryId;
+    }
+    const overlay=page.items.length>0||files.length>1;
+    const placement=defaultPlacement(score.nativeWidth,score.nativeHeight,page.defaultHeaderBottom);
+    const scale=overlay?0.55:1;
+    score.w=placement.w*scale;
+    score.h=placement.h*scale;
+    const offset=items.length*14;
+    const clamp=(v,max)=>Math.max(0,Math.min(max,v));
+    const x=point?.x??A4.width/2,y=point?.y??(placement.y+placement.h/2);
+    score.x=clamp(clamp(x-score.w/2,A4.width-score.w)+offset,A4.width-score.w);
+    score.y=clamp(clamp(y-score.h/2,A4.height-score.h)+offset,A4.height-score.h);
+    items.push(score);following.push(...rest);
+  }
+  return {items,following};
+}
+
 export function clonePage(page,entries=new Map()) {
   const copy=structuredClone(page);
   copy.id=uid();

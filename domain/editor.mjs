@@ -246,23 +246,23 @@ export function stampPoints(kind,from,to) {
 export function editorHistory() {
   const past=[];
   const future=[];
+  function replay(from,to,items,direction){
+    if(!from.length)return items;
+    const step=from.at(-1);
+    step.onReplay?.(direction);
+    from.pop();
+    to.push({items,onReplay:step.onReplay});
+    return step.items;
+  }
   return {
     get canUndo() { return past.length>0; },
     get canRedo() { return future.length>0; },
-    record(items) {
-      past.push(items);
+    record(items,onReplay) {
+      past.push({items,onReplay});
       if (past.length>100) past.shift();
       future.length=0;
     },
-    undo(items) {
-      if (!past.length) return items;
-      future.push(items);
-      return past.pop();
-    },
-    redo(items) {
-      if (!future.length) return items;
-      past.push(items);
-      return future.pop();
-    },
+    undo(items) {return replay(past,future,items,'undo');},
+    redo(items) {return replay(future,past,items,'redo');},
   };
 }

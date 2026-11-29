@@ -71,7 +71,7 @@ try {
   },{source,exported});
   await button('새 악보집').click();
   await win.getByLabel('악보집 이름',{exact:true}).fill(title);
-  await button('새 악보 가져오기').click();
+  await button('파일로 새 곡 추가').click();
   await art().locator('image').waitFor();
   await win.getByLabel('이 페이지 송폼',{exact:true}).fill(form);
   await win.getByLabel('표시 키',{exact:true}).fill('C');
