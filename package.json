@@ -1,6 +1,6 @@
 {
   "name": "scorefolio",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "악보 편집과 악보집 관리",
   "author": "ScoreFolio",
   "private": true,
@@ -14,17 +14,27 @@
   },
   "dependencies": {
     "@pdf-lib/fontkit": "1.1.1",
+    "electron-updater": "6.8.11",
     "pdf-lib": "1.17.1",
-    "pdfjs-dist": "6.5.438"
+    "pdfjs-dist": "6.5.438",
+    "semver": "7.7.3"
   },
   "devDependencies": {
     "electron": "45.5.0",
     "electron-builder": "26.18.0",
+    "js-yaml": "4.3.2",
     "playwright-core": "1.65.1"
   },
   "build": {
     "appId": "org.scorefolio.desktop",
     "productName": "ScoreFolio",
+    "publish": {
+      "provider": "github",
+      "owner": "devick-studio",
+      "repo": "scorefolio",
+      "private": false,
+      "channel": "latest"
+    },
     "files": [
       "app/**/*",
       "domain/**/*",
@@ -41,6 +51,7 @@
       "icon": "assets/scorefolio.ico"
     },
     "nsis": {
+      "artifactName": "ScoreFolio-Setup-${version}.${ext}",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,

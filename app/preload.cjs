@@ -1,3 +1,12 @@
 const { contextBridge, ipcRenderer } = require('electron');
 const names = ['list','service','firstPage','saveLibrary','saveService','deleteService','saveDraft','loadDraft','listFolders','createFolder','deleteFolder','putAsset','asset','saveArrangement','saveVersion','updateSong','updateArrangement','updateSource','holdAsset','cancelImport','purgeTrash','emptyTrash','duplicateArrangement','restoreVersion','pickFiles','exportPdf','backup','restore','location'];
-contextBridge.exposeInMainWorld('folio', Object.fromEntries(names.map(name => [name,(...args) => ipcRenderer.invoke('folio:'+name,...args)])));
+const updates = ['updateState','checkUpdate','downloadUpdate','installUpdate'];
+contextBridge.exposeInMainWorld('folio', {
+  ...Object.fromEntries(names.map(name => [name,(...args) => ipcRenderer.invoke('folio:'+name,...args)])),
+  ...Object.fromEntries(updates.map(name => [name,() => ipcRenderer.invoke('folio:'+name)])),
+  onUpdateChanged(callback) {
+    const listener = (_event,state) => callback(state);
+    ipcRenderer.on('folio:updateChanged',listener);
+    return () => ipcRenderer.removeListener('folio:updateChanged',listener);
+  }
+});

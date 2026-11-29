@@ -1,0 +1,75 @@
+name: Windows 릴리스 초안
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.13.0'
+      - run: npm ci
+      - name: 태그 버전 적용
+        shell: pwsh
+        run: |
+          $version = node scripts/release-assets.mjs version $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm version $version --no-git-tag-version --allow-same-version --ignore-scripts
+      - name: Windows 회귀 테스트
+        run: node --test --test-concurrency=1 tests/*.test.mjs
+      - name: 앱 업데이트 화면 검증
+        run: node tests/windows-app-update.mjs
+      - name: Windows 설치 파일 빌드
+        run: npm run dist -- --publish never
+      - name: 산출물과 패키지 실행 검증
+        shell: pwsh
+        run: |
+          node scripts/release-assets.mjs verify $env:GITHUB_REF_NAME dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:SCOREFOLIO_TEST_EXE = (Resolve-Path dist/win-unpacked/ScoreFolio.exe).Path
+          node tests/windows-flow.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-release
+          path: |
+            dist/ScoreFolio-Setup-*.exe
+            dist/ScoreFolio-Setup-*.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release-draft.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-release
+          path: release
+      - name: 태그의 릴리스 초안 준비
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/release-draft.mjs

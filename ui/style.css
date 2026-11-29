@@ -126,6 +126,13 @@ label.field :is(input,select,textarea) { font-size: 14px; font-weight: 400; colo
 }
 footer { background: var(--hover); border-top: 1px solid var(--line); padding: 5px 15px; font-size: 12px; min-height: 28px; }
 #status.error,.danger { color: var(--error); }
+#update-available { display: block; color: var(--accent-ink); font-weight: 700; }
+#update-notice { display: flex; align-items: center; gap: 8px; padding: 5px 0 7px; }
+#update-notice-message { font-size: 13px; font-weight: 650; }
+#update-notice button { padding-block: 3px; }
+.app-update-state { min-height: 1.55em; }
+.app-update-progress { width: 100%; accent-color: var(--accent); }
+.app-update-actions { justify-content: flex-end; }
 dialog { width: min(660px,90vw); max-height: 85vh; border: 1px solid var(--control-line); border-radius: 12px; padding: 20px; color: inherit; background: var(--paper); }
 dialog::backdrop { background: #242d4080; }
 dialog h2 { margin: 0 0 14px; }

@@ -6,8 +6,14 @@ export function el(tag,text,cls) {
   return node;
 }
 export function status(text,error=false) { $('status').textContent=text; $('status').classList.toggle('error',error); }
+let pendingActions=0;
+export function isActionPending(){return pendingActions>0;}
 export function handle(fn) {
-  return async event=>{try {await fn(event);}catch(e){status(e.message,true);}};
+  return async event=>{
+    pendingActions++;
+    try {await fn(event);}catch(e){status(e.message,true);}
+    finally{pendingActions--;}
+  };
 }
 export function button(text,fn,cls) {const b=el('button',text,cls);b.onclick=handle(fn);return b;}
 export function field(labelText,value='',options={}) {

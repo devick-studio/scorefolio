@@ -13,7 +13,8 @@ import {versionKey} from '../domain/library-metadata.mjs';
 import {arrangementsFor,createLibrary} from './library.mjs';
 import {pickEntryVersion} from './entry-version-picker.mjs';
 import {openEntrySettings} from './version-settings.mjs';
-import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,tags,status,handle} from './controls.mjs';
+import {mountAppUpdate} from './app-update.mjs';
+import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,tags,status,handle,isActionPending} from './controls.mjs';
 
 const api=window.folio;
 let catalog={songs:[],services:[],folders:[]}, doc=null,pageId=null,entryId=null,view='service',dirty=false,queue=Promise.resolve(),generation=0;
@@ -746,8 +747,20 @@ function settings(){
   box.append(loc,row(button('전체 라이브러리 백업',async()=>{editor.flush();await queue;if(await api.backup())status('백업 및 무결성 검사 완료');}),
     button('다른 폴더로 복원',async()=>{editor.flush();await queue;if(await api.restore()){++generation;books.reset();closeDialog();await refresh();const restored=await api.loadDraft();setDoc(restored,{draft:!!restored});status('검증된 라이브러리로 전환했습니다.');}})));
 }
+async function prepareUpdateInstall(){
+  if(isActionPending()||pendingEntryHold)throw new Error('진행 중인 작업이 끝난 뒤 다시 시도하세요.');
+  editor.flush();
+  await queue;
+  if(!doc||!dirty)return;
+  try {
+    await api.saveDraft(structuredClone(doc));
+  } catch {
+    throw new Error('초안 저장에 실패했습니다. 저장 공간을 확인한 뒤 다시 시도하세요.');
+  }
+}
 function enableWorkspace(){
   for(const region of document.querySelectorAll('body > .rail, main > header, main > section'))region.inert=false;
+  mountAppUpdate(api,prepareUpdateInstall);
   for(const b of document.querySelectorAll('[data-nav]'))b.onclick=handle(()=>{
     if(b.dataset.nav!==view)navigate(b.dataset.nav,{edit:b.dataset.nav==='service'&&returnToEditor});
   });

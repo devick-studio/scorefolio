@@ -5,6 +5,7 @@
 | 구성 요소 | 고지 파일 |
 | --- | --- |
 | Electron 및 Chromium | 설치 폴더의 `LICENSE.electron.txt`, `LICENSES.chromium.html` |
+| electron-updater, semver | 설치 폴더의 `resources/app.asar` 내 `node_modules/electron-updater/LICENSE`와 `node_modules/semver/LICENSE` |
 | PDF.js | [Apache-2.0](PdfJs-Apache-2.0.txt). 함께 배포되는 CMap, 글꼴, ICC, WASM의 추가 고지는 `resources/app.asar` 내 `node_modules/pdfjs-dist`의 각 하위 폴더에 있습니다. |
 | pdf-lib, 표준 글꼴 모듈, UPNG | [pdf-lib](PdfLib-MIT.txt), [@pdf-lib/standard-fonts](PdfLib-Standard-Fonts-MIT.txt), [@pdf-lib/upng](PdfLib-UPNG-MIT.txt) |
 | @pdf-lib/fontkit | [Fontkit 원저작권자 고지](Fontkit-MIT.txt). [@pdf-lib 포크](https://github.com/Hopding/fontkit)는 MIT로 배포됩니다. |

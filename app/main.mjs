@@ -5,6 +5,7 @@ import {randomUUID} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {Store} from '../domain/store.mjs';
 import {exportPdf} from './pdf.mjs';
+import {createUpdates} from './updates.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const origin='scorefolio://local';
@@ -31,6 +32,11 @@ async function start() {
   if(fs.existsSync(pointer) && !fs.existsSync(dbPath)) throw new Error('지정한 라이브러리를 찾을 수 없습니다. 데이터 드라이브를 연결한 뒤 다시 실행하세요.');
   store=new Store(dbPath);
   store.recoverImports();
+  const updater=app.isPackaged && process.platform==='win32' ? (await import('electron-updater')).default.autoUpdater : null;
+  const updates=createUpdates({currentVersion:app.getVersion(),updater,home,publish:snapshot=>{
+    if(windowRef && !windowRef.isDestroyed()) windowRef.webContents.send('folio:updateChanged',snapshot);
+  }});
+  for(const [name,handler] of Object.entries(updates)) protect(name,handler);
   protocol.handle('scorefolio',req=>{
     const url=new URL(req.url);
     const rel=decodeURIComponent(url.pathname).slice(1);
@@ -81,6 +87,10 @@ async function start() {
   windowRef.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   windowRef.webContents.on('will-navigate',(e,u)=>{if(u!==origin+'/ui/index.html')e.preventDefault();});
   await windowRef.loadURL(origin+'/ui/index.html');
+  if(updater) {
+    void updates.checkUpdate();
+    setInterval(updates.checkUpdate,6*60*60*1000).unref();
+  }
 }
 app.on('window-all-closed',()=>app.quit());
 app.on('will-quit',()=>store?.close());
