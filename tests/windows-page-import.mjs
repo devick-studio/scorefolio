@@ -65,8 +65,8 @@ try {
       dialog.showOpenDialog=async()=>({canceled:false,filePaths});
     },selection.map(file=>files.get(file.name)));
   };
-  const transfer=async (event,target,...selection)=>{
-    return win.locator(target).evaluate((node,{event,selection})=>{
+  const transferAt=async (event,target,point,...selection)=>{
+    return win.locator(target).evaluate((node,{event,point,selection})=>{
       const data=new DataTransfer();
       let filesRead=0;
       for (const {name,type,bytes} of selection) {
@@ -79,15 +79,30 @@ try {
       }
       const options={bubbles:true,cancelable:true};
       const box=node.getBoundingClientRect();
+      const clientX=box.x+box.width*.36;
+      const clientY=point==='below'?box.bottom+2:box.y+box.height*point;
       const incoming=event!=='paste'?new DragEvent(event,{...options,dataTransfer:data,
-        clientX:box.x+box.width*.36,clientY:box.y+box.height*.60})
+        clientX,clientY})
         :new ClipboardEvent('paste',{...options,clipboardData:data});
-      if (node.dispatchEvent(incoming) && !['dragleave','paste'].includes(event)) throw new Error('파일 가져오기 이벤트가 처리되지 않았습니다.');
+      const receiver=point==='below'?document.elementFromPoint(clientX,clientY):node;
+      if (receiver.dispatchEvent(incoming) && !['dragleave','paste'].includes(event)) throw new Error('파일 가져오기 이벤트가 처리되지 않았습니다.');
       return filesRead;
-    },{event,selection});
+    },{event,point,selection});
   };
+  const transfer=(event,target,...selection)=>transferAt(event,target,.60,...selection);
   const songHint=()=>win.locator('#song-import-zone').getByText('여기에 놓아 새 곡 추가',{exact:true});
   const pageHint=message=>win.locator('.editing').getByText(message,{exact:true});
+  const listHint=()=>win.locator('#pages-drop-hint');
+  const thumb=id=>'#pages button[data-page-id="'+id+'"]';
+  const marker=()=>win.locator('#pages [data-drop]');
+  async function expectListHint(target,point,owner,id,side) {
+    await win.locator(target).scrollIntoViewIfNeeded();
+    await transferAt('dragover',target,point,first,second);
+    assert.ok(await listHint().isVisible());
+    assert.ok((await listHint().textContent()).includes(owner));
+    assert.equal(await marker().getAttribute('data-page-id'),id);
+    assert.equal(await marker().getAttribute('data-drop'),side);
+  }
   const pageArt='#editor .score-editor__art';
   const emptyEditor='#editor .score-editor__empty';
 
@@ -95,6 +110,12 @@ try {
   await button('새 악보집').click();
   await win.getByRole('textbox',{name:'악보집 이름',exact:true}).fill('현재 장 가져오기 검증');
   assert.equal(await pages().count(),0);
+  await transfer('dragover','#pages',first,second);
+  assert.ok(await listHint().isVisible(),'빈 페이지 목록에서도 새 페이지의 귀속을 안내합니다.');
+  assert.match(await listHint().textContent(),/악보집 페이지/);
+  assert.equal(await win.locator('#pages').getAttribute('data-drop'),'after');
+  await transfer('dragleave','#pages',first,second);
+  assert.equal(await listHint().isVisible(),false,'드래그가 취소되면 페이지 목록의 안내를 지웁니다.');
   await transfer('dragover',emptyEditor,first);
   assert.ok(await songHint().isVisible(),'빈 악보집에서 파일을 놓기 전에 곡 순서의 추가 위치를 안내합니다.');
   assert.ok(await songHint().evaluate(node=>{
@@ -265,6 +286,61 @@ try {
   await status(/PDF.*PNG.*JPEG/);
   assert.deepEqual(await readDraft(),record,'잘못된 파일이 섞이면 정상 파일도 부분 삽입하지 않습니다.');
 
+  const secondSong=record.entries[2],secondSongPage=following[1];
+  await selectPage(initial.id);
+  await expectListHint(thumb(secondSongPage),.25,secondSong.title,secondSongPage,'before');
+  await transferAt('drop',thumb(secondSongPage),.25,second,multi,first);
+  assert.equal(await listHint().isVisible(),false);
+  const beforeImport=record;
+  record=await draft(next=>next.pages.length===beforeImport.pages.length+5);
+  const start=beforeImport.pages.findIndex(page=>page.id===secondSongPage);
+  const inserted=record.pages.slice(start,start+5);
+  assert.deepEqual(record.entries,beforeImport.entries);
+  assert.deepEqual(record.pages.filter(page=>!inserted.some(addedPage=>addedPage.id===page.id)),beforeImport.pages);
+  assert.ok(inserted.every(page=>page.entryId===secondSong.id&&page.items.length===1&&page.items[0].entryId===secondSong.id));
+  assert.deepEqual(inserted.map(page=>page.items.map(item=>[item.nativeWidth,item.sourcePage])),[
+    [[75,0]],[[180,0]],[[210,1]],[[150,2]],[[60,0]],
+  ]);
+  assert.equal(await current(),inserted[0].id);
+  const batchOrder=record.pages.map(page=>page.id);
+  await win.locator(thumb(inserted[0].id)).press('Control+z');
+  assert.deepEqual((await draft(next=>next.pages.length===beforeImport.pages.length)).pages,beforeImport.pages);
+  await win.locator(thumb(initial.id)).press('Control+y');
+  assert.deepEqual((await draft(next=>next.pages.length===batchOrder.length)).pages,record.pages);
+
+  await expectListHint(thumb(secondSongPage),.75,secondSong.title,secondSongPage,'after');
+  await expectListHint(thumb(secondSongPage),'below',secondSong.title,secondSongPage,'after');
+  await transferAt('drop',thumb(secondSongPage),'below',third,first);
+  record=await draft(next=>next.pages.length===beforeImport.pages.length+7);
+  assert.deepEqual(record.pages.slice(start+6,start+8).map(page=>[page.entryId,page.items[0].nativeWidth]),[
+    [secondSong.id,100],[secondSong.id,60],
+  ]);
+
+  await expectListHint(thumb(cover.id),.75,'악보집 페이지',cover.id,'after');
+  await transferAt('drop',thumb(cover.id),.75,first,second);
+  record=await draft(next=>next.pages.length===beforeImport.pages.length+9);
+  assert.deepEqual(record.pages.slice(0,3).map(page=>[page.kind,page.entryId]),[
+    ['cover',undefined],[undefined,undefined],[undefined,undefined],
+  ]);
+  assert.ok(record.pages.slice(1,3).every(page=>page.shared&&page.items[0].entryId===undefined));
+
+  const last=record.pages.at(-1),lastSong=record.entries.at(-1);
+  await expectListHint(thumb(last.id),'below',lastSong.title,last.id,'after');
+  await transferAt('drop',thumb(last.id),'below',third,second);
+  record=await draft(next=>next.pages.length===beforeImport.pages.length+11);
+  assert.deepEqual(record.pages.slice(-3).map(page=>[page.id===last.id,page.entryId??page.items[0].entryId,page.items[0].nativeWidth]),[
+    [true,lastSong.id,100],[false,lastSong.id,100],[false,lastSong.id,75],
+  ]);
+  assert.deepEqual(await pageOrder(),record.pages.map(page=>page.id));
+
+  await expectListHint(thumb(last.id),.25,lastSong.title,last.id,'before');
+  await transfer('dragover',pageArt,first,second);
+  assert.equal(await listHint().isVisible(),false);
+  assert.equal(await marker().count(),0);
+  await transferAt('drop',thumb(last.id),.25,first,invalid);
+  await status(/PDF.*PNG.*JPEG/);
+  assert.deepEqual(await readDraft(),record,'잘못된 파일을 탐색기에 놓아도 부분 삽입하지 않습니다.');
+
   await button('악보집 저장').click();
   await status('악보집 저장됨');
   await Promise.all([...files.values()].map(file=>rm(file)));
@@ -288,9 +364,44 @@ try {
   },output);
   await button('PDF 내보내기').click();
   await status('PDF 내보내기 완료');
-  assert.equal((await PDFDocument.load(await readFile(output))).getPageCount(),8);
+  assert.equal((await PDFDocument.load(await readFile(output))).getPageCount(),record.pages.length);
+
+  await button('새 악보집').click();
+  await Promise.all([first,second,third,multi].map(file=>writeFile(files.get(file.name),new Uint8Array(file.bytes))));
+  const session=await win.context().newCDPSession(win);
+  async function nativeDrag(target,vertical,...selection) {
+    await win.locator(target).scrollIntoViewIfNeeded();
+    const box=await win.locator(target).boundingBox();
+    const params={x:Math.round(box.x+box.width/2),y:Math.round(box.y+box.height*vertical),
+      data:{items:[],files:selection.map(file=>files.get(file.name)),dragOperationsMask:1}};
+    for(const type of ['dragEnter','dragOver'])await session.send('Input.dispatchDragEvent',{type,...params});
+    return (type='drop')=>session.send('Input.dispatchDragEvent',{type,...params});
+  }
+  const dropIntoEmpty=await nativeDrag('#pages',.5,second,third);
+  assert.ok(await listHint().isVisible(),'빈 탐색기의 중앙에 파일을 끌어도 안내 영역이 포인터 아래에서 밀리지 않습니다.');
+  await dropIntoEmpty();
+  let standalone=await draft(next=>next.id!==record.id&&next.pages.length===2);
+  assert.deepEqual(standalone.entries,[]);
+  assert.deepEqual(standalone.pages.map(page=>[page.shared,page.items[0].nativeWidth]),[[true,75],[true,100]]);
+  assert.equal(await current(),standalone.pages[0].id);
+  const firstStandalone=thumb(standalone.pages[0].id);
+  const dropAboveFirst=await nativeDrag(firstStandalone,.49,first,second);
+  assert.equal(await marker().getAttribute('data-drop'),'before');
+  await dropAboveFirst();
+  standalone=await draft(next=>next.id===standalone.id&&next.pages.length===4);
+  assert.deepEqual(standalone.pages.map(page=>page.items[0].nativeWidth),[60,75,75,100],
+    '빈 곡 목록 안내가 사라져도 썸네일 중앙 위에 표시한 순서로 삽입합니다.');
+
+  await (await nativeDrag('#add-song',.5,first,multi))();
+  const standaloneWithSongs=await draft(next=>next.id===standalone.id&&next.entries.length===2);
+  assert.deepEqual(standaloneWithSongs.entries.map(entry=>entry.title),['첫 파일','세 장']);
+  assert.deepEqual(standaloneWithSongs.pages.slice(0,4),standalone.pages);
+  const [pngSong,pdfSong]=standaloneWithSongs.entries;
+  assert.deepEqual(standaloneWithSongs.pages.slice(4).map(page=>[page.items[0].entryId,page.items[0].sourcePage]),[
+    [pngSong.id,0],[pdfSong.id,0],[pdfSong.id,1],[pdfSong.id,2],
+  ]);
   assert.deepEqual(errors,[]);
-  console.log('Windows 페이지 가져오기 검증 통과 · 빈 곡과 페이지, 파일별 곡, 이미지/PDF 삽입, 붙여넣기, 표지와 재실행');
+  console.log('Windows 페이지 가져오기 검증 통과 · 곡 순서, 페이지 탐색기 상·하반과 행간 및 빈 목록, 캔버스, 취소와 오류, 저장 및 재실행');
 
 } finally {
   await app?.close();

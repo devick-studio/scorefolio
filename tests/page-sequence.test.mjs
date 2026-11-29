@@ -86,3 +86,24 @@ test('편곡 저장 응답의 동일 콘티 복제본은 페이지 이력을 보
   assert.deepEqual(response.pages,before);
   assert.equal(response.entries[0].versionId,'new-version');
 });
+
+test('새 장을 한 번에 삽입하고 목록에서 실행 취소·다시 실행할 수 있다',()=>{
+  const {doc,nav,ids:[first,second,third,last],a,b}=fixture();
+  const added=sourcePages(b,[{width:200,height:300},{width:300,height:400}]);
+  nav.select(third,{ctrlKey:true});
+
+  nav.insert(1,added,b.id);
+  assert.deepEqual(doc.pages.map(page=>page.id),[first,...added.map(page=>page.id),second,third,last]);
+  assert.deepEqual([...nav.selected],[added[0].id]);
+  assert.equal(nav.entryId,b.id);
+  doc.pages[1]={...doc.pages[1],form:'새 장 수정'};
+  assert.ok(nav.replay('undo'));
+  assert.deepEqual(doc.pages.map(page=>page.id),[first,second,third,last]);
+  assert.deepEqual([...nav.selected],[first,third]);
+  assert.equal(nav.entryId,a.id);
+  assert.ok(nav.replay('redo'));
+  assert.deepEqual(doc.pages.map(page=>page.id),[first,...added.map(page=>page.id),second,third,last]);
+  assert.equal(doc.pages[1].form,'새 장 수정');
+  assert.deepEqual([...nav.selected],[added[0].id]);
+  checkDocument(doc);
+});

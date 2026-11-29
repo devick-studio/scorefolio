@@ -85,6 +85,16 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onError}
     if(marker)delete marker.dataset.drop;
     marker=null;
   }
+  function markDrop(position) {
+    const row=position&&(position.pageId===null?host:rows.get(position.pageId)?.button);
+    const side=position?.after?'after':'before';
+    if(row===marker&&row?.dataset.drop===side)return;
+    clearMarker();
+    if(row) {
+      marker=row;
+      marker.dataset.drop=side;
+    }
+  }
   host.addEventListener('dragstart',handle(e=>{
     const row=target(e);
     if(!row)return;
@@ -93,18 +103,29 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onError}
     e.dataTransfer.setData(dragType,'pages');
     e.dataTransfer.effectAllowed='move';
   }));
+  function thumbnailPosition(row,y) {
+    const rect=row.getBoundingClientRect();
+    return {pageId:row.dataset.pageId,after:y>=rect.top+rect.height/2};
+  }
+  function fileDropPosition(event) {
+    const row=target(event);
+    if(row)return thumbnailPosition(row,event.clientY);
+    const pages=sequence.doc.pages;
+    if(!pages.length)return {pageId:null,after:true};
+    const next=pages.findIndex(page=>rows.get(page.id).button.getBoundingClientRect().top>event.clientY);
+    if(next===0)return {pageId:pages[0].id,after:false};
+    return {pageId:pages.at(next<0?-1:next-1).id,after:true};
+  }
   function dropTarget(e) {
     if(!dragging||!e.dataTransfer.types.includes(dragType))return;
     const row=target(e);
-    if(!row)return;
-    const rect=row.getBoundingClientRect();
-    return {row,after:e.clientY>=rect.top+rect.height/2};
+    if(row)return thumbnailPosition(row,e.clientY);
   }
   host.addEventListener('dragover',e=>{
     const position=dropTarget(e);
     if(!position)return;
     e.preventDefault();e.dataTransfer.dropEffect='move';
-    clearMarker();marker=position.row;marker.dataset.drop=position.after?'after':'before';
+    markDrop(position);
   });
   host.addEventListener('dragleave',e=>{if(!host.contains(e.relatedTarget))clearMarker();});
   host.addEventListener('dragend',()=>{dragging=false;clearMarker();});
@@ -112,8 +133,8 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onError}
     const position=dropTarget(e);
     if(!position)return;
     e.preventDefault();dragging=false;clearMarker();
-    const index=sequence.doc.pages.findIndex(p=>p.id===position.row.dataset.pageId);
+    const index=sequence.doc.pages.findIndex(p=>p.id===position.pageId);
     onAction(()=>sequence.move(index+Number(position.after)));
   }));
-  return {draw,refreshPage,focus};
+  return {draw,refreshPage,focus,fileDropPosition,markDrop};
 }

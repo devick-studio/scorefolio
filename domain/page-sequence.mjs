@@ -54,6 +54,15 @@ export class PageSequence {
     return {pages:[...this.doc.pages],selected:[...this.selected],pageId:this.pageId,anchor:this.#anchor,entryId:this.entryId};
   }
 
+  insert(boundary,pages,entryId) {
+    this.#history.record(this.#snapshot());
+    const order=this.doc.pages;
+    this.doc.pages=[...order.slice(0,boundary),...pages,...order.slice(boundary)];
+    this.#order=ids(this.doc.pages);
+    this.#single(pages[0].id);
+    this.entryId=entryId;
+  }
+
   move(boundary) {
     const pages=this.doc.pages;
     const moving=pages.filter(p=>this.selected.has(p.id));

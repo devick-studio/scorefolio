@@ -74,7 +74,7 @@ label.field :is(input,select,textarea) { font-size: 14px; font-weight: 400; colo
 .song-add-actions { display: flex; gap: 4px; }
 #song-add-options { position-area: bottom span-left; margin-block-start: 4px; }
 #song-import-zone, .editing { position: relative; }
-[data-file-drag] :is(#song-import-zone,.score-editor__viewport) {
+[data-file-drag] :is(#song-import-zone,#pages,.score-editor__viewport) {
   outline: 1px dashed var(--accent);
   outline-offset: -2px;
 }
@@ -97,17 +97,20 @@ label.field :is(input,select,textarea) { font-size: 14px; font-weight: 400; colo
 }
 [data-file-drag] .file-drop-hint { display: block; }
 #song-import-zone .file-drop-hint { top: 38px; bottom: auto; }
-#song-import-zone:has(#entries:empty) .file-drop-hint { position: static; }
+#song-import-zone:has(#entries:empty) .file-drop-hint { position: static; display: block; visibility: hidden; }
+[data-file-drag] #song-import-zone:has(#entries:empty) .file-drop-hint { visibility: visible; }
+#pages-drop-hint { position: fixed; inset: auto; margin: 0; max-width: min(260px, 50vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .outline .stack { margin: 12px 0 24px; display: grid; gap: 5px; }
 .list-btn { display: block; text-align: left; width: 100%; margin: 3px 0; padding: 7px; }
 .list-btn.current { background: var(--accent-surface); color: var(--accent-ink); border-inline-start: 3px solid var(--accent); padding-inline-start: 5px; }
-#pages { display: grid; gap: 5px; }
-#pages:empty::before { content: "페이지가 없습니다."; color: var(--muted); }
+#pages { position: relative; display: grid; gap: 5px; padding-block-end: 12px; }
+#pages:empty::before { content: "파일을 놓아 페이지 추가"; color: var(--muted); }
 #pages:focus-visible { outline: 2px solid var(--accent); }
 .page-thumb { position: relative; display: grid; grid-template-columns: 32px 1fr; align-items: start; margin: 0; user-select: none; }
 .page-thumb svg { width: min(100%, 90px); aspect-ratio: 595.28 / 841.89; justify-self: center; background: white; border: 1px solid var(--line); pointer-events: none; }
 .page-thumb[aria-current=page] svg { outline: 2px solid var(--accent); }
-.page-thumb[data-drop]::after { content: ""; position: absolute; inset-inline: 0; height: 3px; background: var(--accent); }
+:is(#pages,.page-thumb)[data-drop]::after { content: ""; position: absolute; inset-inline: 0; height: 3px; background: var(--accent); pointer-events: none; }
+#pages[data-drop]::after { bottom: 3px; }
 .page-thumb[data-drop=before]::after { top: -4px; }
 .page-thumb[data-drop=after]::after { bottom: -4px; }
 .editing { flex: 1; min-width: 0; display: flex; flex-direction: column; }

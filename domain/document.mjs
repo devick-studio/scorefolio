@@ -77,19 +77,43 @@ export function importOwner(page,selectedEntryId) {
   return owners.includes(selectedEntryId)?selectedEntryId:page.entryId??owners[0];
 }
 
+export function pageImportTarget(doc,{pageId,after},selectedEntryId) {
+  const owner=pageId===null
+    ?doc.entries.find(entry=>entry.id===selectedEntryId)?.id
+    :importOwner(doc.pages.find(page=>page.id===pageId),selectedEntryId);
+  return {pageId,after,owner};
+}
+
+export function pageImportIndex(doc,{pageId,after,owner}) {
+  if(owner===undefined||doc.entries.some(entry=>entry.id===owner)){
+    if(pageId===null && !doc.pages.length)return 0;
+    const index=doc.pages.findIndex(page=>page.id===pageId);
+    if(index>=0 && importOwner(doc.pages[index],owner)===owner)return index+Number(after);
+  }
+  throw new Error('편집 위치가 바뀌었습니다. 파일을 넣을 위치에서 다시 시도하세요.');
+}
+
+function importedSourcePages(entryId,assetId,sizes) {
+  const pages=sourcePages({id:entryId,assetId},sizes);
+  for(const page of pages){
+    if(entryId)page.entryId=entryId;
+    else {
+      delete page.items[0].entryId;
+      page.shared=true;
+    }
+  }
+  return pages;
+}
+
+export function prepareImportedPages(entryId,files) {
+  return files.flatMap(({assetId,sizes})=>importedSourcePages(entryId,assetId,sizes));
+}
+
 export function preparePageInsertion(page,entryId,files,point) {
   const items=[],following=[];
   for(const {assetId,sizes} of files){
-    const [first,...rest]=sourcePages({id:entryId,assetId},sizes);
+    const [first,...rest]=importedSourcePages(entryId,assetId,sizes);
     const score=first.items[0];
-    if(!entryId){
-      for(const sheet of [first,...rest]){
-        delete sheet.items[0].entryId;
-        sheet.shared=true;
-      }
-    }else{
-      for(const sheet of rest)sheet.entryId=entryId;
-    }
     const overlay=page.items.length>0||files.length>1;
     const placement=defaultPlacement(score.nativeWidth,score.nativeHeight,page.defaultHeaderBottom);
     const scale=overlay?0.55:1;

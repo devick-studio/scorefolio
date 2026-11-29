@@ -5,6 +5,72 @@ import {newService,today,serviceDisplayName,servicePdfName,bookLabels,createEntr
 import {restoreScore} from '../domain/editor.mjs';
 import {checkDocument,extractPages} from '../domain/store-document.mjs';
 import {createCover} from '../domain/document.mjs';
+import * as document from '../domain/document.mjs';
+
+test('페이지 목록의 대상 행을 기준으로 파일과 PDF 원본 페이지 순서대로 새 장을 만든다',()=>{
+  const doc=newService(), first=createEntry('첫 곡','old-a'), second=createEntry('둘째 곡','old-b');
+  const size={width:400,height:600};
+  const [a]=sourcePages(first,[size]),[b]=sourcePages(second,[size]);
+  doc.entries=[first,second];doc.pages=[a,b];
+
+  const target=document.pageImportTarget(doc,{pageId:b.id,after:false},first.id);
+  const pages=document.prepareImportedPages(target.owner,[
+    {assetId:'image',sizes:[size]},{assetId:'pdf',sizes:[size,size]},{assetId:'image2',sizes:[size]}
+  ]);
+
+  assert.equal(document.pageImportIndex(doc,target),1);
+  assert.equal(target.owner,second.id);
+  assert.deepEqual(pages.map(page=>[page.items[0].assetId,page.items[0].sourcePage]),[
+    ['image',0],['pdf',0],['pdf',1],['image2',0]
+  ]);
+  assert.ok(pages.every(page=>page.items.length===1&&page.entryId===second.id&&page.items[0].entryId===second.id));
+  assert.deepEqual(doc.pages,[a,b]);
+  checkDocument({...doc,pages:[a,...pages,b]});
+});
+
+test('표지와 공통 장을 기준으로 가져온 페이지는 곡 편곡에 포함하지 않는다',()=>{
+  const doc=newService(), entry=createEntry('곡','old'), cover=createCover(doc);
+  const shared={...emptyPage(),shared:true};
+  doc.entries=[entry];doc.pages=[cover,shared];
+  for(const [position,page] of doc.pages.entries()){
+    const target=document.pageImportTarget(doc,{pageId:page.id,after:true},entry.id);
+    const [added]=document.prepareImportedPages(target.owner,[{assetId:'pdf',sizes:[{width:400,height:600}]}]);
+    assert.equal(document.pageImportIndex(doc,target),position+1);
+    assert.equal(added.shared,true);
+    assert.equal(added.kind,undefined);
+    assert.equal(Object.hasOwn(added.items[0],'entryId'),false);
+    assert.deepEqual(extractPages({...doc,pages:[...doc.pages,added]},entry.id),[]);
+    checkDocument({...doc,pages:[...doc.pages,added]});
+  }
+});
+
+test('페이지 목록이 비어 있으면 유효한 선택곡만 새 페이지의 소유자로 삼는다',()=>{
+  const doc=newService(), entry=createEntry('곡','old'), anchor={pageId:null,after:true};
+  doc.entries=[entry];
+  const target=document.pageImportTarget(doc,anchor,entry.id);
+  assert.equal(target.owner,entry.id);
+  assert.equal(document.pageImportTarget(doc,anchor,'없는 곡').owner,undefined);
+  assert.equal(document.pageImportIndex(doc,target),0);
+  doc.pages.push(emptyPage());
+  assert.throws(()=>document.pageImportIndex(doc,target),/편집 위치/);
+});
+
+test('이동한 앵커를 ID로 다시 찾고 앵커나 그 소유자가 사라지면 가져오기를 중단한다',()=>{
+  const doc=newService(), first=createEntry('앞 곡','old-a'), second=createEntry('뒤 곡','old-b');
+  const size={width:400,height:600};
+  const [a]=sourcePages(first,[size]),[b]=sourcePages(second,[size]),[shared]=sourcePages(first,[size]);
+  shared.items.push(b.items[0]);
+  doc.entries=[first,second];doc.pages=[a,shared,b];
+  const target=document.pageImportTarget(doc,{pageId:shared.id,after:true},second.id);
+  doc.pages=[a,b,shared];
+  assert.equal(target.owner,second.id);
+  assert.equal(document.pageImportIndex(doc,target),3);
+  doc.entries.pop();
+  assert.throws(()=>document.pageImportIndex(doc,target),/편집 위치/);
+  doc.entries.push(second);
+  doc.pages.pop();
+  assert.throws(()=>document.pageImportIndex(doc,target),/편집 위치/);
+});
 
 test('표지는 편집 가능한 실제 첫 장이고 단일 곡의 라이브러리 버전에는 포함되지 않는다',()=>{
   const doc=newService();

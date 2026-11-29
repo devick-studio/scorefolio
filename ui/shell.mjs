@@ -1,4 +1,4 @@
-import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,importOwner,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,setPageMargin} from '../domain/document.mjs';
+import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,setPageMargin} from '../domain/document.mjs';
 import {transpose} from '../domain/chords.mjs';
 import {assetMime} from '../domain/asset-mime.mjs';
 import {inspectAsset,pageHeaderBottom,prepareHeaderFont,renderPage} from './scene.mjs';
@@ -357,7 +357,11 @@ async function bookPreview(index){
   pagePreviewKeys(box,prev,next);
   await show(index);
 }
-function fileDestination(mode,song,point){
+function fileDestination(mode,song,point,anchor){
+  if(mode==='pages'){
+    editor.flush();
+    return {mode,doc,view,editingService,...pageImportTarget(doc,anchor,entryId)};
+  }
   const page=currentPage();
   return {mode,song,point,doc,view,editingService,pageId:page?.id,owner:importOwner(page,entryId)};
 }
@@ -366,6 +370,7 @@ function checkDestination(target){
     (target.mode==='page'&&(pageId!==target.pageId||!currentPage()||importOwner(currentPage(),entryId)!==target.owner))){
     throw new Error('편집 위치가 바뀌었습니다. 파일을 넣을 위치에서 다시 시도하세요.');
   }
+  if(target.mode==='pages')return pageImportIndex(doc,target);
 }
 function replayInsertedPages(following){
   if(!following.length)return;
@@ -393,27 +398,43 @@ async function importFiles(files,target){
     const mime=assetMime(bytes);
     if(!mime)throw new Error('PDF, PNG 또는 JPEG 파일을 선택하세요.');
     const sizes=await inspectAsset(bytes,mime);
-    if(!sizes.length)throw new Error('파일에 읽을 수 있는 페이지가 없습니다.');
+    if(!sizes.length || sizes.some(({width,height})=>![width,height].every(size=>Number.isFinite(size)&&size>0)))
+      throw new Error('파일에 읽을 수 있는 페이지가 없습니다.');
     const title=target.song?.title||file.name?.replace(/\.[^.]+$/,'')||'클립보드 악보';
     const entry=target.mode==='song'?createEntry(title,'',target.song?.id):null;
     prepared.push({bytes,mime,sizes,entry,token:entry?.versionId??crypto.randomUUID()});
   }
   checkDestination(target);
-  const pending=[];
+  const pending=new Set();
   try{
     for(const file of prepared){
       const asset=await api.putAsset(file.bytes,file.mime,file.token);
-      file.assetId=asset.id;file.duplicate=asset.duplicate;pending.push(file.token);
+      file.assetId=asset.id;file.duplicate=asset.duplicate;pending.add(file.token);
     }
     checkDestination(target);
     if(!doc)setDoc(newService());
     else if(!editingService)navigate('service',{edit:true});
     editor.flush();
+    let message;
     if(target.mode==='page'){
       const page=currentPage(),index=doc.pages.indexOf(page);
       const {items,following}=preparePageInsertion(page,target.owner,prepared,target.point);
       doc.pages.splice(index+1,0,...following);
       editor.insertScores(items,replayInsertedPages(following));
+      message='현재 페이지에 파일을 삽입했습니다.';
+    }else if(target.mode==='pages'){
+      const index=checkDestination(target);
+      const pages=prepareImportedPages(target.owner,prepared);
+      sequence.insert(index,pages,target.owner);
+      pageId=sequence.pageId;entryId=sequence.entryId;
+      const primary=currentEntry()?.assetId;
+      // 페이지 목록에서 실행 취소한 뒤에도 열린 문서가 다시 실행에 쓸 원본을 보관한다.
+      for(const {assetId,token} of prepared){
+        if(assetId===primary||heldPageAssets.has(assetId))continue;
+        heldPageAssets.set(assetId,token);pending.delete(token);
+      }
+      changed();
+      message='페이지 목록에 '+pages.length+'쪽을 추가했습니다.';
     }else{
       for(const file of prepared){
         const entry=file.entry;entry.assetId=file.assetId;
@@ -422,17 +443,18 @@ async function importFiles(files,target){
         entryId=entry.id;pageId=pages[0].id;
       }
       changed();
+      message='악보를 추가했습니다. 파일마다 새 곡으로 담았습니다.';
     }
     drawOutline();drawPage();
+    if(target.mode==='pages')pageList.focus();
     // 새 곡의 보류 토큰은 초안/악보집의 원자적 저장에서 소비한다.
-    if(target.mode==='song')pending.length=0;
+    if(target.mode==='song')pending.clear();
     const revision=generation;
     await queue;
     if(revision!==generation||failedDraftRevision===revision)return;
-    const message=target.mode==='page'?'현재 페이지에 파일을 삽입했습니다.':'악보를 추가했습니다. 파일마다 새 곡으로 담았습니다.';
     status(message+(prepared.some(file=>file.duplicate)?' 이미 등록한 파일의 원본을 재사용했습니다.':''));
   }finally{
-    await Promise.all(pending.map(token=>api.cancelImport(token)));
+    await Promise.all(Array.from(pending,token=>api.cancelImport(token)));
   }
 }
 async function pickFiles(song){
@@ -733,13 +755,15 @@ function enableWorkspace(){
     $('song-add-options').hidePopover();return addBlankSong();
   },'new-page':addBlankPage,'add-cover':addCover,
     'back-to-books':backToBooks,'page-actions':pageActions,chords,settings}))$(id).onclick=handle(fn);
-  const workspace=$('workspace'),songZone=$('song-import-zone'),pageZone=$('editor').querySelector('.score-editor__viewport');
-  const pageHint=$('page-drop-hint');
+  const workspace=$('workspace'),songZone=$('song-import-zone'),pagesZone=$('pages'),
+    pageZone=$('editor').querySelector('.score-editor__viewport');
+  const pageHint=$('page-drop-hint'),pagesHint=$('pages-drop-hint');
   const canImportFiles=()=>editingService&&!$('modal').open;
   const ownsFileInput=node=>node.closest?.('input,textarea,select,[contenteditable=true],[popover]');
   function dropZone(node){
     if(ownsFileInput(node))return null;
     if(node.closest?.('.score-editor__viewport')===pageZone)return pageZone;
+    if(node.closest?.('#pages')===pagesZone)return pagesZone;
     if(node.closest?.('#song-import-zone')===songZone&&(!node.closest('button')||node.closest('#add-song,#entries .list-btn')))return songZone;
     return null;
   }
@@ -750,9 +774,25 @@ function enableWorkspace(){
     highlighted=zone;
     if(zone)zone.dataset.fileTarget='';
   }
+  function clearPagesHint(){
+    if(pagesHint.hidden)return;
+    pagesHint.hidden=true;
+    pageList.markDrop(null);
+  }
   function clearHints(){
     highlight(null);
+    clearPagesHint();
     delete workspace.dataset.fileDrag;
+  }
+  function showPagesHint(event){
+    const position=pageList.fileDropPosition(event);
+    const ownerId=pageImportTarget(doc,position,entryId).owner;
+    const owner=doc.entries.find(entry=>entry.id===ownerId);
+    pageList.markDrop(position);
+    pagesHint.textContent='새 페이지로 삽입 · '+(owner?'곡 「'+owner.title+'」':'악보집 페이지');
+    pagesHint.style.left=(pagesZone.getBoundingClientRect().right+12)+'px';
+    pagesHint.style.top=Math.min(event.clientY,window.innerHeight-42)+'px';
+    pagesHint.hidden=false;
   }
   function showHints(event){
     if(!event.dataTransfer?.types.includes('Files'))return;
@@ -766,9 +806,14 @@ function enableWorkspace(){
     if(pageHint.textContent!==message)pageHint.textContent=message;
     workspace.toggleAttribute('data-file-drag',true);
     highlight(zone);
+    if(zone===pagesZone)showPagesHint(event);
+    else clearPagesHint();
   }
   for(const type of ['dragenter','dragover'])window.addEventListener(type,showHints,true);
-  window.addEventListener('dragleave',event=>{if(!event.relatedTarget)clearHints();});
+  window.addEventListener('dragleave',event=>{
+    if(!event.relatedTarget)clearHints();
+    else if(pagesZone.contains(event.target)&&!pagesZone.contains(event.relatedTarget))clearPagesHint();
+  });
   for(const type of ['drop','dragend'])window.addEventListener(type,clearHints,true);
   window.addEventListener('drop',handle(async event=>{
     const files=[...(event.dataTransfer?.files??[])];
@@ -777,6 +822,10 @@ function enableWorkspace(){
     if(!canImportFiles())return;
     const zone=dropZone(event.target);
     if(!zone)return;
+    if(zone===pagesZone){
+      await importFiles(files,fileDestination('pages',undefined,undefined,pageList.fileDropPosition(event)));
+      return;
+    }
     const mode=zone===pageZone&&currentPage()?'page':'song';
     await importFiles(files,fileDestination(mode,undefined,editor.dropPoint(event)));
   }));
