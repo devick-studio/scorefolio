@@ -37,6 +37,7 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
         paintCover:(sheet,id)=>{sheet.textContent='첫 장 '+id;return true;},
         openBook:(id,songId)=>{window.opened=[id,songId];},
         editClassification:id=>{window.classified=id;},
+        moveBook:async(id,folderId)=>{catalog.services.find(doc=>doc.id===id).folderId=folderId;browser.draw();},
         deleteBook:id=>{catalog.services=catalog.services.filter(doc=>doc.id!==id);browser.draw();return true;},
         duplicateBook:()=>{},deleteFolder:async id=>{await window.folderWrite;catalog.folders=catalog.folders.filter(f=>f.id!==id);browser.draw();},
         createFolder:async name=>{await window.folderWrite;const folder={id:'new',name};catalog.folders.push(folder);browser.draw();return folder;}
@@ -46,7 +47,7 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
     assert.equal(mounted,true,'악보집 목록을 표시한다');
     const button=name=>win.getByRole('button',{name,exact:true});
     const search=win.getByRole('searchbox',{name:'악보집 검색'});
-    const folder=win.getByRole('combobox',{name:'폴더',exact:true});
+    const folder=name=>win.getByRole('group',{name:'폴더',exact:true}).getByRole('button',{name,exact:true});
     const label=win.getByRole('combobox',{name:'라벨',exact:true});
     const shown=()=>win.locator('.book-open').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')));
     assert.deepEqual(await shown(),['November 열기','같은 날짜 열기','이전 악보집 열기']);
@@ -58,7 +59,9 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
     assert.match(description,/동명이곡/);
     assert.match(description,/주일 · 예배/);
     assert.match(description,/1곡/);
-    assert.equal(await win.getByRole('complementary',{name:'악보집 필터'}).getByRole('combobox').count(),2);
+    assert.equal(await win.getByRole('complementary',{name:'악보집 필터'}).getByRole('combobox').count(),1);
+    assert.equal(await folder('전체 악보집').getAttribute('aria-pressed'),'true');
+    assert.equal(await folder('미분류').count(),1);
     await button('표지 보기').click();
     await older.locator('.book-page-thumb svg').filter({hasText:'첫 장 older'}).waitFor({state:'attached'});
     await search.fill('이전');
@@ -85,11 +88,12 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
     await search.evaluate(input=>input.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true})));
     assert.deepEqual(await shown(),['이전 악보집 열기']);
     assert.equal(await search.evaluate(n=>n===document.activeElement),true);
-    await folder.selectOption('folder');
+    await folder('주일').click();
+    await win.getByRole('heading',{name:/^주일/}).waitFor();
     await label.selectOption('예배');
     assert.equal(await win.evaluate(()=>browser.folderId),'folder');
     await win.evaluate(()=>browser.filterSong('one'));
-    assert.equal(await folder.inputValue(),'');
+    assert.equal(await folder('전체 악보집').getAttribute('aria-pressed'),'true');
     assert.equal(await label.inputValue(),'');
     assert.equal(await search.inputValue(),'');
     assert.deepEqual(await shown(),['November 열기']);
@@ -101,6 +105,25 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
     await button('November 더보기').click();
     await win.keyboard.press('Escape');
     assert.equal(await button('November 더보기').evaluate(n=>n===document.activeElement),true);
+    await button('November 열기').click({button:'right'});
+    await button('폴더로 이동').click();
+    const move=win.getByRole('dialog',{name:'폴더로 이동',exact:true});
+    await move.getByRole('combobox',{name:'이동할 폴더',exact:true}).selectOption('folder');
+    await win.keyboard.press('Escape');
+    assert.equal(await button('November 열기').evaluate(node=>node===document.activeElement),true);
+    await button('November 더보기').click();
+    await button('폴더로 이동').click();
+    await move.getByRole('combobox',{name:'이동할 폴더',exact:true}).selectOption('folder');
+    await move.getByRole('button',{name:'이동',exact:true}).click();
+    await move.waitFor({state:'hidden'});
+    await folder('주일').click();
+    assert.deepEqual(await shown(),['November 열기','이전 악보집 열기']);
+    await button('November 열기').dragTo(folder('미분류'));
+    await older.waitFor();
+    assert.deepEqual(await shown(),['이전 악보집 열기']);
+    await folder('미분류').click();
+    assert.deepEqual(await shown(),['November 열기','같은 날짜 열기']);
+    await folder('전체 악보집').click();
     await button('November 더보기').click();
     assert.equal(await button('분류 편집').count(),1);
     await button('분류 편집').press('Enter');
@@ -122,14 +145,15 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
     await deferFolder();
     await win.getByLabel('폴더 이름').press('Enter');
     await checkPending();
-    assert.equal(await folder.inputValue(),'new');
+    assert.equal(await folder('신곡').getAttribute('aria-pressed'),'true');
+    await win.getByRole('heading',{name:'「신곡」에 악보집이 없습니다',exact:true}).waitFor();
     assert.deepEqual(await shown(),[]);
     await button('폴더 삭제').click();
     await deferFolder();
     await button('삭제').click();
     await checkPending();
-    assert.equal(await folder.inputValue(),'');
-    assert.equal(await folder.evaluate(n=>n===document.activeElement),true);
+    assert.equal(await folder('전체 악보집').getAttribute('aria-pressed'),'true');
+    assert.equal(await folder('전체 악보집').evaluate(n=>n===document.activeElement),true);
     const offlineView=await win.evaluate(async url=>{
       Object.defineProperty(window,'localStorage',{get(){throw new DOMException('저장소 접근 제한','SecurityError');}});
       const {createSongbooks}=await import(url);

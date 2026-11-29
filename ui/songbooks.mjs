@@ -1,13 +1,15 @@
-import {$,el,button,field,dialog,closeDialog,svg} from './controls.mjs';
+import {$,el,button,field,handle,dialog,closeDialog,svg} from './controls.mjs';
 import {bookLabels,serviceDisplayName} from '../domain/document.mjs';
 
 const viewKey='scorefolio.songbooks.view';
 const unfiled='@none';
+const bookDragType='application/x-scorefolio-book';
 const paths={
   search:'M10 3a7 7 0 1 0 .01 14A7 7 0 0 0 10 3Zm5 12 6 6',
   list:'M4 5h16M4 12h16M4 19h16',
   covers:'M3 4h7v16H3zM14 4h7v16h-7z',
   folder:'M3 7V5h6l2 2h10v12H3V7Z',
+  add:'M12 5v14M5 12h14',
   more:'M5 12h.1M12 12h.1M19 12h.1',
   book:'M4 3h13a3 3 0 0 1 3 3v15H7a3 3 0 0 1-3-3V3Zm0 15a3 3 0 0 1 3-3h13M8 3v12m3-7h5',
 };
@@ -31,7 +33,7 @@ function choices(select,options) {
 }
 
 async function saveFolderChange(panel,save) {
-  const controls=panel.querySelectorAll('button,input');
+  const controls=panel.querySelectorAll('button,input,select');
   const modal=$('modal'), wait=event=>event.preventDefault();
   modal.addEventListener('cancel',wait);
   panel.setAttribute('aria-busy','true');
@@ -44,7 +46,7 @@ async function saveFolderChange(panel,save) {
   }
 }
 
-export function createSongbooks(host,{catalog,openBook,editClassification,duplicateBook,deleteBook,createFolder,deleteFolder,paintCover}) {
+export function createSongbooks(host,{catalog,openBook,editClassification,duplicateBook,deleteBook,moveBook,createFolder,deleteFolder,paintCover}) {
   const covers=new IntersectionObserver(changes=>{
     for(const {target,isIntersecting} of changes){
       if(!isIntersecting)continue;
@@ -58,7 +60,7 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
   let view='list';
   try {if(localStorage.getItem(viewKey)==='covers')view='covers';}
   catch { /* 설정을 읽을 수 없는 프로필은 목록으로 연다. */ }
-  let songId=null;
+  let songId=null,folderId='',draggedBookId;
   const tools=el('div',null,'book-tools'), finder=el('div',null,'book-search');
   const search=el('input');
   search.type='search';search.id='book-search';search.placeholder='악보집 이름, 날짜, 곡명 검색';
@@ -80,15 +82,18 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
   tools.append(finder,views);
   const filters=el('aside',null,'book-filters');
   filters.setAttribute('aria-label','악보집 필터');
-  const folder=el('select'),label=el('select');
-  folder.id='book-folder';folder.setAttribute('aria-label','폴더');
+  const foldersList=el('div',null,'book-folder-list'),label=el('select');
+  foldersList.setAttribute('role','group');foldersList.setAttribute('aria-label','폴더');
+  const folderButtons=new Map();
   label.id='book-label';label.setAttribute('aria-label','라벨');
-  const add=button('새 폴더',newFolder,'book-text-action');add.prepend(icon('folder'));
+  const add=button('',newFolder,'book-folder-add book-text-action');
+  add.setAttribute('aria-label','새 폴더');add.title='새 폴더';add.append(icon('add'));
   const remove=button('폴더 삭제',removeFolder,'book-text-action');
-  const folderActions=el('div',null,'book-folder-actions');folderActions.append(add,remove);
-  const folderField=el('label','폴더','book-filter-field');folderField.append(folder);
+  const folderHeader=el('div',null,'book-folder-header');folderHeader.append(el('h2','폴더'),add);
+  const folderPanel=el('section',null,'book-folder-panel');
+  folderPanel.append(folderHeader,foldersList,remove);
   const labelField=el('label','라벨','book-filter-field');labelField.append(label);
-  filters.append(folderField,folderActions,labelField);
+  filters.append(folderPanel,labelField);
   const summary=el('div',null,'book-summary'),count=el('h2');
   const songFilter=el('span',null,'book-song-filter');
   const clear=button('조건 해제',()=>{reset();search.focus();},'book-text-action');
@@ -103,7 +108,7 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
   host.classList.add('book-browser');host.replaceChildren(filters,listing);
 
   function selectedFolder() {
-    return catalog().folders.find(f=>f.id===folder.value);
+    return catalog().folders.find(f=>f.id===folderId);
   }
 
   function newFolder() {
@@ -121,8 +126,8 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
       if(submit.disabled)return;
       try {
         const created=await saveFolderChange(form,()=>createFolder(value));
-        draw();folder.value=created.id;drawResults();
-        closeDialog();folder.focus();
+        folderId=created.id;draw();
+        closeDialog();focusFolder();
       } catch(error) {feedback.textContent=error.message;name.control.focus();}
     };
     name.control.focus();
@@ -142,7 +147,7 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
       feedback.setAttribute('role','alert');
       const confirm=button('삭제',async()=>{
         try {
-          await saveFolderChange(body,()=>deleteFolder(current.id));draw();closeDialog();folder.focus();
+          await saveFolderChange(body,()=>deleteFolder(current.id));draw();closeDialog();focusFolder();
         } catch(error) {feedback.textContent=error.message;cancel.focus();}
       },'danger');
       actions.append(confirm);body.append(feedback);
@@ -150,9 +155,84 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     body.append(actions);box.append(body);cancel.focus();
   }
 
+  function focusFolder(){
+    folderButtons.get(folderId)?.focus({preventScroll:true});
+  }
+
+  function focusMovedBook(id,selector){
+    const item=[...results.children].find(node=>node.dataset.bookId===id);
+    if(item)item.querySelector(selector).focus({preventScroll:true});
+    else focusFolder();
+  }
+
+  function moveFolderDialog(doc,name,origin) {
+    closeDialog();origin.focus({preventScroll:true});
+    const box=dialog('폴더로 이동',{showClose:false}),form=el('form',null,'book-dialog');
+    const destination=field('이동할 폴더','',{choices:[]});
+    const options=[[unfiled,'미분류'],...catalog().folders.map(folder=>[folder.id,folder.name])];
+    for(const [id,label] of options){
+      if((id===unfiled?null:id)===(doc.folderId??null))continue;
+      destination.control.add(new Option(label,id));
+    }
+    const feedback=el('p',null,'book-error');feedback.setAttribute('role','alert');
+    const cancel=button('취소',closeDialog);cancel.type='button';
+    const submit=el('button','이동','primary');submit.type='submit';
+    const actions=el('div',null,'book-dialog-actions');actions.append(cancel,submit);
+    form.append(el('strong',name),destination.wrap,feedback,actions);box.append(form);
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(submit.disabled||!destination.control.value)return;
+      const next=destination.control.value===unfiled?null:destination.control.value;
+      try {
+        await saveFolderChange(form,()=>moveBook(doc.id,next));
+        closeDialog();focusMovedBook(doc.id,origin.classList.contains('book-more')?'.book-more':'.book-open');
+      } catch(error) {feedback.textContent=error.message;destination.control.focus();}
+    };
+    destination.control.focus();
+  }
+
+  function drawFolders(folders) {
+    if(folderId!==unfiled&&!folders.some(folder=>folder.id===folderId))folderId='';
+    const focused=foldersList.contains(document.activeElement)?document.activeElement.dataset.folderId:null;
+    folderButtons.clear();
+    for(const [id,name] of [['','전체 악보집'],[unfiled,'미분류'],...folders.map(f=>[f.id,f.name])]){
+      const control=button('',()=>{folderId=id;drawResults();},'book-folder-row');
+      control.dataset.folderId=id;control.title=name;
+      control.append(icon(id?'folder':'list'),el('span',name));
+      if(id) {
+        const next=id===unfiled?null:id;
+        const draggedBook=event=>{
+          if(!draggedBookId||!event.dataTransfer.types.includes(bookDragType))return;
+          const doc=catalog().services.find(item=>item.id===draggedBookId);
+          if(doc&&(doc.folderId??null)!==next)return doc;
+        };
+        control.ondragover=event=>{
+          if(!draggedBook(event))return;
+          event.preventDefault();event.dataTransfer.dropEffect='move';control.dataset.dropTarget='';
+        };
+        control.ondragleave=event=>{
+          if(!control.contains(event.relatedTarget))delete control.dataset.dropTarget;
+        };
+        control.ondrop=handle(async event=>{
+          delete control.dataset.dropTarget;
+          const doc=draggedBook(event);
+          if(!doc)return;
+          event.preventDefault();
+          await moveBook(doc.id,next);
+          focusMovedBook(doc.id,'.book-open');
+        });
+      }
+      folderButtons.set(id,control);
+    }
+    foldersList.replaceChildren(...folderButtons.values());
+    if(focused!==null)(folderButtons.get(focused)??folderButtons.get('')).focus({preventScroll:true});
+  }
+
   function moreActions(doc,name,index,origin) {
     const box=dialog('악보집 작업',{showClose:false}),body=el('div',null,'book-dialog');
     const classify=button('분류 편집',async()=>{closeDialog();await editClassification(doc.id);});
+    const move=button('폴더로 이동',()=>moveFolderDialog(doc,name,origin));
+    move.hidden=!doc.folderId&&!catalog().folders.length;
     const copy=button('악보집 복제',async()=>{closeDialog();await duplicateBook(doc.id);});
     const remove=button('악보집 삭제',async()=>{
       closeDialog();
@@ -162,7 +242,7 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
       } else origin.focus();
     },'danger');
     const actions=el('div',null,'book-dialog-actions');
-    actions.append(button('닫기',closeDialog),classify,copy,remove);
+    actions.append(button('닫기',closeDialog),classify,move,copy,remove);
     body.append(el('strong',name));
     const scheduled=[doc.date,doc.time].filter(Boolean).join(' · ');
     if(scheduled)body.append(el('p',scheduled,'muted'));
@@ -205,6 +285,25 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     const more=button('',event=>moreActions(doc,name,index,event.currentTarget),'book-more');
     more.setAttribute('aria-label',name+' 더보기');more.title='더보기';more.setAttribute('aria-haspopup','dialog');more.append(icon('more'));
     more.setAttribute('aria-describedby',ids);
+    open.draggable=true;
+    open.ondragstart=event=>{
+      draggedBookId=doc.id;event.dataTransfer.setData(bookDragType,doc.id);event.dataTransfer.effectAllowed='move';
+    };
+    open.ondragend=()=>{
+      draggedBookId=null;
+      for(const folder of folderButtons.values())delete folder.dataset.dropTarget;
+    };
+    function contextMenu(event,origin){
+      event.preventDefault();origin.focus({preventScroll:true});
+      moreActions(doc,name,index,origin);
+    }
+    item.oncontextmenu=event=>contextMenu(event,event.target.closest('button')??open);
+    for(const origin of [open,more]){
+      origin.setAttribute('aria-keyshortcuts','Shift+F10');
+      origin.onkeydown=event=>{
+        if(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10'))contextMenu(event,origin);
+      };
+    }
     item.append(open,more);
     return item;
   }
@@ -214,20 +313,22 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     const folderNames=new Map(folders.map(f=>[f.id,f.name]));
     const query=search.value.trim().toLocaleLowerCase();
     const matches=services.filter(doc=>{
-      if(folder.value===unfiled && doc.folderId)return false;
-      if(folderNames.has(folder.value) && doc.folderId!==folder.value)return false;
+      if(folderId===unfiled && doc.folderId)return false;
+      if(folderNames.has(folderId) && doc.folderId!==folderId)return false;
       if(label.value && !bookLabels(doc).includes(label.value))return false;
       if(songId && !doc.entries.some(entry=>entry.songId===songId))return false;
       if(!query)return true;
       return [serviceDisplayName(doc),doc.date,doc.time,folderNames.get(doc.folderId),...bookLabels(doc),...doc.entries.map(entry=>entry.title)]
         .some(value=>String(value??'').toLocaleLowerCase().includes(query));
     }).sort((a,b)=>String(b.date??'').localeCompare(String(a.date??'')));
-    const filtered=Boolean(query||folder.value||label.value||songId);
+    const filtered=Boolean(query||folderId||label.value||songId);
     remove.hidden=!selectedFolder();
     clear.hidden=!filtered;songFilter.hidden=!songId;
     if(songId)songFilter.textContent='수록곡 · '+(songs.find(song=>song.id===songId)?.title??'선택한 곡');
     count.textContent='';
-    count.append(document.createTextNode(filtered?'검색 결과':'전체 악보집'),el('span',matches.length+'권','book-count'));
+    const folderName=folderId===unfiled?'미분류':folderNames.get(folderId);
+    count.append(document.createTextNode(folderName??(filtered?'검색 결과':'전체 악보집')),el('span',matches.length+'권','book-count'));
+    for(const [id,control] of folderButtons)control.setAttribute('aria-pressed',String(id===folderId));
     results.dataset.view=view;
     columns.hidden=view!=='list'||!matches.length;
     for(const [mode,toggle] of viewButtons)toggle.setAttribute('aria-pressed',String(mode===view));
@@ -235,27 +336,29 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     results.replaceChildren(...matches.map((doc,i)=>bookItem(doc,i,folderNames)));
     results.hidden=!matches.length;empty.hidden=Boolean(matches.length);
     if(!matches.length) {
-      empty.replaceChildren(icon(filtered?'search':'book'),el('h3',filtered?'조건에 맞는 악보집이 없습니다':'첫 악보집을 만들어 보세요'),
-        el('p',filtered?'조건 해제를 누르면 전체 악보집을 볼 수 있습니다.':'상단의 새 악보집에서 날짜와 곡을 기록하세요.'));
+      const inEmptyFolder=folderName&&!query&&!label.value&&!songId;
+      const title=inEmptyFolder?'「'+folderName+'」에 악보집이 없습니다':filtered?'조건에 맞는 악보집이 없습니다':'첫 악보집을 만들어 보세요';
+      const hint=inEmptyFolder?'상단의 새 악보집을 눌러 이곳에 만드세요.':filtered?'조건 해제를 누르면 전체 악보집을 볼 수 있습니다.':'상단의 새 악보집에서 날짜와 곡을 기록하세요.';
+      empty.replaceChildren(icon(inEmptyFolder?'folder':filtered?'search':'book'),el('h3',title),el('p',hint));
     }
   }
 
   function draw() {
     const {services,folders}=catalog();
-    choices(folder,[['','전체 폴더'],[unfiled,'미분류'],...folders.map(f=>[f.id,f.name])]);
+    drawFolders(folders);
     const labels=[...new Set(services.flatMap(bookLabels))].sort((a,b)=>a.localeCompare(b,'ko'));
     choices(label,[['','전체 라벨'],...labels.map(value=>[value,value])]);
     drawResults();
   }
 
   function filterSong(id) {
-    songId=id;search.value='';folder.value='';label.value='';draw();
+    songId=id;search.value='';folderId='';label.value='';draw();
   }
   function reset(){filterSong(null);}
   let composing=false;
   search.addEventListener('compositionstart',()=>{composing=true;});
   search.addEventListener('compositionend',()=>{composing=false;drawResults();});
   search.oninput=event=>{if(!composing && !event.isComposing)drawResults();};
-  folder.onchange=label.onchange=drawResults;
+  label.onchange=drawResults;
   return {draw,filterSong,reset,get folderId(){return selectedFolder()?.id??null;}};
 }

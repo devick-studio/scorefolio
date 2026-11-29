@@ -17,7 +17,7 @@ let app,win;
 const errors=[];
 const button=name=>win.getByRole('button',{name,exact:true});
 const search=()=>win.getByRole('searchbox',{name:'악보집 검색',exact:true});
-const folderFilter=()=>win.locator('#book-folder');
+const folderFilter=name=>win.getByRole('group',{name:'폴더',exact:true}).getByRole('button',{name,exact:true});
 const labelFilter=()=>win.locator('#book-label');
 const books=()=>win.locator('.book-results .book-open');
 const open=name=>button(name+' 열기');
@@ -64,9 +64,9 @@ try {
   await win.keyboard.press('Escape');
   assert.ok(await focused(button('새 폴더')));
   await (await newFolder('  합창단  ')).waitFor({state:'hidden'});
-  const choir=await folderFilter().inputValue();
+  const choir=await folderFilter('합창단').getAttribute('data-folder-id');
   assert.ok(choir && choir!=='@none');
-  assert.equal(await folderFilter().locator('option:checked').textContent(),'합창단');
+  assert.equal(await folderFilter('합창단').getAttribute('aria-pressed'),'true');
   const duplicate=await newFolder('합창단');
   await duplicate.getByRole('alert').filter({hasText:'같은 이름의 폴더'}).waitFor();
   await win.keyboard.press('Escape');
@@ -95,7 +95,7 @@ try {
   await metadataFolder().selectOption({label:'임시 폴더'});
   await save(title);
   await button('악보집 목록으로').click();
-  await folderFilter().selectOption({label:'임시 폴더'});
+  await folderFilter('임시 폴더').click();
   await open(title).waitFor();
   assert.match(await context(title).textContent(),/^임시 폴더/);
   await button(title+' 더보기').click();
@@ -104,11 +104,26 @@ try {
   await save(title);
   await button('악보집 목록으로').click();
   assert.equal(await open(title).count(),0);
+  await folderFilter('합창단').click();
+  await open(title).dragTo(folderFilter('임시 폴더'));
+  await open(title).waitFor({state:'hidden'});
+  await folderFilter('임시 폴더').click();
+  await open(title).waitFor();
+  assert.match(await context(title).textContent(),/^임시 폴더 · 연습 · 합창$/);
+  await open(title).press('Shift+F10');
+  await button('폴더로 이동').click();
+  const moveDialog=win.getByRole('dialog',{name:'폴더로 이동',exact:true});
+  const destination=moveDialog.getByRole('combobox',{name:'이동할 폴더',exact:true});
+  await destination.selectOption(choir);
+  await moveDialog.getByRole('button',{name:'이동',exact:true}).click();
+  await moveDialog.waitFor({state:'hidden'});
+  assert.equal(await open(title).count(),0);
+  assert.ok(await focused(folderFilter('임시 폴더')));
   await button('폴더 삭제').click();
   await removeFolder.getByRole('button',{name:'삭제',exact:true}).click();
   await removeFolder.waitFor({state:'hidden'});
-  assert.equal(await folderFilter().getByRole('option',{name:'임시 폴더',exact:true}).count(),0);
-  assert.ok(await focused(folderFilter()));
+  assert.equal(await folderFilter('임시 폴더').count(),0);
+  assert.ok(await focused(folderFilter('전체 악보집')));
 
   const samples=[
     ['2026-12-25','성탄절 공연'],['2026-12-13',longTitle],['2026-11-27','합창 파트 연습'],
@@ -123,9 +138,9 @@ try {
   const ordered=['성탄절 공연',longTitle,title,...samples.slice(2).map(([,title])=>title)];
   assert.deepEqual(await shown(),ordered.map(name=>name+' 열기'));
 
-  await folderFilter().selectOption({label:'미분류'});
+  await folderFilter('미분류').click();
   assert.equal(await open(title).count(),0);
-  await folderFilter().selectOption({label:'합창단'});
+  await folderFilter('합창단').click();
   await labelFilter().selectOption({label:'연습'});
   assert.deepEqual(await shown(),[title+' 열기']);
   await search().fill('eVeNiNg');
@@ -138,7 +153,7 @@ try {
   await button('악보집 목록으로').click();
   await open(updated).waitFor();
   assert.equal(await search().inputValue(),'2026-11-29');
-  assert.deepEqual([await folderFilter().inputValue(),await labelFilter().inputValue()],[choir,'연습']);
+  assert.deepEqual([await folderFilter('합창단').getAttribute('aria-pressed'),await labelFilter().inputValue()],['true','연습']);
   await button('조건 해제').click();
   assert.ok(await focused(search()));
 
@@ -180,7 +195,7 @@ try {
   for(const view of ['표지','목록']){
     await button(view+' 보기').click();
     const layout=await win.evaluate(long=>{
-      const controls=[...document.querySelectorAll('.book-tools input,.book-tools button,.book-filters select,.book-folder-actions button')]
+      const controls=[...document.querySelectorAll('.book-tools input,.book-tools button,.book-filters select,.book-folder-header button,.book-folder-row')]
         .filter(node=>node.getClientRects().length).map(node=>node.getBoundingClientRect());
       const title=[...document.querySelectorAll('.book-title')].find(node=>node.textContent===long);
       const rect=title.getBoundingClientRect(),row=title.closest('.book-open').getBoundingClientRect();
