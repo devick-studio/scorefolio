@@ -44,7 +44,18 @@ function editPages({api,song,a,source,versionSaved}) {
   const modal=$('modal'),box=dialog(song.title+' · 악보 편집',{showClose:false});
   modal.classList.add('library-editor-dialog');
   const panel=el('div',null,'library-editor-panel'), controls=el('div',null,'library-editor-controls');
-  const pageSelect=field('편집 페이지','',{choices:[]});
+  const pageNumber=el('input'),total=el('span',null,'muted');
+  pageNumber.setAttribute('aria-label','편집 페이지');
+  pageNumber.inputMode='numeric';
+  pageNumber.autocomplete='off';
+  pageNumber.title='페이지 번호를 입력한 뒤 Enter를 누르세요.';
+  const previous=button('이전 장',()=>switchPage(index-1));
+  const next=button('다음 장',()=>switchPage(index+1));
+  const navigation=el('nav',null,'library-editor-navigation');
+  navigation.setAttribute('aria-label','페이지 이동');
+  navigation.append(previous,pageNumber,total,next);
+  const thumbs=el('nav',null,'library-editor-thumbs');
+  thumbs.setAttribute('aria-label','페이지 썸네일');
   const form=field('페이지 송폼'),key=field('페이지 표시 키');
   enableArrowInput(form.control);
   const fields=versionFields(work.entries[0]);
@@ -53,20 +64,82 @@ function editPages({api,song,a,source,versionSaved}) {
   const tools=el('details',null,'library-page-tools');
   tools.append(el('summary','페이지 관리'));
   const editorHost=el('div',null,'library-editor-host'), hint=el('span',null,'muted'), feedback=dialogError();
-  let index=0;
-  const editor=mountEditor(editorHost,{getAsset:id=>api.asset(id),
+  const stage=el('div',null,'library-editor-stage');
+  stage.append(thumbs,editorHost);
+  const getAsset=id=>api.asset(id);
+  let index=0, selectedThumb, thumbnails=[], renderThumbnails=new AbortController();
+  const editor=mountEditor(editorHost,{getAsset,
     canPasteScore:id=>id===work.entries[0].id,
-    onChange:page=>{work.pages[index]=page;},
+    onChange:page=>{
+      work.pages[index]=page;
+      refreshThumbnail();
+    },
     onStatus:message=>{hint.textContent=message;}
   });
-  function showPage() {
-    pageSelect.control.replaceChildren();
-    work.pages.forEach((page,i)=>{
-      const option=el('option',(i+1)+' / '+work.pages.length+'쪽');
-      option.value=String(i);pageSelect.control.append(option);
+  function paintThumbnail(thumb) {
+    if(!thumb.visible||!thumb.dirty)return;
+    thumb.dirty=false;
+    const {signal}=renderThumbnails;
+    renderPage(thumb.sheet,work.pages[thumb.index],getAsset,{signal}).catch(()=>{
+      if(!signal.aborted)thumb.button.title='썸네일을 열 수 없습니다.';
     });
-    pageSelect.control.value=String(index);
+  }
+  function refreshThumbnail() {
+    const thumb=thumbnails[index];
+    if(!thumb)return;
+    thumb.dirty=true;
+    paintThumbnail(thumb);
+  }
+  const thumbnailObserver=new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries){
+      const thumb=thumbnails[Number(target.dataset.index)];
+      if(thumb?.button!==target)continue;
+      thumb.visible=isIntersecting;
+      paintThumbnail(thumb);
+    }
+  },{root:thumbs,rootMargin:'80px'});
+  function revealSelectedThumbnail() {
+    selectedThumb?.scrollIntoView({block:'nearest',inline:'nearest',container:'nearest'});
+  }
+  const thumbnailResize=new ResizeObserver(revealSelectedThumbnail);
+  function rebuildThumbnails() {
+    thumbnailObserver.disconnect();
+    renderThumbnails.abort();
+    renderThumbnails=new AbortController();
+    thumbnails=work.pages.map((_,i)=>{
+      const thumb=button('',()=>switchPage(i),'library-editor-thumb'),sheet=svg();
+      thumb.dataset.index=String(i);
+      thumb.tabIndex=-1;
+      sheet.classList.add('workflow-paper');
+      sheet.setAttribute('aria-hidden','true');
+      thumb.append(sheet,el('span',(i+1)+'쪽'));
+      return {index:i,button:thumb,sheet,visible:false,dirty:true};
+    });
+    thumbs.hidden=!thumbnails.length;
+    thumbs.replaceChildren(...thumbnails.map(thumb=>thumb.button));
+    for(const thumb of thumbnails)thumbnailObserver.observe(thumb.button);
+  }
+  function currentPageNumber() {return work.pages.length?String(index+1):'';}
+  function showPage() {
     const page=work.pages[index];
+    const focused=document.activeElement;
+    pageNumber.value=currentPageNumber();
+    pageNumber.disabled=!page;
+    total.textContent=page?'/ '+work.pages.length+'쪽':'0쪽';
+    previous.disabled=index===0;
+    next.disabled=index>=work.pages.length-1;
+    if((focused===previous&&previous.disabled)||(focused===next&&next.disabled))pageNumber.focus({preventScroll:true});
+    if(selectedThumb){
+      selectedThumb.removeAttribute('aria-current');
+      selectedThumb.tabIndex=-1;
+    }
+    selectedThumb=thumbnails[index]?.button;
+    if(selectedThumb){
+      selectedThumb.setAttribute('aria-current','page');
+      selectedThumb.tabIndex=0;
+      revealSelectedThumbnail();
+      if(thumbs.contains(focused))selectedThumb.focus({preventScroll:true});
+    }
     form.control.value=page?.form ?? '';
     key.control.value=page?.key ?? '';
     form.control.disabled=key.control.disabled=!page;
@@ -74,8 +147,35 @@ function editPages({api,song,a,source,versionSaved}) {
     copy.disabled=remove.disabled=!page;
     earlier.disabled=index===0;later.disabled=index>=work.pages.length-1;
   }
-  function switchPage(next) {editor.flush();index=next;showPage();}
-  pageSelect.control.onchange=()=>switchPage(Number(pageSelect.control.value));
+  function switchPage(target) {
+    if(target===index||target<0||target>=work.pages.length)return;
+    editor.flush();
+    index=target;
+    showPage();
+  }
+  let composingPageNumber=false;
+  pageNumber.addEventListener('compositionstart',()=>{composingPageNumber=true;});
+  pageNumber.addEventListener('compositionend',()=>{composingPageNumber=false;});
+  pageNumber.onblur=()=>{pageNumber.value=currentPageNumber();};
+  pageNumber.onkeydown=event=>{
+    if(composingPageNumber||event.isComposing||event.keyCode===229)return;
+    if(event.key==='Enter'){
+      event.preventDefault();
+      const value=pageNumber.value;
+      if(/^\d+$/.test(value))switchPage(Number(value)-1);
+      pageNumber.value=currentPageNumber();
+    } else if(event.key==='Escape'&&pageNumber.value!==currentPageNumber()){
+      event.preventDefault();
+      pageNumber.value=currentPageNumber();
+    }
+  };
+  thumbs.onkeydown=event=>{
+    if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.isComposing)return;
+    const target={ArrowUp:index-1,ArrowDown:index+1,Home:0,End:work.pages.length-1}[event.key];
+    if(target===undefined)return;
+    event.preventDefault();
+    switchPage(target);
+  };
   for (const [control,property] of [[form.control,'form'],[key.control,'key']]) {
     control.oninput=()=>{
       editor.flush();
@@ -83,6 +183,7 @@ function editPages({api,song,a,source,versionSaved}) {
       page[property]=control.value;
       fitDefaultScoreBelowHeader(page,pageHeaderBottom(page));
       editor.show(page);
+      refreshThumbnail();
     };
   }
   function insert(duplicate) {
@@ -90,17 +191,22 @@ function editPages({api,song,a,source,versionSaved}) {
     const page=duplicate?clonePage(work.pages[index]):emptyPage();
     index=work.pages.length?index+1:0;
     work.pages.splice(index,0,page);
+    rebuildThumbnails();
     showPage();
   }
   function move(delta) {
     editor.flush();
     const [page]=work.pages.splice(index,1);
-    index+=delta;work.pages.splice(index,0,page);showPage();
+    index+=delta;work.pages.splice(index,0,page);
+    rebuildThumbnails();
+    showPage();
   }
   const copy=button('페이지 복제',()=>insert(true));
   const earlier=button('앞으로 이동',()=>move(-1)),later=button('뒤로 이동',()=>move(1));
   const remove=button('페이지 삭제',()=>{
-    editor.flush();work.pages.splice(index,1);index=Math.max(0,Math.min(index,work.pages.length-1));showPage();
+    editor.flush();work.pages.splice(index,1);index=Math.max(0,Math.min(index,work.pages.length-1));
+    rebuildThumbnails();
+    showPage();
   });
   tools.append(row(button('빈 페이지 추가',()=>insert(false)),copy,earlier,later,remove));
   async function save(mode) {
@@ -125,14 +231,20 @@ function editPages({api,song,a,source,versionSaved}) {
     }
     await versionSaved(saved,mode);
   }
-  controls.append(pageSelect.wrap,form.wrap,key.wrap,versionInfo,tools);
-  const footer=row(hint,button('취소',closeDialog),button('새 버전으로 저장',()=>save('new')),
+  controls.append(form.wrap,key.wrap,versionInfo,tools);
+  const actions=row(button('취소',closeDialog),button('새 버전으로 저장',()=>save('new')),
     button('현재 버전 업데이트',()=>save('update'),'primary'));
+  const footer=row(navigation,hint,actions);
   footer.classList.add('library-editor-footer');
-  panel.append(controls,editorHost,feedback,footer);box.append(panel);
+  panel.append(controls,stage,feedback,footer);box.append(panel);
   modal.addEventListener('close',()=>{
+    thumbnailObserver.disconnect();
+    thumbnailResize.disconnect();
+    renderThumbnails.abort();
     editor.destroy();modal.classList.remove('library-editor-dialog');
   },{once:true});
+  thumbnailResize.observe(thumbs);
+  rebuildThumbnails();
   showPage();
 }
 
