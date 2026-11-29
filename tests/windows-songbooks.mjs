@@ -81,6 +81,16 @@ try {
   await button('악보집 목록으로').click();
   await open(title).waitFor();
   assert.equal(await context(title).textContent(),'합창단 · 연습 · 합창');
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(2480,1320));
+  await win.waitForFunction(()=>innerWidth===2480);
+  const listWidths=await win.locator('.book-listing').evaluate(list=>
+    [...list.querySelectorAll(':scope > :is(.book-tools,.book-columns,.book-results)')].map(item=>item.getBoundingClientRect().width));
+  assert.deepEqual(listWidths,[1280,1280,1280]);
+  await button('표지 보기').click();
+  assert.ok(await win.locator('.book-results').evaluate(list=>list.getBoundingClientRect().width>1280));
+  await button('목록 보기').click();
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1280,840));
+  await win.waitForFunction(()=>innerWidth===1280);
   await button('폴더 삭제').click();
   const removeFolder=win.getByRole('dialog',{name:'폴더 삭제',exact:true});
   await removeFolder.getByText(/미분류로 옮긴 후 삭제하세요/).waitFor();

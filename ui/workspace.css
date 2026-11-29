@@ -2,8 +2,6 @@ body { overflow: hidden; }
 button { border-radius: var(--control-radius); min-height: 30px; }
 input:not([type=checkbox]):not([type=color]):not([type=range]),select,textarea { border-radius: var(--control-radius); }
 :is(button,input,select,textarea,summary,[tabindex]):focus-visible { outline-color: var(--focus); }
-.primary { color: var(--primary-ink); }
-.primary:hover:enabled { background: var(--accent-hover); }
 dialog { border-radius: var(--dialog-radius); }
 .preview-page { background: var(--sheet); }
 .app-menu {
@@ -173,8 +171,8 @@ main:has(#workspace:not([hidden]))>#service-view { overflow: hidden; }
   #page-state { display: none; }
 }
 @media (forced-colors: active) {
-  .workflow-paper,.score-editor__paper,:is(.page-thumb,.preview-page) svg { forced-color-adjust: none; }
-  :is(#entries .current,#pages .current,.book-preview-thumb[aria-current],.workflow-choice[aria-current=true],.score-editor [data-tool][aria-pressed=true]) {
+  .workflow-paper,.score-editor__paper,.preview-page,:is(.page-thumb,.library-preview) svg { forced-color-adjust: none; }
+  :is(#entries .current,#pages .current,.book-preview-thumb[aria-current],.workflow-choice[aria-current=true],.score-editor [data-tool][aria-pressed=true],.library-song[aria-current=true],.library-choice[aria-current=true],.library-scope button[aria-pressed=true]) {
     box-shadow: inset 0 0 0 2px Highlight;
     border-color: Highlight;
   }

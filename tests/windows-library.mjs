@@ -29,6 +29,7 @@ const entry=createEntry('기쁨의 노래',asset.id);
 entry.label='주일 반주';entry.key='D';
 history.entries.push(entry);
 history.pages.push(...sourcePages(entry,[{width:480,height:620}]));
+history.pages[0].form='전주 → 1절 → 후렴 → 2절 → 후렴';
 history.pages.push({...structuredClone(history.pages[0]),id:'second-page',form:'후렴'});
 store.saveService(history);
 const draft=newService();draft.title='작업 중인 악보집';store.saveDraft(draft);
@@ -49,6 +50,72 @@ try {
   const state=()=>win.evaluate(async()=>({catalog:await window.folio.list(),draft:await window.folio.loadDraft()}));
   await win.getByRole('status').filter({hasText:'초안을 복구했습니다'}).waitFor();
   await btn('곡 라이브러리').click();
+  const resize=async(width,height)=>{
+    await app.evaluate(({BrowserWindow},{width,height})=>BrowserWindow.getAllWindows()[0].setContentSize(width,height),{width,height});
+    await win.waitForFunction(({width,height})=>innerWidth===width&&innerHeight===height,{width,height});
+  };
+  const layout=()=>win.evaluate(()=>{
+    const bounds=selector=>document.querySelector(selector).getBoundingClientRect();
+    const sheet=bounds('.library-preview'),detail=bounds('.library-detail'),info=bounds('.library-arrangement-info');
+    const pane=document.querySelector('.library-detail');
+    return {width:sheet.width,height:sheet.height,bottom:sheet.bottom,detailBottom:detail.bottom,
+      actionsBottom:bounds('.library-arrangement-info > .row').bottom,infoBottom:info.bottom,
+      verticalGap:sheet.top-info.bottom,overflow:pane.scrollWidth-pane.clientWidth,
+      gap:sheet.left-info.right,infoWidth:info.width,indexWidth:bounds('.library-index').width};
+  });
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(920,640));
+  await win.waitForFunction(()=>innerWidth<=920&&innerHeight<=640);
+  const compact=await layout();
+  assert.ok(compact.width>=220&&compact.bottom<=compact.detailBottom&&compact.actionsBottom<=compact.infoBottom);
+  const baseDpr=await win.evaluate(()=>devicePixelRatio);
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.5));
+  await win.waitForFunction(base=>Math.abs(devicePixelRatio/base-1.5)<.04,baseDpr);
+  const stacked=await layout();
+  assert.ok(stacked.verticalGap>=12&&stacked.overflow<=1);
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
+  await resize(2480,1320);
+  const wide=await layout();
+  assert.ok(wide.width>=650&&wide.width>compact.width*1.8,'큰 창의 악보 미리보기는 읽을 수 있는 크기로 커져야 합니다.');
+  assert.ok(wide.gap>=12&&wide.gap<=32&&wide.infoWidth<=421&&wide.indexWidth<=305);
+  assert.ok(wide.bottom<=wide.detailBottom&&Math.abs(wide.width/wide.height-210/297)<.002);
+  await resize(2480,710);
+  const short=await layout();
+  assert.ok(short.width<wide.width&&short.bottom<=short.detailBottom);
+  await resize(1280,840);
+  async function chooseTheme(theme){
+    await btn('보기').click();
+    await win.getByRole('menuitemradio',{name:theme,exact:true}).click();
+  }
+  for(const [theme,accent] of [['어두운 테마','#d6b9ca'],['밝은 테마','#705565']]){
+    await chooseTheme(theme);
+    const colors=await win.evaluate(()=>{
+      const style=getComputedStyle(document.documentElement);
+      return Object.fromEntries(['accent','accent-hover','accent-ink','accent-surface','focus','primary-ink','paper']
+        .map(name=>[name,style.getPropertyValue('--'+name).trim()]));
+    });
+    const luminance=value=>{
+      const hex=value.slice(1);
+      const channels=hex.length===3?[...hex].map(digit=>digit.repeat(2)):hex.match(/../g);
+      return channels.map(channel=>parseInt(channel,16)/255)
+        .map(s=>s<=.04045?s/12.92:((s+.055)/1.055)**2.4)
+        .reduce((total,s,index)=>total+s*[.2126,.7152,.0722][index],0);
+    };
+    const contrast=(a,b)=>{
+      const values=[luminance(colors[a]),luminance(colors[b])];
+      return (Math.max(...values)+.05)/(Math.min(...values)+.05);
+    };
+    assert.equal(colors.accent,accent);
+    assert.ok(contrast('accent','primary-ink')>=4.5&&contrast('accent-hover','primary-ink')>=4.5);
+    assert.ok(contrast('accent-ink','accent-surface')>=4.5&&contrast('focus','paper')>=3&&contrast('focus','accent-surface')>=3);
+  }
+  await win.emulateMedia({forcedColors:'active'});
+  assert.equal(await win.locator('.library-preview svg').evaluate(sheet=>getComputedStyle(sheet).forcedColorAdjust),'none');
+  assert.deepEqual(await btn('모든 곡').evaluate(filter=>{
+    const selected=getComputedStyle(filter).borderInlineStartColor;
+    const unselected=getComputedStyle(document.querySelector('.library-scope button[aria-pressed=false]')).borderInlineStartColor;
+    return [selected!==unselected,filter.getAttribute('aria-pressed')];
+  }),[true,'true']);
+  await win.emulateMedia({forcedColors:'none'});
   assert.equal(await win.getByRole('checkbox',{name:'즐겨찾기',exact:true}).count(),0);
   await btn('즐겨찾기').click();
   assert.equal(await btn('즐겨찾기').getAttribute('aria-pressed'),'true');
@@ -136,7 +203,12 @@ try {
   await btn('변경 저장').click();
   await win.waitForFunction(()=>!document.getElementById('modal').open&&document.activeElement?.classList.contains('library-choice'));
   assert.equal(await btn('「작업 중인 악보집」에 추가').count(),1);
+  await chooseTheme('어두운 테마');
   await btn('악보 편집').click();
+  await modal.locator('.score-editor__art [data-id]').first().click();
+  for(const selector of ['.score-editor__outline','.score-editor__handle']){
+    assert.equal(await modal.locator(selector).first().evaluate(shape=>getComputedStyle(shape).stroke),'rgb(112, 85, 101)');
+  }
   await modal.getByRole('combobox',{name:'편집 페이지'}).selectOption('1');
   const longForm='후렴 → 브리지 → '.repeat(25);
   await field('페이지 송폼').fill(longForm);

@@ -62,6 +62,18 @@ try {
   const firstSong=current.list.songs.find(song=>song.title==='주일 찬양');
   assert.equal(firstSong.sources[0].assetId,asset.id);
   assert.deepEqual(firstSong.arrangements[0].versions[0].pages.map(page=>page.items[0].nativeWidth),[240,350]);
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(920,640));
+  await win.waitForFunction(()=>innerWidth<=920);
+  await button('곡 선택 주일 찬양').click();
+  const compactPreview=await win.locator('.library-preview image').getAttribute('href');
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(2480,1320));
+  await win.waitForFunction(()=>innerWidth===2480);
+  await win.waitForFunction(href=>{
+    const current=document.querySelector('.library-preview image')?.getAttribute('href');
+    return current&&current!==href;
+  },compactPreview);
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1280,840));
+  await win.waitForFunction(()=>innerWidth===1280);
 
   await pick([sameTitle]);
   await button('파일 가져오기').click();

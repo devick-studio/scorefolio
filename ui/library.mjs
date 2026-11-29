@@ -230,6 +230,12 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
   function paint(sheet,page) {
     if(page)renderPage(sheet,page,getAsset).catch(error=>status(error.message,true));
   }
+  let inlinePreview;
+  const previewResize=new ResizeObserver(entries=>{
+    if(inlinePreview&&entries.some(({target,contentRect})=>target===inlinePreview.sheet&&contentRect.width>0)){
+      paint(inlinePreview.sheet,inlinePreview.page);
+    }
+  });
   function preview(version,index=0) {
     if(!version.pages.length)return status('이 버전에는 페이지가 없습니다.');
     const box=dialog('버전 미리보기'),sheet=svg(),counter=el('span');
@@ -416,7 +422,10 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
       button('악보 편집',()=>editPages({api,song,a,source,versionSaved})),
       button('버전 PDF',()=>exportPages(version.pages,song.title))));
     body.append(info,thumb);detail.append(body);
-    paint(sheet,version.pages[0]);
+    if(version.pages.length){
+      inlinePreview={sheet,page:version.pages[0]};
+      previewResize.observe(sheet,{box:'device-pixel-content-box'});
+    }
     return detail;
   }
   function matchesQuery(song,query) {
@@ -480,6 +489,10 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
   }
   function draw() {
     if(menu.matches(':popover-open'))menu.hidePopover();
+    if(inlinePreview){
+      previewResize.unobserve(inlinePreview.sheet);
+      inlinePreview=null;
+    }
     allSongs.setAttribute('aria-pressed',String(!inTrash&&!favoriteOnly));
     favorites.setAttribute('aria-pressed',String(!inTrash&&favoriteOnly));
     openTrash.setAttribute('aria-pressed',String(inTrash));

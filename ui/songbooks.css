@@ -12,6 +12,7 @@
   --book-columns: minmax(96px,1fr) minmax(0,2.5fr) minmax(0,1.15fr) minmax(0,1.25fr) minmax(50px,.55fr);
   min-width: 0; padding: 14px 16px 22px 20px;
 }
+.book-listing:has(.book-results[data-view=list]) > :is(.book-tools,.book-summary,.book-columns,.book-results,.book-empty) { max-inline-size: 1280px; }
 .book-tools,.book-summary,.book-views,.book-folder-header,.book-dialog-actions {
   display: flex; align-items: center;
 }
