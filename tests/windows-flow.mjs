@@ -159,11 +159,23 @@ try {
   const blueInk='#1e3a8a';
   const formEdit=formStyle.getByRole('button',{name:'빠른 색상 편집',exact:true});
   const editColors=win.getByRole('dialog',{name:'빠른 색상 편집',exact:true});
+  const formatDialog=win.getByRole('dialog',{name:'송폼·키 서식',exact:true});
+  const formSize=formStyle.getByLabel('크기 (pt)');
+  await formEdit.click();
+  await formSize.click();
+  await editColors.waitFor({state:'hidden'});
+  assert.equal(await formSize.evaluate(node=>document.activeElement===node),true);
   await formEdit.click();
   await editColors.getByRole('button',{name:/^2번 빠른 색상/}).click();
   await editColors.getByRole('button',{name:'자두색',exact:true}).click();
+  const thirdSlot=editColors.getByRole('button',{name:/^3번 빠른 색상/});
+  await thirdSlot.click();
+  await editColors.getByRole('button',{name:'베이지',exact:true}).click();
+  await editColors.getByRole('button',{name:'선택한 칸 초기화',exact:true}).click();
+  assert.match(await thirdSlot.getAttribute('aria-label'),/진한 빨강/);
   await win.keyboard.press('Escape');
   await editColors.waitFor({state:'hidden'});
+  assert.equal(await formatDialog.isVisible(),true);
   assert.equal(await formEdit.evaluate(node=>document.activeElement===node),true);
   assert.equal(await formBlue.getAttribute('aria-pressed'),'true');
   assert.equal(await swatches(formStyle).getByRole('button',{name:'자두색',exact:true}).isVisible(),true);
@@ -271,6 +283,7 @@ try {
 const reopened=await launch();
 try {
   const win=await reopened.firstWindow();
+  const btn=s=>win.getByRole('button',{name:s,exact:true});
   win.on('dialog',modal=>modal.accept());
   await win.getByRole('button',{name:'악보집 목록으로',exact:true}).click();
   await win.getByRole('combobox',{name:'폴더',exact:true}).selectOption({label:'주일 자료'});
@@ -280,6 +293,7 @@ try {
   const form=win.getByRole('group',{name:'송폼',exact:true});
   const key=win.getByRole('group',{name:'표시 키',exact:true});
   assert.equal(await form.getByRole('button',{name:'자두색',exact:true}).isVisible(),true);
+  assert.equal(await form.getByRole('button',{name:'진한 빨강',exact:true}).isVisible(),true);
   assert.equal(await key.getByRole('button',{name:'자두색',exact:true}).count(),0);
   await form.getByRole('button',{name:'빠른 색상 편집',exact:true}).click();
   const picker=win.getByRole('dialog',{name:'빠른 색상 편집',exact:true});
@@ -291,7 +305,15 @@ try {
   if(process.env.SCOREFOLIO_QA_OUTPUT){
     await picker.screenshot({path:path.join(process.env.SCOREFOLIO_QA_OUTPUT,'palette-slots-small.png')});
   }
-  console.log('Windows 앱 다시 실행 시 송폼 빠른 색상 유지 · 표시 키와 분리 · 920×640 색상표 확인');
+  await win.keyboard.press('Escape');
+  await win.keyboard.press('Escape');
+  await btn('새 악보집').click();
+  await btn('새 페이지').click();
+  await btn('송폼·키 서식').click();
+  assert.equal(await form.getByRole('button',{name:'자두색',exact:true}).isVisible(),true);
+  assert.equal(await form.getByRole('button',{name:'진한 빨강',exact:true}).isVisible(),true);
+  assert.equal(await key.getByRole('button',{name:'자두색',exact:true}).count(),0);
+  console.log('Windows 앱 다시 실행 · 새 악보집과 페이지에서 송폼 빠른 색상 유지 · 표시 키와 분리 · 920×640 색상표 확인');
 } finally {await reopened.close();}
 
 // 원본과 이전 프로필이 없는 상태에서 백업 한 파일만으로 복원한다.

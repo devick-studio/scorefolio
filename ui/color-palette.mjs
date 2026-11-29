@@ -80,18 +80,26 @@ export function createColorPalette(onChange) {
   const quickGroup=el('div',null,'color-palette__quick');
   quickGroup.setAttribute('role','group');
   quickGroup.setAttribute('aria-label','빠른 색상');
-  const pick=makeButton(null,()=>open(false),'color-palette__pick');
+  const pick=makeButton(null,event=>open(event,false),'color-palette__pick');
   pick.innerHTML='<span class="color-palette__chip" aria-hidden="true"></span>색상 선택';
-  const edit=makeButton('빠른 색상 편집',()=>open(true));
-  for (const button of [pick,edit]) button.setAttribute('aria-haspopup','dialog');
+  const edit=makeButton('빠른 색상 편집',event=>open(event,true));
 
-  const dialog=el('dialog',null,'color-palette__dialog');
+  const popover=el('div',null,'color-palette__popover');
+  popover.popover='auto';
+  popover.setAttribute('role','dialog');
+  for (const button of [pick,edit]) {
+    // 같은 버튼을 다시 누르면 브라우저의 바깥 클릭 닫기가 먼저 일어나지 않게 한다.
+    button.popoverTargetElement=popover;
+    button.setAttribute('aria-haspopup','dialog');
+    button.setAttribute('aria-expanded','false');
+  }
+
   const heading=el('h2');
   const panel=el('div',null,'color-palette__settings');
   const slotGroup=el('div',null,'color-palette__quick');
   slotGroup.setAttribute('role','group');
   slotGroup.setAttribute('aria-label','바꿀 빠른 색상');
-  const instruction=el('p','바꿀 슬롯을 고른 뒤 색상표에서 새 색을 선택하세요.','color-palette__instruction');
+  const instruction=el('p','바꿀 칸을 고른 뒤 색을 선택하세요.','color-palette__instruction');
   const message=el('p',null,'color-palette__message');
   message.setAttribute('role','status');
   panel.append(instruction,slotGroup,message);
@@ -100,14 +108,17 @@ export function createColorPalette(onChange) {
   grid.setAttribute('aria-label','색상표');
   const colorLabel=el('p',null,'color-palette__color-name');
   const actions=el('div',null,'color-palette__actions');
-  const reset=makeButton('기본 색상 복원',()=>{
-    changeQuickColors(kind,defaults[kind]);
-    message.textContent='빠른 색상을 기본값으로 복원했습니다.';
+  const reset=makeButton('선택한 칸 초기화',()=>{
+    setSlotColor(defaults[kind][slot]);
+    setGridTabStop(refresh());
+    message.textContent=(slot+1)+'번 빠른 색상을 기본값으로 복원했습니다.';
   });
-  actions.append(reset,makeButton('닫기',()=>dialog.close()));
-  dialog.append(heading,panel,grid,colorLabel,actions);
-  element.append(quickGroup,pick,edit,dialog);
-  let kind,activeColor;
+  actions.append(reset,makeButton('닫기',()=>popover.hidePopover()));
+  popover.append(heading,panel,grid,colorLabel,actions);
+  element.append(quickGroup,pick,edit,popover);
+  const isOpen=()=>popover.matches(':popover-open');
+  const lastQuickChoices=new Map();
+  let kind,activeColor,trigger;
   let slot=null;
   let quickButtons=[],slotButtons=[];
   let activeGridIndex=0;
@@ -115,13 +126,11 @@ export function createColorPalette(onChange) {
   const gridButtons=catalog.map(([name,value],index)=>{
     const button=swatch(()=>{
       if (slot===null) {
-        dialog.close();
+        popover.hidePopover();
         if (value!==activeColor) onChange(value);
         return;
       }
-      const colors=quickColors(kind).slice();
-      colors[slot]=value;
-      changeQuickColors(kind,colors);
+      setSlotColor(value);
       message.textContent=(slot+1)+'번 빠른 색상의 새 색은 '+name+'입니다.';
     });
     paintSwatch(button,name,value,false);
@@ -135,12 +144,32 @@ export function createColorPalette(onChange) {
     event.preventDefault();
     gridButtons[activeGridIndex+gridSteps[event.key]]?.focus();
   });
-  dialog.addEventListener('keydown',event=>event.stopPropagation());
+  popover.addEventListener('beforetoggle',event=>{
+    if (event.newState==='closed') {
+      trigger.setAttribute('aria-expanded','false');
+      trigger=null;
+    }
+  });
+  popover.addEventListener('keydown',event=>{
+    event.stopPropagation();
+    if (event.key==='Escape') {
+      event.preventDefault();
+      const button=trigger;
+      popover.hidePopover();
+      button.focus({preventScroll:true});
+    }
+  });
   for (const type of ['copy','paste','dragover','drop']) {
-    dialog.addEventListener(type,event=>{
+    popover.addEventListener(type,event=>{
       event.stopPropagation();
       if (type!=='copy') event.preventDefault();
     });
+  }
+
+  function setSlotColor(value) {
+    const colors=quickColors(kind).slice();
+    colors[slot]=value;
+    changeQuickColors(kind,colors);
   }
 
   function setGridTabStop(index) {
@@ -165,27 +194,40 @@ export function createColorPalette(onChange) {
     colors.forEach((value,index)=>{
       const name=names.get(value);
       paintSwatch(quickButtons[index],name,value,value===activeColor);
-      if (dialog.open && slot!==null) {
+      if (isOpen() && slot!==null) {
         paintSwatch(slotButtons[index],(index+1)+'번 빠른 색상 · '+name,value,index===slot);
       }
     });
-    if (dialog.open) return showGridSelection(slot===null?activeColor:colors[slot]);
+    if (isOpen()) return showGridSelection(slot===null?activeColor:colors[slot]);
   }
 
-  function open(editing) {
-    slot=editing?0:null;
+  function open(event,editing) {
+    event.preventDefault();
+    const button=event.currentTarget;
+    if (isOpen()) {
+      const sameTrigger=trigger===button;
+      popover.hidePopover();
+      if (sameTrigger) return;
+    }
+    slot=null;
+    if (editing) {
+      const last=lastQuickChoices.get(kind);
+      slot=last?.color===activeColor?last.index:Math.max(0,quickColors(kind).indexOf(activeColor));
+    }
     heading.textContent=editing?'빠른 색상 편집':'색상 선택';
-    dialog.setAttribute('aria-label',heading.textContent);
+    popover.setAttribute('aria-label',heading.textContent);
     reset.hidden=panel.hidden=!editing;
     message.textContent='';
-    dialog.showModal();
+    trigger=button;
+    popover.showPopover({source:button});
+    button.setAttribute('aria-expanded','true');
     const index=refresh();
     setGridTabStop(index);
-    (editing?slotButtons[slot]:gridButtons[index]).focus();
+    (editing?slotButtons[slot]:gridButtons[index]).focus({preventScroll:true});
   }
 
   function update(nextKind,color) {
-    if (kind!==nextKind && dialog.open) dialog.close();
+    if (kind!==nextKind && isOpen()) popover.hidePopover();
     element.hidden=!nextKind;
     if (!nextKind) return;
     activeColor=normalizeColor(color);
@@ -195,6 +237,7 @@ export function createColorPalette(onChange) {
       const colors=quickColors(kind);
       quickButtons=colors.map((_,index)=>swatch(()=>{
         const value=quickColors(kind)[index];
+        lastQuickChoices.set(kind,{index,color:value});
         if (value!==activeColor) onChange(value);
       }));
       slotButtons=colors.map((_,index)=>{
