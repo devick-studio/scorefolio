@@ -10,6 +10,7 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { _electron as electron } from 'playwright-core';
 import { A4, scoreMatrix, transformPoint } from '../domain/geometry.mjs';
 import { createEntry, newService, sourcePages } from '../domain/document.mjs';
+import {command,outline} from './windows-redesign-helpers.mjs';
 
 const firstSong='시작 악보';
 const nextSong='연결 악보';
@@ -136,9 +137,12 @@ try {
   };
 
   await button('새 악보집').click();
+  await button('악보집 정보').click();
   await field('악보집 이름').fill(serviceName);
   await addFile('.score-editor__viewport',firstSong+'.pdf','application/pdf',input.pdf);
+  await outline(win,'페이지');
   await pages.nth(2).waitFor();
+  await pages.first().click();
   await form.fill(commonForm);
   await button('곡 전체에 적용').click();
   await pages.nth(2).click();
@@ -149,7 +153,9 @@ try {
     assert.equal(await form.inputValue(),commonForm);
   }
 
+  await outline(win,'곡 순서');
   await addFile('#song-import-zone',nextSong+'.png','image/png',input.png);
+  await outline(win,'페이지');
   await pages.nth(3).waitFor();
   await status('악보를 추가했습니다');
   await button('악보집 저장').click();
@@ -169,6 +175,7 @@ try {
   await win.reload();
   await status('준비됨');
   await button(serviceName+' 열기').click();
+  await outline(win,'페이지');
   await pages.nth(3).click();
   await shown(original.id).waitFor();
   await shown(original.id).locator('image').click();
@@ -203,6 +210,7 @@ try {
   await win.mouse.click(cuePoint.x,cuePoint.y);
   await field('악보 텍스트').fill(cue);
   await field('악보 텍스트').press('Control+Enter');
+  await win.locator('.score-editor__viewport').press('Escape');
   await field('표시 키').fill('G → A');
   edited=await draftAfter(doc=>doc.pages[2].key==='G → A');
   const medley=edited.pages[2];
@@ -211,7 +219,7 @@ try {
   assert.deepEqual(edited.pages.map(page=>page.form),[commonForm,commonForm,medleyForm]);
 
   await button('악보집 미리보기').click();
-  const preview=win.locator('#modal .preview-page');
+  const preview=win.locator('#modal .book-preview-stage');
   await button('이전 장').click();
   await button('이전 장').click();
   await preview.getByText(commonForm,{exact:true}).waitFor();
@@ -222,6 +230,7 @@ try {
   await preview.getByText(lyric,{exact:true}).waitFor();
   await button('닫기').click();
 
+  await outline(win,'곡 순서');
   const songRow=win.locator('#entries').getByRole('button',{name:'2. '+nextSong,exact:true});
   await songRow.click({button:'right'});
   const entryMenu=win.getByRole('menu',{name:'곡 작업',exact:true});
@@ -272,7 +281,7 @@ try {
   await status('악보집 저장됨');
   await button('악보집 목록으로').click();
   await button(serviceName+' 열기').click();
-  await button('PDF 내보내기').click();
+  await command(win,'파일','PDF 내보내기');
   await status('PDF 내보내기 완료');
   await verifyPdf(file,positioned);
 
@@ -296,6 +305,7 @@ try {
     assert.equal(await search.inputValue(),'');
     assert.equal(await button(other.title+' 열기').count(),0,'이름이 비슷한 다른 곡은 곡 ID 필터에 포함하지 않습니다.');
     await button(serviceName+' 열기').click();
+    await outline(win,'페이지');
     await currentPage.waitFor();
     assert.equal(await currentPage.getAttribute('data-page-id'),imported.pages[pageIndex].id);
     assert.equal(await form.inputValue(),pageIndex===2?medleyForm:commonForm);
@@ -317,6 +327,7 @@ try {
   assert.equal(await button(other.title+' 열기').count(),0,'악보집에서 수록곡 이름의 일부로 검색합니다.');
   await button('조건 해제').click();
   await button('새 악보집').click();
+  await button('악보집 정보').click();
   await field('악보집 이름').fill('메들리 재사용 검증');
   await button('곡 라이브러리').click();
   await scoreTitle(nextSong).click();

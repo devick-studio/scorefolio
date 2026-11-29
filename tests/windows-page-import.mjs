@@ -7,6 +7,7 @@ import {createCanvas} from '@napi-rs/canvas';
 import {PDFDocument,rgb} from 'pdf-lib';
 import {_electron as electron} from 'playwright-core';
 import {A4} from '../domain/geometry.mjs';
+import {command,importSong,inspector,outline} from './windows-redesign-helpers.mjs';
 
 const dir=await mkdtemp(join(tmpdir(),'scorefolio-page-import-'));
 const env={...process.env,SCOREFOLIO_DATA_DIR:join(dir,'data')};
@@ -59,7 +60,10 @@ try {
     const message=await win.locator('#status').textContent();
     assert.fail('초안에 예상한 편집 내용이 저장되지 않았습니다. '+predicate+' · 화면 상태: '+message);
   };
-  const selectPage=id=>win.locator('#pages button[data-page-id="'+id+'"]').click();
+  const selectPage=async id=>{
+    await outline(win,'페이지');
+    await win.locator('#pages button[data-page-id="'+id+'"]').click();
+  };
   const chooseFiles=async (...selection)=>{
     await app.evaluate(({dialog},filePaths)=>{
       dialog.showOpenDialog=async()=>({canceled:false,filePaths});
@@ -121,14 +125,17 @@ try {
 
   await status('준비됨');
   await button('새 악보집').click();
+  await button('악보집 정보').click();
   await win.getByRole('textbox',{name:'악보집 이름',exact:true}).fill('현재 장 가져오기 검증');
   assert.equal(await pages().count(),0);
+  await outline(win,'페이지');
   await transfer('dragover','#pages',first,second);
   assert.ok(await listHint().isVisible(),'빈 페이지 목록에서도 새 페이지의 귀속을 안내합니다.');
   assert.match(await listHint().textContent(),/악보집 페이지/);
   assert.equal(await win.locator('#pages').getAttribute('data-drop'),'after');
   await transfer('dragleave','#pages',first,second);
   assert.equal(await listHint().isVisible(),false,'드래그가 취소되면 페이지 목록의 안내를 지웁니다.');
+  await outline(win,'곡 순서');
   await transfer('dragover',emptyEditor,first);
   assert.ok(await songHint().isVisible(),'빈 악보집에서 파일을 놓기 전에 곡 순서의 추가 위치를 안내합니다.');
   assert.ok(await songHint().evaluate(node=>{
@@ -138,12 +145,13 @@ try {
   assert.ok(await pageHint('여기에 놓아 새 곡 추가').isVisible(),'빈 편집 영역에 놓으면 새 곡이 만들어짐을 안내합니다.');
   await transfer('dragleave',emptyEditor,first);
   assert.equal(await songHint().isVisible(),false,'파일을 창 밖으로 옮기면 드롭 안내를 지웁니다.');
-  assert.equal(await button('빈 곡 추가').isVisible(),false,'빈 곡 추가는 곡 추가 옵션에 표시합니다.');
-  const songOptions=button('곡 추가 옵션');
-  await songOptions.press('Enter');
-  const blankSong=button('빈 곡 추가');
-  assert.ok(await blankSong.isVisible(),'곡 순서의 옵션에서 원본 파일 없이 빈 곡을 시작할 수 있어야 합니다.');
-  assert.equal(await transfer('paste','#blank-song',first),0,'곡 추가 옵션 안에서 붙여넣어도 파일을 읽지 않습니다.');
+  assert.equal(await button('빈 곡 추가').isVisible(),false,'빈 곡 추가는 곡 추가 대화상자에 표시합니다.');
+  await outline(win,'곡 순서');
+  await button('곡 추가').click();
+  const picker=win.getByRole('dialog',{name:'곡 추가',exact:true});
+  const blankSong=picker.getByRole('button',{name:'빈 곡 추가',exact:true});
+  assert.ok(await blankSong.isVisible(),'곡 추가에서 원본 파일 없이 빈 곡을 시작할 수 있어야 합니다.');
+  assert.equal(await transfer('paste','#modal .song-picker-tools button >> nth=1',first),0,'곡 추가 대화상자 안에서 붙여넣어도 파일을 읽지 않습니다.');
   await blankSong.press('Enter');
   const name=win.locator('#entries').getByRole('textbox',{name:'곡명',exact:true});
   assert.equal(await name.inputValue(),'제목 없는 곡');
@@ -159,7 +167,7 @@ try {
   assert.equal(await current(),initial.id);
 
   await chooseFiles(first,second);
-  await button('새 곡 추가').click();
+  await importSong(win);
   record=await draft(record=>record.entries.length===3);
   assert.deepEqual(record.entries.map(entry=>entry.title),['직접 만든 곡','첫 파일','다음 파일']);
   assert.equal(record.pages.length,3);
@@ -238,26 +246,29 @@ try {
   await status('원본을 재사용했습니다');
   record=await draft(record=>record.pages[0]?.items.length===1);
   assert.equal(record.pages[0].items[0].kind,'score');
+  await win.locator('.score-editor__viewport').press('Escape');
+  await inspector(win);
   const form=win.getByRole('textbox',{name:'이 페이지 송폼',exact:true});
   await form.fill('A → C');
   record=await draft(record=>record.pages[0]?.form==='A → C');
   const original=record.pages[0].items[0];
   assert.equal(await current(),initial.id);
 
+  await outline(win,'곡 순서');
   for (const target of ['#editor .score-editor__bar--tools button[data-tool=select]','#page-fields input',
     '#song-import-zone .entry-more']) {
     await transfer('dragover',target+' >> nth=0',second);
     assert.equal(await transfer('drop',target+' >> nth=0',second),0,'도구·송폼·곡 옵션에서는 파일을 읽지 않습니다. '+target);
   }
-  await button('백업 및 복원').click();
+  await command(win,'파일','백업 및 복원');
   await transfer('dragover','#modal button >> nth=0',second);
   assert.equal(await songHint().isVisible(),false);
   assert.equal(await transfer('drop','#modal button >> nth=0',second),0,'설정 대화상자에서는 파일을 읽지 않습니다.');
   await button('닫기').click();
   await button('펜').click();
-  await win.locator('#editor').getByRole('group',{name:'빠른 색상',exact:true})
+  await win.locator('#editor-options').getByRole('group',{name:'빠른 색상',exact:true})
     .getByRole('button',{pressed:true}).click();
-  const paletteButton='#editor .color-palette__popover:popover-open .color-palette__grid button >> nth=0';
+  const paletteButton='#editor-options .color-palette__popover:popover-open .color-palette__grid button >> nth=0';
   await transfer('dragenter',paletteButton,second);
   assert.ok(await songHint().isVisible());
   assert.equal(await transfer('drop',paletteButton,second),0,'색상표 위에 파일을 놓아도 파일을 읽지 않습니다.');
@@ -333,7 +344,7 @@ try {
   assert.equal(record.entries.length,4);
   assert.equal(record.pages.length,7);
 
-  await button('표지 추가').click();
+  await command(win,'도구','표지 추가');
   record=await draft(record=>record.pages[0]?.kind==='cover');
   const cover=record.pages[0];
   await transfer('drop','#editor .score-editor__viewport',first);
@@ -425,11 +436,12 @@ try {
   await app.evaluate(({dialog},filePath)=>{
     dialog.showSaveDialog=async()=>({canceled:false,filePath});
   },output);
-  await button('PDF 내보내기').click();
+  await command(win,'파일','PDF 내보내기');
   await status('PDF 내보내기 완료');
   assert.equal((await PDFDocument.load(await readFile(output))).getPageCount(),record.pages.length);
 
-  await button('새 악보집').click();
+  await command(win,'파일',/^새 악보집/);
+  await outline(win,'페이지');
   await Promise.all([first,second,third,multi].map(file=>writeFile(files.get(file.name),new Uint8Array(file.bytes))));
   const session=await win.context().newCDPSession(win);
   async function nativeDrag(target,vertical,...selection) {
@@ -462,6 +474,7 @@ try {
   assert.deepEqual(standalone.pages.map(page=>page.items[0].nativeWidth),[60,75,75,100],
     '빈 곡 목록 안내가 사라져도 썸네일 중앙 위에 표시한 순서로 삽입합니다.');
 
+  await outline(win,'곡 순서');
   await (await nativeDrag('#add-song',.5,first,multi))();
   const standaloneWithSongs=await draft(next=>next.id===standalone.id&&next.entries.length===2);
   assert.deepEqual(standaloneWithSongs.entries.map(entry=>entry.title),['첫 파일','세 장']);

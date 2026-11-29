@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {_electron as electron} from 'playwright-core';
 import {createCover,createEntry,emptyPage,newService,sourcePages} from '../domain/document.mjs';
+import {outline} from './windows-redesign-helpers.mjs';
 
 async function withBook(run,configure=()=>{}){
   const dir=await mkdtemp(join(tmpdir(),'scorefolio-page-actions-'));
@@ -47,6 +48,26 @@ async function withBook(run,configure=()=>{}){
   }
 }
 
+async function dragPageToSong(win,page,target,position){
+  await outline(win,'페이지');
+  await page.scrollIntoViewIfNeeded();
+  const {x,y,width,height}=await page.boundingBox();
+  const songs=win.getByRole('tab',{name:'곡 순서',exact:true});
+  const tab=await songs.boundingBox();
+  await win.mouse.move(x+width/2,y+height/2);
+  await win.mouse.down();
+  try {
+    await win.mouse.move(tab.x+tab.width/2,tab.y+tab.height/2,{steps:12});
+    await target.waitFor();
+    const box=await target.boundingBox();
+    const point=position?.(box)??{x:box.x+box.width/2,y:box.y+box.height/2};
+    await win.mouse.move(point.x,point.y,{steps:8});
+    await win.mouse.move(point.x+1,point.y);
+  } finally {await win.mouse.up();}
+}
+
+const endOfSongs=box=>({x:box.x+20,y:box.y+box.height-4});
+
 test('곡 클릭은 표지를 제외한 모든 장을 선택하고 빈 곡은 캔버스를 비운다',()=>withBook(async ({win,button,a,b,selected,current})=>{
   await button('1. 첫 곡').click();
   assert.deepEqual(await selected(),[a,b]);
@@ -58,6 +79,7 @@ test('곡 클릭은 표지를 제외한 모든 장을 선택하고 빈 곡은 �
 
 test('장 우클릭은 선택과 대상 장을 유지하고 앞뒤 삽입과 합치기를 제공한다',()=>withBook(async ({win,button,menu,cover,a,b,blank,page,selected,order,current})=>{
   await button('1. 첫 곡').click();
+  await outline(win,'페이지');
   await page(b).click({button:'right'});
   await menu('선택한 페이지 합치기').waitFor();
   assert.deepEqual(await selected(),[a,b]);
@@ -84,6 +106,7 @@ test('장 우클릭은 선택과 대상 장을 유지하고 앞뒤 삽입과 합
   await menu('페이지 관리').click();
   await win.getByRole('dialog',{name:'페이지 관리'}).waitFor();
   await button('닫기').click();
+  await outline(win,'곡 순서');
   await button('1. 첫 곡').click();
   await win.locator('.score-editor__art [data-id] image').first().click({button:'right'});
   await menu('선택한 페이지 2장 삭제').waitFor();
@@ -91,23 +114,23 @@ test('장 우클릭은 선택과 대상 장을 유지하고 앞뒤 삽입과 합
 }));
 
 test('여러 장을 곡 목록 빈 영역과 기존 곡 행으로 드롭하고 실행 취소·다시 실행한다',()=>withBook(async ({win,button,first,second,cover,a,b,blank,page,selected,order,draft})=>{
+  await outline(win,'페이지');
   await page(b).click();await page(a).click({modifiers:['Control']});
   const entries=win.locator('#entries');
-  const height=await entries.evaluate(node=>node.clientHeight);
-  await page(a).dragTo(entries,{steps:12,targetPosition:{x:20,y:height-4}});
-  await button('3. 제목 없는 곡').waitFor();
+  await dragPageToSong(win,page(a),entries,endOfSongs);
+  await win.getByRole('status').filter({hasText:'초안 자동 저장됨'}).waitFor();
   assert.deepEqual(await order(),[cover,blank,a,b]);
   assert.deepEqual(await selected(),[a,b]);
-  await win.getByRole('status').filter({hasText:'초안 자동 저장됨'}).waitFor();
   const created=await draft();
   const id=created.entries[2].id;
   assert.deepEqual(created.pages.slice(2).map(page=>page.items[0].entryId),[id,id]);
   await win.keyboard.press('Control+z');
   assert.deepEqual(await order(),[cover,a,b,blank]);
-  assert.equal(await button('3. 제목 없는 곡').count(),0);
+  assert.equal(await win.locator('#entries [aria-label="3. 제목 없는 곡"]').count(),0);
   await win.keyboard.press('Control+y');
-  await button('3. 제목 없는 곡').waitFor();
-  await page(a).dragTo(button('2. 빈 곡'),{steps:12});
+  assert.deepEqual(await order(),[cover,blank,a,b]);
+  await dragPageToSong(win,page(a),button('2. 빈 곡'));
+  await outline(win,'곡 순서');
   assert.deepEqual(await order(),[cover,blank,a,b]);
   await button('2. 빈 곡').click();
   assert.deepEqual(await selected(),[a,b]);
@@ -120,8 +143,8 @@ test('여러 장을 곡 목록 빈 영역과 기존 곡 행으로 드롭하고 �
 
 test('악보 객체 없는 장으로 만든 곡을 저장하고 다시 실행한다',()=>withBook(async ({win,button,blank,page,selected,draft})=>{
   const entries=win.locator('#entries');
-  const height=await entries.evaluate(node=>node.clientHeight);
-  await page(blank).dragTo(entries,{steps:12,targetPosition:{x:20,y:height-4}});
+  await dragPageToSong(win,page(blank),entries,endOfSongs);
+  await outline(win,'곡 순서');
   await button('3. 제목 없는 곡').waitFor();
   await win.getByRole('status').filter({hasText:'초안 자동 저장됨'}).waitFor();
   const created=await draft();
@@ -133,10 +156,12 @@ test('악보 객체 없는 장으로 만든 곡을 저장하고 다시 실행한
   await button('새 곡으로 저장').click();
   await win.locator('#modal').waitFor({state:'hidden'});
   const published=(await draft()).entries[2];
+  await outline(win,'페이지');
   await page(blank).focus();
   await win.keyboard.press('Control+z');
-  await button('3. 제목 없는 곡').waitFor({state:'detached'});
+  await win.locator('#entries [aria-label="3. 제목 없는 곡"]').waitFor({state:'detached'});
   await win.keyboard.press('Control+y');
+  await outline(win,'곡 순서');
   await button('3. 제목 없는 곡').waitFor();
   assert.deepEqual(await selected(),[blank]);
   await button('악보집 저장').click();
@@ -151,10 +176,11 @@ test('악보 객체 없는 장으로 만든 곡을 저장하고 다시 실행한
 }));
 
 test('공용 장을 새 곡으로 옮긴 직후 쓴 주석도 그 곡에 남는다',()=>withBook(async ({win,button,blank,page,selected,draft})=>{
+  await outline(win,'페이지');
   await page(blank).click();
   const entries=win.locator('#entries');
-  const height=await entries.evaluate(node=>node.clientHeight);
-  await page(blank).dragTo(entries,{steps:12,targetPosition:{x:20,y:height-4}});
+  await dragPageToSong(win,page(blank),entries,endOfSongs);
+  await outline(win,'곡 순서');
   const song=button('3. 제목 없는 곡');
   await song.waitFor();
   await button('펜').click();
@@ -167,6 +193,7 @@ test('공용 장을 새 곡으로 옮긴 직후 쓴 주석도 그 곡에 남는�
 }));
 
 test('페이지 목록의 빈 행간과 목록 끝에 해당 위치로 빈 장을 삽입한다',()=>withBook(async ({win,menu,cover,a,b,blank,page,selected,current,order})=>{
+  await outline(win,'페이지');
   await page(a).click();
   const pages=win.locator('#pages');
   const gap=async (edge,next)=>pages.evaluate((node,{edge,next})=>{
@@ -190,6 +217,7 @@ test('페이지 목록의 빈 행간과 목록 끝에 해당 위치로 빈 장�
 
 test('병합을 취소한 뒤 복원한 장에 그린 펜을 페이지 다시 실행에서 보존한다',()=>withBook(async ({win,button,menu,cover,a,b,blank,page,order,draft})=>{
   await button('1. 첫 곡').click();
+  await outline(win,'페이지');
   await page(b).click({button:'right'});
   await menu('선택한 페이지 합치기').click();
   assert.deepEqual(await order(),[cover,b,blank]);
@@ -210,11 +238,14 @@ test('병합을 취소한 뒤 복원한 장에 그린 펜을 페이지 다시 �
 }));
 
 test('페이지 메뉴에서 표지를 빼고 기존 곡으로 이동한 장의 소속과 순서를 되돌린다',()=>withBook(async ({win,button,menu,second,cover,a,b,blank,page,order,selected,draft})=>{
+  await outline(win,'페이지');
   await page(cover).press('Shift+F10');
   assert.equal(await menu('새 곡으로 만들기').isDisabled(),true);
   assert.equal(await menu('기존 곡으로 이동').isDisabled(),true);
   await win.keyboard.press('Escape');
+  await outline(win,'곡 순서');
   await button('1. 첫 곡').click();
+  await outline(win,'페이지');
   await page(cover).click({modifiers:['Control']});
   await page(b).press('Shift+F10');
   await menu('기존 곡으로 이동').press('ArrowRight');
@@ -238,10 +269,12 @@ test('페이지 메뉴에서 표지를 빼고 기존 곡으로 이동한 장의 
 }));
 
 test('곡이 없는 악보집에서 캔버스 메뉴로 새 곡을 만든다',()=>withBook(async ({win,button,menu,blank,page,draft})=>{
+  await outline(win,'페이지');
   await page(blank).click();
   await win.locator('.score-editor__art').click({button:'right',position:{x:5,y:5}});
   assert.equal(await menu('기존 곡으로 이동').isDisabled(),true);
   await menu('새 곡으로 만들기').click();
+  await outline(win,'곡 순서');
   await button('1. 제목 없는 곡').waitFor();
   await win.waitForFunction(async()=>Boolean((await window.folio.loadDraft())?.entries.length));
   const saved=await draft();
@@ -249,8 +282,10 @@ test('곡이 없는 악보집에서 캔버스 메뉴로 새 곡을 만든다',()
   assert.equal(saved.pages[0].shared,undefined);
 },doc=>{doc.entries=[];doc.pages=doc.pages.slice(-1);}));
 
-test('키보드로 빈 페이지 목록에 새 장을 삽입한다',()=>withBook(async ({win,button,menu,order})=>{
-  await button('곡 추가 옵션').focus();
+test('키보드로 빈 페이지 목록에 새 장을 삽입한다',()=>withBook(async ({win,menu,order})=>{
+  await outline(win,'페이지');
+  const tab=win.getByRole('tab',{name:'페이지',exact:true});
+  await tab.press('Tab');
   await win.keyboard.press('Tab');
   assert.equal(await win.locator('#pages').evaluate(node=>node===document.activeElement),true);
   await win.keyboard.press('Shift+F10');
@@ -260,6 +295,7 @@ test('키보드로 빈 페이지 목록에 새 장을 삽입한다',()=>withBook
 },doc=>{doc.entries=[];doc.pages=[];}));
 
 test('메들리와 공용 장을 함께 옮겨 악보에 걸린 곡 소속을 통일한다',()=>withBook(async ({win,menu,first,b,blank,page,selected,draft})=>{
+  await outline(win,'페이지');
   await page(b).click();
   await page(blank).click({modifiers:['Control']});
   await page(b).click({button:'right'});
@@ -274,6 +310,7 @@ test('메들리와 공용 장을 함께 옮겨 악보에 걸린 곡 소속을 �
 },doc=>doc.pages[2].items.push(...sourcePages(doc.entries[1],[{width:60,height:90}])[0].items)));
 
 test('많은 대상 곡을 스크롤하고 키보드로 마지막 곡을 선택한다',()=>withBook(async ({win,menu,blank,page,draft})=>{
+  await outline(win,'페이지');
   await page(blank).press('Shift+F10');
   await menu('기존 곡으로 이동').press('Enter');
   await win.keyboard.press('End');
