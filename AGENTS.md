@@ -2,6 +2,8 @@
 
 ScoreFolio는 Windows 데스크톱 애플리케이션이다. 작업을 재개할 때 [첫 출시 구현 계획](docs/superpowers/plans/2026-11-28-first-release.md)에서 검증 결과와 남은 항목을 확인한다. 역할별 모델 정책과 단계별 산출물 및 완료 조건은 [개발 워크플로우](docs/development.md)를 따른다.
 
+작업공간과 편집 UI는 [ScoreFolio 디자인 규칙](docs/DESIGN.md)을 따른다.
+
 ## 개발 방식
 
 - Superpowers를 기본 개발 방법론으로 사용한다. 작업을 시작할 때 `superpowers:using-superpowers`를 적용하고 현재 단계에 맞는 스킬을 사용한다.
