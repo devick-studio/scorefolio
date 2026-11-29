@@ -90,6 +90,7 @@ main:has(#workspace:not([hidden]))>#service-view { overflow: hidden; }
   padding: 0; border: 0; background: transparent;
 }
 #page-fields .field { width: 100%; }
+#page-identity { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 #page-fields h3 { font-size: 13px; margin: 0 0 2px; }
 #page-fields .property-scope { border-top: 1px solid var(--line); padding-top: 10px; width: 100%; }
 #page-fields .property-scope p { margin: 0 0 6px; }

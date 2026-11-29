@@ -54,7 +54,11 @@ function editSequence(action){
 }
 function pageChanged(page){
   const i=doc?.pages.findIndex(p=>p.id===page.id);
-  if(i>=0){doc.pages[i]=page;pageList.refreshPage(page);changed();}
+  if(i<0)return;
+  const before=doc.pages[i];
+  doc.pages[i]=page;pageList.refreshPage(page);changed();
+  if(page.id===pageId&&(before.entryId!==page.entryId||before.shared!==page.shared||
+    doc.entries.some(entry=>pageHasEntry(before,entry.id)!==pageHasEntry(page,entry.id))))refreshPageIdentity();
 }
 const editor=mountEditor($('editor'),{getAsset,onStatus:status,onChange:pageChanged,
   optionsHost:$('editor-options'),viewHost:$('editor-view-controls'),
@@ -318,6 +322,27 @@ function selectEntry(id){
   pageId=sequence.pageId;entryId=sequence.entryId;
   drawSelection();drawPage();
 }
+function songOnPage(page){
+  const song=currentEntry();
+  return page&&page.kind!=='cover'&&song&&pageHasEntry(page,song.id)?song:null;
+}
+function refreshPageIdentity(){
+  const page=currentPage(),scope=$('form-apply-scope'),identity=$('page-identity');
+  if(!page||!scope||!identity)return;
+  const song=songOnPage(page);
+  scope.hidden=!song;
+  scope.querySelector('button').disabled=!song;
+  if(song){
+    const count=doc.pages.filter(item=>pageHasEntry(item,song.id)).length;
+    scope.firstElementChild.textContent='곡 전체 송폼 · '+song.title+' ('+count+'장)';
+  }
+  const songs=doc.entries.filter(entry=>pageHasEntry(page,entry.id));
+  const owner=songs.find(entry=>entry.id===page.entryId)??(!page.shared&&songs.length===1?songs[0]:null);
+  const related=songs.filter(entry=>entry!==owner);
+  const scopeName=page.kind==='cover'?'악보집 표지':page.shared?'악보집 공용 페이지':owner?'페이지 소속 · '+owner.title:'악보집 페이지';
+  identity.replaceChildren(el('small',scopeName,'muted'));
+  if(related.length)identity.append(el('small',(owner?'함께 수록된 곡':'수록된 곡')+' · '+related.map(entry=>entry.title).join(', '),'muted'));
+}
 function drawPage(){
   editor.setContentScale(bookPageLayout(doc.marginMm).scale);
   const p=currentPage(),bar=$('page-fields');bar.replaceChildren();
@@ -353,26 +378,19 @@ function drawPage(){
         changed();drawOutline();drawPage();
       });
     });
-    const selectedSong=doc.entries.find(entry=>entry.id===entryId);
     const apply=button('곡 전체에 적용',()=>{
       editor.flush();
-      for(const page of applyForm(doc,currentPage(),entryId,f.control.value,true))fitDefaultScoreBelowHeader(page,pageHeaderBottom(page));
+      const page=currentPage(),song=songOnPage(page);
+      if(!song){refreshPageIdentity();return;}
+      for(const item of applyForm(doc,page,song.id,f.control.value,true))fitDefaultScoreBelowHeader(item,pageHeaderBottom(item));
       changed();drawOutline();drawPage();
     });
-    const scope=el('div',null,'property-scope');
-    apply.disabled=!selectedSong||p.kind==='cover'||!pageHasEntry(p,selectedSong.id);
-    if(!apply.disabled){
-      const count=doc.pages.filter(page=>pageHasEntry(page,selectedSong.id)).length;
-      scope.append(el('p','곡 전체 송폼 · '+selectedSong.title+' ('+count+'장)'),apply);
-    }
-    const songs=doc.entries.filter(entry=>pageHasEntry(p,entry.id));
-    const owner=songs.find(entry=>entry.id===p.entryId)??(!p.shared&&songs.length===1?songs[0]:null);
-    const compounds=songs.filter(entry=>entry!==owner);
-    const scopeName=p.kind==='cover'?'악보집 표지':p.shared?'악보집 공용 페이지':owner?'페이지 소속 · '+owner.title:'악보집 페이지';
+    const scope=el('div',null,'property-scope');scope.id='form-apply-scope';
+    scope.append(el('p'),apply);
+    const identity=el('div');identity.id='page-identity';
     const index=doc.pages.indexOf(p)+1;
-    bar.append(el('h3','페이지 · '+index+'쪽'),f.wrap,k.wrap,format,...(apply.disabled?[]:[scope]),
-      el('small',scopeName,'muted'));
-    if(compounds.length)bar.append(el('small',(owner?'함께 수록된 곡':'수록된 곡')+' · '+compounds.map(entry=>entry.title).join(', '),'muted'));
+    bar.append(el('h3','페이지 · '+index+'쪽'),f.wrap,k.wrap,format,scope,identity);
+    refreshPageIdentity();
   }else{
     bar.append(el('p','편집할 페이지를 추가하세요.','muted'));
   }
