@@ -6,6 +6,7 @@ import { A4, fontName, markStyle, scoreMatrix, sourceCrop, validPartText } from 
 import { pageAfterEditingItems } from '../domain/document.mjs';
 import { renderPage } from './scene.mjs';
 import { editorIcon } from './editor-icons.mjs';
+import { enableArrowInput } from './arrow-input.mjs';
 import { createColorPalette, normalizeColor } from './color-palette.mjs';
 
 const viewBox='0 0 '+A4.width+' '+A4.height;
@@ -600,6 +601,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     redrawOverlay();
     field.focus({preventScroll:true});
     field.setSelectionRange(existing?0:field.value.length,field.value.length);
+    enableArrowInput(field);
     field.addEventListener('input',draftText);
     field.addEventListener('compositionend',draftText);
     field.addEventListener('blur',()=>{if (typing?.field===field) finishText();});

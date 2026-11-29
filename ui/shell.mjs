@@ -3,6 +3,7 @@ import {transpose} from '../domain/chords.mjs';
 import {assetMime} from '../domain/asset-mime.mjs';
 import {inspectAsset,pageHeaderBottom,prepareHeaderFont,renderPage} from './scene.mjs';
 import {mountEditor} from './editor.mjs';
+import {enableArrowInput} from './arrow-input.mjs';
 import {PageSequence} from '../domain/page-sequence.mjs';
 import {mountPageList} from './page-list.mjs';
 import {mountEntryList} from './entry-list.mjs';
@@ -315,6 +316,7 @@ function drawPage(){
       editor.flush();updateHeader(currentPage(),key,value);changed();editor.show(currentPage());drawOutline();
     }
     const f=field('이 페이지 송폼',p.form,{oninput:value=>editHeader('form',value)});
+    enableArrowInput(f.control);
     const k=field('표시 키',p.key,{oninput:value=>editHeader('key',value)});
     const format=button('송폼·키 서식',()=>{
       editor.flush();

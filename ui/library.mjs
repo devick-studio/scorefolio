@@ -1,5 +1,6 @@
 import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status} from './controls.mjs';
 import {mountEditor} from './editor.mjs';
+import {enableArrowInput} from './arrow-input.mjs';
 import {pageHeaderBottom,renderPage} from './scene.mjs';
 import {clonePage,emptyPage,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
@@ -41,6 +42,7 @@ function editPages({api,song,a,source,versionSaved}) {
   const panel=el('div',null,'library-editor-panel'), controls=el('div',null,'library-editor-controls');
   const pageSelect=field('편집 페이지','',{choices:[]});
   const form=field('페이지 송폼'),key=field('페이지 표시 키');
+  enableArrowInput(form.control);
   const fields=versionFields(work.entries[0]);
   const versionInfo=el('details',null,'library-version-tools');
   versionInfo.append(el('summary','버전 정보'),fields.group);
