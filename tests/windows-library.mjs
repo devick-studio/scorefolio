@@ -86,7 +86,10 @@ try {
     await btn('보기').click();
     await win.getByRole('menuitemradio',{name:theme,exact:true}).click();
   }
-  for(const [theme,accent] of [['어두운 테마','#d6b9ca'],['밝은 테마','#705565']]){
+  for(const [theme,expected] of [
+    ['어두운 테마',{accent:'#abbed3','accent-surface':'#303b48',focus:'#b2c7e0',paper:'#24272b'}],
+    ['밝은 테마',{accent:'#465b75','accent-surface':'#e8edf4',focus:'#486a91',paper:'#fff'}]
+  ]){
     await chooseTheme(theme);
     const colors=await win.evaluate(()=>{
       const style=getComputedStyle(document.documentElement);
@@ -104,7 +107,7 @@ try {
       const values=[luminance(colors[a]),luminance(colors[b])];
       return (Math.max(...values)+.05)/(Math.min(...values)+.05);
     };
-    assert.equal(colors.accent,accent);
+    for(const [token,value] of Object.entries(expected))assert.equal(colors[token],value,theme+' '+token);
     assert.ok(contrast('accent','primary-ink')>=4.5&&contrast('accent-hover','primary-ink')>=4.5);
     assert.ok(contrast('accent-ink','accent-surface')>=4.5&&contrast('focus','paper')>=3&&contrast('focus','accent-surface')>=3);
   }
@@ -207,7 +210,7 @@ try {
   await btn('악보 편집').click();
   await modal.locator('.score-editor__art [data-id]').first().click();
   for(const selector of ['.score-editor__outline','.score-editor__handle']){
-    assert.equal(await modal.locator(selector).first().evaluate(shape=>getComputedStyle(shape).stroke),'rgb(112, 85, 101)');
+    assert.equal(await modal.locator(selector).first().evaluate(shape=>getComputedStyle(shape).stroke),'rgb(70, 91, 117)');
   }
   const pageJump=modal.getByRole('textbox',{name:'편집 페이지',exact:true});
   const previousPage=btn('이전 장'),nextPage=btn('다음 장');

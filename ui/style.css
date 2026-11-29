@@ -9,23 +9,23 @@
   font: 400 13px/1.54 var(--ui-font);
   color: var(--ink);
   background: var(--surface);
-  --ink: #252126;
-  --muted: #625d63;
-  --surface: #f8f7f7;
-  --rail-surface: #f1efef;
+  --ink: #20242a;
+  --muted: #525b66;
+  --surface: #f6f7f8;
+  --rail-surface: #f1f2f4;
   --paper: #fff;
   --sheet: #fff;
-  --sheet-accent: #705565;
-  --chrome: #f5f3f4;
-  --canvas: #ebe8ea;
-  --line: #dedadd;
-  --control-line: #88808a;
-  --hover: #f0edf0;
-  --accent: #705565;
-  --accent-hover: #5d4454;
-  --accent-ink: #705565;
-  --accent-surface: #f2eaf0;
-  --focus: #815b7a;
+  --sheet-accent: #465b75;
+  --chrome: #f6f7f8;
+  --canvas: #eceff2;
+  --line: #d6dae0;
+  --control-line: #798592;
+  --hover: #edf1f6;
+  --accent: #465b75;
+  --accent-hover: #384a62;
+  --accent-ink: #465b75;
+  --accent-surface: #e8edf4;
+  --focus: #486a91;
   --primary-ink: #fff;
   --error: #a92d36;
   --control-radius: 4px;
@@ -33,22 +33,22 @@
   color-scheme: light;
 }
 :root[data-effective-theme=dark] {
-  --ink: #f1edf0;
-  --muted: #c1b8c0;
-  --surface: #1d1b1f;
-  --rail-surface: #1d1b1f;
-  --paper: #242126;
-  --chrome: #1b191d;
-  --canvas: #161418;
-  --line: #403942;
-  --control-line: #817883;
-  --hover: #322d34;
-  --accent: #d6b9ca;
-  --accent-hover: #e2c9d7;
-  --accent-ink: #d6b9ca;
-  --accent-surface: #352b35;
-  --focus: #dcbcd2;
-  --primary-ink: #2c212b;
+  --ink: #eef1f4;
+  --muted: #b3bbc6;
+  --surface: #1c1f23;
+  --rail-surface: #1c1f23;
+  --paper: #24272b;
+  --chrome: #1e2125;
+  --canvas: #15181c;
+  --line: #3a4048;
+  --control-line: #788696;
+  --hover: #343c46;
+  --accent: #abbed3;
+  --accent-hover: #c0d0e2;
+  --accent-ink: #abbed3;
+  --accent-surface: #303b48;
+  --focus: #b2c7e0;
+  --primary-ink: #182332;
   --error: #f4a7aa;
   color-scheme: dark;
 }
@@ -147,7 +147,7 @@ footer { background: var(--hover); border-top: 1px solid var(--line); padding: 5
 .app-update-progress { width: 100%; accent-color: var(--accent); }
 .app-update-actions { justify-content: flex-end; }
 dialog { width: min(660px,90vw); max-height: 85vh; border: 1px solid var(--control-line); border-radius: 12px; padding: 20px; color: inherit; background: var(--paper); }
-dialog::backdrop { background: #1c181d80; }
+dialog::backdrop { background: #161c2580; }
 dialog h2 { margin: 0 0 14px; }
 dialog .field { margin-bottom: 9px; }
 dialog .row { margin-top: 8px; }

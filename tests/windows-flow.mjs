@@ -86,7 +86,7 @@ try {
     };
   });
   const channels=color=>color.match(/\d+/g).slice(0,3).map(Number);
-  const plum=color=>{const [r,g,b]=channels(color);return r>b&&b>g;};
+  const inkBlue=color=>{const [r,g,b]=channels(color);return b>g&&g>r;};
   const lightNeutral=color=>{
     const rgb=channels(color);
     return Math.min(...rgb)>=225&&Math.max(...rgb)-Math.min(...rgb)<=8;
@@ -98,14 +98,14 @@ try {
   const contrast=(a,b)=>Math.max(brightness(a),brightness(b))/Math.min(brightness(a),brightness(b));
   assert.ok(lightNeutral(appearance.rail)&&lightNeutral(appearance.workbench),
     `탐색과 작업대의 바탕은 밝은 중립색이어야 합니다: ${appearance.rail}, ${appearance.workbench}`);
-  assert.ok(plum(appearance.save)&&appearance.saveText==='rgb(255, 255, 255)'&&contrast(appearance.saveText,appearance.save)>=4.5,
-    `저장 버튼은 흰 글자가 읽히는 플럼색이어야 합니다: ${appearance.save} / ${appearance.saveText}`);
+  assert.ok(appearance.save==='rgb(70, 91, 117)'&&appearance.saveText==='rgb(255, 255, 255)'&&contrast(appearance.saveText,appearance.save)>=4.5,
+    `저장 버튼은 흰 글자가 읽히는 잉크 블루여야 합니다: ${appearance.save} / ${appearance.saveText}`);
   assert.ok(contrast(appearance.railTitle,appearance.rail)>=4.5);
   for(const {backgroundColor,color,borderLeftColor} of appearance.selection){
-    assert.ok(plum(backgroundColor)&&plum(borderLeftColor)&&contrast(borderLeftColor,backgroundColor)>=3
+    assert.ok(inkBlue(backgroundColor)&&inkBlue(borderLeftColor)&&contrast(borderLeftColor,backgroundColor)>=3
       &&contrast(color,backgroundColor)>=4.5,`현재 선택의 배경과 글자, 선택선이 구분되어야 합니다: ${color} / ${backgroundColor} / ${borderLeftColor}`);
   }
-  assert.ok(plum(appearance.focus.color)&&appearance.focus.width>=2&&contrast(appearance.focus.color,appearance.toolbar)>=3);
+  assert.ok(inkBlue(appearance.focus.color)&&appearance.focus.width>=2&&contrast(appearance.focus.color,appearance.toolbar)>=3);
   assert.deepEqual([appearance.paper,appearance.toolbar],['rgb(255, 255, 255)','rgb(255, 255, 255)']);
   assert.equal(appearance.paperShadow,'none');
   const [red,green,blueChannel]=channels(warning);
@@ -115,7 +115,7 @@ try {
     const style=getComputedStyle(node);
     return {visible:node.matches(':focus-visible'),color:style.outlineColor,width:parseFloat(style.outlineWidth)};
   });
-  assert.ok(railFocus.visible&&railFocus.width>=2&&plum(railFocus.color)&&contrast(railFocus.color,appearance.rail)>=3);
+  assert.ok(railFocus.visible&&railFocus.width>=2&&inkBlue(railFocus.color)&&contrast(railFocus.color,appearance.rail)>=3);
   await btn('펜').click();
   const paletteTrigger=win.locator('#editor-options').getByRole('group',{name:'빠른 색상',exact:true})
     .getByRole('button',{pressed:true});
@@ -267,7 +267,7 @@ try {
     return {visible:node.matches(':focus-visible'),color:style.outlineColor,
       width:parseFloat(style.outlineWidth),shadow:style.boxShadow};
   });
-  assert.ok(thumbFocus.visible&&thumbFocus.width>=2&&plum(thumbFocus.color)&&thumbFocus.shadow==='none',
+  assert.ok(thumbFocus.visible&&thumbFocus.width>=2&&inkBlue(thumbFocus.color)&&thumbFocus.shadow==='none',
     `확대 썸네일의 키보드 초점이 보여야 합니다: ${JSON.stringify(thumbFocus)}`);
   await command(win,'파일',/^새 악보집/);
   await win.getByLabel('악보집 이름',{exact:true}).fill('저장할 이름');
