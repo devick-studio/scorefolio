@@ -132,6 +132,7 @@ try {
   assert.deepEqual(await shown(),[title+' 열기']);
   await search().fill('2026-11-29');
   await open(title).press('Enter');
+  await button('악보집 정보').click();
   await field('악보집 이름').fill(updated);
   await save(updated);
   await button('악보집 목록으로').click();
@@ -200,6 +201,7 @@ try {
   await open(updated).waitFor();
   assert.equal(await context(updated).textContent(),'합창단 · 연습 · 합창');
   await open(updated).click();
+  await button('악보집 정보').click();
   assert.equal(await field('악보집 이름').inputValue(),updated);
   assert.equal(await metadataFolder().inputValue(),choir);
   assert.equal(await field('라벨').inputValue(),'연습, 합창');

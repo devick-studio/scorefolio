@@ -78,21 +78,29 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     viewButtons.set(mode,toggle);views.append(toggle);
   }
   tools.append(finder,views);
-  const filters=el('div',null,'book-filters');
+  const filters=el('aside',null,'book-filters');
+  filters.setAttribute('aria-label','악보집 필터');
   const folder=el('select'),label=el('select');
   folder.id='book-folder';folder.setAttribute('aria-label','폴더');
   label.id='book-label';label.setAttribute('aria-label','라벨');
   const add=button('새 폴더',newFolder,'book-text-action');add.prepend(icon('folder'));
   const remove=button('폴더 삭제',removeFolder,'book-text-action');
   const folderActions=el('div',null,'book-folder-actions');folderActions.append(add,remove);
-  filters.append(folder,label,folderActions);
+  const folderField=el('label','폴더','book-filter-field');folderField.append(folder);
+  const labelField=el('label','라벨','book-filter-field');labelField.append(label);
+  filters.append(folderField,folderActions,labelField);
   const summary=el('div',null,'book-summary'),count=el('h2');
   const songFilter=el('span',null,'book-song-filter');
   const clear=button('조건 해제',()=>{reset();search.focus();},'book-text-action');
   summary.append(count,songFilter,clear);
+  const columns=el('div',null,'book-columns');
+  columns.setAttribute('aria-hidden','true');
+  for(const name of ['날짜','악보집 이름','폴더','라벨','수록곡'])columns.append(el('span',name));
   const results=el('ul',null,'book-results');
   const empty=el('div',null,'book-empty');
-  host.replaceChildren(tools,filters,summary,results,empty);
+  const listing=el('section',null,'book-listing');listing.setAttribute('aria-label','악보집 목록');
+  listing.append(tools,summary,columns,results,empty);
+  host.classList.add('book-browser');host.replaceChildren(filters,listing);
 
   function selectedFolder() {
     return catalog().folders.find(f=>f.id===folder.value);
@@ -173,16 +181,20 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     const title=el('strong',name,'book-title');title.title=name;
     const info=el('span',null,'book-info');
     const titles=doc.entries.map(entry=>entry.title);
-    const songs=el('span',titles[0]||'수록곡 없음','book-songs');
+    const songs=el('span',titles[0],'book-songs');songs.hidden=!titles.length;
     if(titles.length>1)songs.append(el('span',' · '+titles.slice(1).join(' · '),'book-other-songs'));
     songs.title=titles.join(' · ');
     info.append(title,songs);
-    const metadata=[folderNames.get(doc.folderId),...bookLabels(doc)].filter(Boolean).join(' · ');
-    const context=el('span',metadata,'book-context');context.title=metadata;
-    const description=[date,songs,context].filter(node=>node.textContent);
+    const folder=folderNames.get(doc.folderId),labels=bookLabels(doc).join(' · ');
+    const context=el('span',null,'book-context');
+    const folderName=el('span',folder,'book-folder-name');folderName.title=folder??'';
+    const labelNames=el('span',labels,'book-label-names');labelNames.title=labels;
+    context.append(folderName,el('span',folder&&labels?' · ':'','book-context-separator'),labelNames);
+    const entryCount=el('span',titles.length+'곡','book-entry-count');
+    const description=[date,songs,context,entryCount].filter(node=>node.textContent);
     description.forEach((node,i)=>{node.id='book-info-'+index+'-'+i;});
     const ids=description.map(node=>node.id).join(' ');
-    open.setAttribute('aria-describedby',ids);open.append(date,info,context);
+    open.setAttribute('aria-describedby',ids);open.append(date,info,context,entryCount);
     if(view==='covers'){
       const preview=el('span',null,'book-page-thumb');
       preview.dataset.bookId=doc.id;
@@ -217,6 +229,7 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     count.textContent='';
     count.append(document.createTextNode(filtered?'검색 결과':'전체 악보집'),el('span',matches.length+'권','book-count'));
     results.dataset.view=view;
+    columns.hidden=view!=='list'||!matches.length;
     for(const [mode,toggle] of viewButtons)toggle.setAttribute('aria-pressed',String(mode===view));
     covers.disconnect();
     results.replaceChildren(...matches.map((doc,i)=>bookItem(doc,i,folderNames)));

@@ -57,6 +57,8 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
     assert.match(description,/15:30/);
     assert.match(description,/동명이곡/);
     assert.match(description,/주일 · 예배/);
+    assert.match(description,/1곡/);
+    assert.equal(await win.getByRole('complementary',{name:'악보집 필터'}).getByRole('combobox').count(),2);
     await button('표지 보기').click();
     await older.locator('.book-page-thumb svg').filter({hasText:'첫 장 older'}).waitFor({state:'attached'});
     await search.fill('이전');

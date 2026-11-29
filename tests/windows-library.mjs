@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createCanvas} from '@napi-rs/canvas';
+import {PDFDocument} from 'pdf-lib';
 import {_electron as electron} from 'playwright-core';
 import {Store} from '../domain/store.mjs';
 import {newService,createEntry,sourcePages} from '../domain/document.mjs';
@@ -56,6 +57,15 @@ try {
   await btn('곡 선택 기쁨의 노래').click();
   assert.equal((await win.locator('#songs').innerText()).includes(asset.id.slice(0,8)),false);
   assert.equal(await btn('영구 삭제').count(),0);
+  const sourceGroup=win.getByRole('group',{name:'원본 1',exact:true});
+  assert.equal(await sourceGroup.getByRole('button',{name:'버전 선택 주일 반주',exact:true}).count(),1);
+  const versionOutput=join(folder,'version.pdf');
+  await app.evaluate(({dialog},filePath)=>{
+    dialog.showSaveDialog=async()=>({canceled:false,filePath});
+  },versionOutput);
+  await btn('버전 PDF').click();
+  await win.getByRole('status').filter({hasText:'PDF 내보내기 완료'}).waitFor();
+  assert.equal((await PDFDocument.load(await readFile(versionOutput))).getPageCount(),2);
   await btn('악보 미리보기').click();
   await win.keyboard.press('ArrowRight');
   await modal.getByText('2 / 2쪽',{exact:true}).waitFor();
@@ -200,6 +210,7 @@ try {
   await btn('버전 휴지통으로').click();
   await win.getByText('등록된 버전이 없습니다.',{exact:true}).waitFor();
   await btn('악보집').click();
+  await btn('악보집 정보').click();
   const bookName=field('악보집 이름'),changedTitle=draft.title+' 새 이름';
   await bookName.evaluate((input,title)=>{
     window.dispatchEvent(new KeyboardEvent('keydown',{key:'s',ctrlKey:true,bubbles:true,cancelable:true}));

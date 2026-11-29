@@ -136,15 +136,19 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
   const root=$('songs');
   const toolbar=el('div',null,'library-toolbar'),search=el('input'),favoriteLabel=el('label'),favorites=el('input');
   search.type='search';search.id='library-search';search.placeholder='곡명, 버전 이름, 키 검색';search.setAttribute('aria-label','곡 검색');
-  favorites.type='checkbox';favorites.id='favorites';favoriteLabel.append(favorites,' 즐겨찾기');
-  const openTrash=button('휴지통',()=>{inTrash=true;draw();back.focus();},'library-subtle');
+  favorites.type='checkbox';favorites.id='favorites';favoriteLabel.append(favorites,'즐겨찾기');
+  const scope=el('nav',null,'library-scope');scope.setAttribute('aria-label','곡 라이브러리 필터');
+  const allSongs=button('모든 곡',()=>{favorites.checked=false;inTrash=false;draw();allSongs.focus();});
+  const openTrash=button('휴지통',()=>{inTrash=true;draw();back.focus();});
+  scope.append(allSongs,favoriteLabel,openTrash);
+  const importFiles=button('파일 가져오기',()=>importSong(),'primary');
   const back=button('곡 목록으로',()=>{inTrash=false;draw();openTrash.focus();});
   const clear=button('휴지통 비우기',async()=>{
     if(confirm('휴지통에 있는 모든 항목을 영구 삭제할까요? 저장한 악보집과 초안은 보존됩니다.')) {
       await api.emptyTrash();await refresh();
     }
   },'danger');
-  const content=el('div',null,'library-layout');
+  const content=el('div',null,'library-layout');content.append(scope);
   root.replaceChildren(toolbar,content);
   let selectedSong,selectedArrangement,inTrash=false;
   search.oninput=favorites.onchange=draw;
@@ -271,39 +275,46 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     subheading.append(el('h3',arrangements.length===1?'버전':'버전 선택'),
       row(button('버전 설정',()=>manageVersion(song,a,source)),button('변경 이력',()=>versionHistory(song,a,source))));
     arrangementBox.append(subheading);
-    if(arrangements.length>1) {
-      const choices=el('div',null,'library-choices');
-      for(const item of arrangements) {
+    const choices=el('div',null,'library-choices');
+    const bySource=Map.groupBy(arrangements,item=>item.assetId);
+    for(const [assetId,versions] of bySource) {
+      const src=song.sources.find(source=>source.assetId===assetId);
+      const origin=sourceName(song,src);
+      const group=el('div',null,'library-source-group');group.setAttribute('role','group');group.setAttribute('aria-label',origin);
+      group.append(el('h4',origin));
+      for(const item of versions) {
         const name=versionName(song,item),v=item.versions[0];
-        const src=song.sources.find(source=>source.assetId===item.assetId);
         const choice=button('',()=>{
           selectedArrangement=item.id;draw();
           content.querySelector('.library-choices [aria-current=true]')?.focus();
         },'library-choice');
         choice.setAttribute('aria-label','버전 선택 '+name);
         choice.setAttribute('aria-current',String(item===a));
+        const facts=[versionKey(v.entry,src.originalKey),v.pages.length+'쪽',v.pages[0]?.form].filter(Boolean).join(' · ');
+        choice.setAttribute('aria-description',facts);
         choice.append(el('strong',(item.preferred?'* ':'')+name),
-          el('span',[versionKey(v.entry,src.originalKey),sourceName(song,src),v.pages.length+'쪽',v.pages[0]?.form].filter(Boolean).join(' · ')));
-        choices.append(choice);
+          el('span',facts));
+        group.append(choice);
       }
-      arrangementBox.append(choices);
+      choices.append(group);
     }
-    detail.append(arrangementBox);
+    arrangementBox.append(choices);
     const body=el('div',null,'library-arrangement'),sheet=svg();
     const thumb=button('',()=>preview(version),'library-preview');
     thumb.setAttribute('aria-label','악보 미리보기');sheet.setAttribute('aria-hidden','true');
     thumb.append(sheet);thumb.disabled=!version.pages.length;
     const info=el('div',null,'library-arrangement-info');
-    info.append(el('h3',(a.preferred?'* ':'')+versionName(song,a),'library-arrangement-title'));
+    info.append(arrangementBox,el('h3',(a.preferred?'* ':'')+versionName(song,a),'library-arrangement-title'));
     info.append(factsList([...versionFacts(version.entry,source.originalKey),['원본',sourceName(song,source)],
       ['페이지',version.pages.length+'쪽'],['첫 장 송폼',version.pages[0]?.form]]),row(addButton(song,a,version,true),
-      button('악보 편집',()=>editPages({api,song,a,source,versionSaved}))));
-    body.append(thumb,info);detail.append(body);
+      button('악보 편집',()=>editPages({api,song,a,source,versionSaved})),
+      button('버전 PDF',()=>exportPages(version.pages,song.title))));
+    body.append(info,thumb);detail.append(body);
     paint(sheet,version.pages[0]);
     return detail;
   }
   function drawSongs() {
-    if (toolbar.firstChild!==search) toolbar.replaceChildren(search,favoriteLabel,openTrash);
+    if (toolbar.firstChild!==search) toolbar.replaceChildren(search,importFiles);
     const query=search.value.trim().toLowerCase();
     const songs=catalog().songs.filter(song=>{
       if(song.deleted || (favorites.checked && !song.favorite))return false;
@@ -316,11 +327,14 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     const current=songs.find(song=>song.id===selectedSong) ?? songs[0];
     selectedSong=current?.id;
     for(const song of songs) {
-      const select=button('',()=>{selectedSong=song.id;selectedArrangement=null;draw();content.querySelector('[aria-current=true]')?.focus();},'library-song');
+      const select=button('',()=>{selectedSong=song.id;selectedArrangement=null;draw();content.querySelector('.library-song[aria-current=true]')?.focus();},'library-song');
       select.setAttribute('aria-label','곡 선택 '+song.title);
       select.setAttribute('aria-current',String(song===current));
       const label=el('strong',song.title);
-      select.append(label,el('small',song.favorite?'즐겨찾기':'버전 '+arrangementsFor(song).length+'개'));
+      const available=arrangementsFor(song);
+      const keys=[...new Set(available.map(a=>versionKey(a.versions[0].entry,
+        song.sources.find(source=>source.assetId===a.assetId)?.originalKey)).filter(Boolean))];
+      select.append(label,el('small',[keys.join(' · '),'버전 '+available.length+'개',song.favorite?'즐겨찾기':''].filter(Boolean).join(' / ')));
       list.append(select);
     }
     content.append(list);
@@ -360,7 +374,11 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     if(!count)trash.append(el('p','휴지통이 비어 있습니다.','muted'));
   }
   function draw() {
-    content.replaceChildren();content.classList.toggle('in-trash',inTrash);
+    allSongs.setAttribute('aria-pressed',String(!inTrash&&!favorites.checked));
+    openTrash.setAttribute('aria-pressed',String(inTrash));
+    favoriteLabel.hidden=inTrash;
+    while(content.lastChild!==scope)content.lastChild.remove();
+    content.classList.toggle('in-trash',inTrash);
     if(inTrash)drawTrash();else drawSongs();
   }
   return {draw};
