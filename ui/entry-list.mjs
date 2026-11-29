@@ -3,7 +3,7 @@ import {versionKey} from '../domain/library-metadata.mjs';
 
 const dragType='application/x-scorefolio-entry';
 
-export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemove,onUndo}) {
+export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemove,onUndo,canSwitch,onSwitch}) {
   const menu=el('div',null,'entry-menu');
   menu.id='entry-menu';menu.popover='auto';menu.setAttribute('role','menu');menu.setAttribute('aria-label','곡 작업');
   host.after(menu);
@@ -81,6 +81,13 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
     menu.firstElementChild.focus();
   }
 
+  function refreshVersions(){
+    for(const row of rows){
+      row.switchButton.hidden=!canSwitch(row.entry);
+      row.versionLine.hidden=row.switchButton.hidden&&!row.name.textContent;
+    }
+  }
+
   function draw(entries,id){
     const focused=host.contains(document.activeElement)?document.activeElement.closest('.entry-row')?.dataset.entryId:null;
     if(menu.matches(':popover-open'))menu.hidePopover();
@@ -93,19 +100,28 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
       select.setAttribute('aria-keyshortcuts','F2 Shift+F10 ArrowUp ArrowDown Alt+ArrowUp Alt+ArrowDown Delete Control+Z');
       select.title='더블클릭하여 곡 설정 · F2로 이름 변경 · Alt+↑↓로 순서 변경';
       const key=versionKey(entry,entry.originalKey);
-      if(key){select.setAttribute('aria-description','키 '+key);select.append(el('span',key,'entry-key'));}
+      if(key)select.append(el('span',key,'entry-key'));
       const more=button('…',()=>openMenu(row),'entry-more');
       more.setAttribute('aria-label',entry.title+' 더보기');
       more.setAttribute('aria-haspopup','menu');more.setAttribute('aria-controls',menu.id);more.setAttribute('aria-expanded','false');
-      const row={node,select,more,entry};
+      const versionLine=el('div',null,'entry-version-line');
+      const name=el('span',entry.label?.trim()||'','entry-version-name');name.title=name.textContent;
+      const switchButton=button('버전 선택',()=>onSwitch(entry),'entry-switch');
+      switchButton.setAttribute('aria-haspopup','dialog');
+      switchButton.setAttribute('aria-description',entry.title);
+      const description=[key&&'키 '+key,name.textContent&&'버전 '+name.textContent].filter(Boolean).join(', ');
+      if(description)select.setAttribute('aria-description',description);
+      versionLine.append(name,switchButton);
+      const row={node,select,more,entry,name,switchButton,versionLine};
       select.ondblclick=handle(()=>{selectRow(row);onSettings();});
       node.oncontextmenu=handle(event=>{
         if(event.target.matches('input'))return;
         event.preventDefault();openMenu(row,event);
       });
-      node.append(select,more);
+      node.append(select,more,versionLine);
       return row;
     });
+    refreshVersions();
     host.replaceChildren(...rows.map(row=>row.node));
     select(id);
     if(focused&&entries.some(entry=>entry.id===focused))focus(focused);
@@ -171,5 +187,5 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
     const boundary=position.index+Number(position.after),from=rows.findIndex(row=>row.entry.id===id);
     onMove(id,boundary-Number(from<boundary));
   });
-  return {draw,select,focus};
+  return {draw,select,focus,refreshVersions};
 }

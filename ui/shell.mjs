@@ -1,4 +1,4 @@
-import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,emptyPage,attachVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,setPageMargin} from '../domain/document.mjs';
+import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,emptyPage,attachVersion,replaceEntryVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,setPageMargin} from '../domain/document.mjs';
 import {transpose} from '../domain/chords.mjs';
 import {assetMime} from '../domain/asset-mime.mjs';
 import {inspectAsset,pageHeaderBottom,prepareHeaderFont,renderPage} from './scene.mjs';
@@ -9,7 +9,8 @@ import {mountEntryList} from './entry-list.mjs';
 import {editHeaderStyles} from './header-styles.mjs';
 import {createSongbooks} from './songbooks.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
-import {createLibrary} from './library.mjs';
+import {arrangementsFor,createLibrary} from './library.mjs';
+import {pickEntryVersion} from './entry-version-picker.mjs';
 import {openEntrySettings} from './version-settings.mjs';
 import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,tags,status,handle} from './controls.mjs';
 
@@ -21,7 +22,8 @@ const currentPage=()=>doc?.pages.find(p=>p.id===pageId);
 const currentEntry=()=>doc?.entries.find(e=>e.id===entryId);
 const sequence=new PageSequence();
 const entryList=mountEntryList($('entries'),{onSelect:selectEntry,onRename:renameEntry,onSettings:entrySettings,
-  onMove:moveEntry,onRemove:removeEntry,onUndo:undoEntryRemoval});
+  onMove:moveEntry,onRemove:removeEntry,onUndo:undoEntryRemoval,onSwitch:chooseVersion,
+  canSwitch:entry=>arrangementsFor(activeSong(entry)).some(group=>group.headVersionId!==entry.versionId)});
 const focusEntry=id=>entryList.focus(id);
 let entryDeletion,pendingEntryHold;
 const getAsset=id=>api.asset(id);
@@ -65,6 +67,7 @@ async function refresh(){
   catalog={...listing,folders};
   if(view==='service'&&!editingService)drawServiceHome();
   if(view==='library')library.draw();
+  if(editingService)entryList.refreshVersions();
 }
 async function save(){
   editor.flush();
@@ -511,14 +514,54 @@ function pageActions(){
     }))));
   }
 }
+function activeSong(entry){
+  return catalog.songs.find(song=>!song.deleted&&song.id===entry.songId);
+}
+
+function bookVersion(song,group,version){
+  const entry={...version.entry};
+  entry.key=versionKey(entry,song.sources.find(source=>source.assetId===entry.assetId)?.originalKey);
+  if(group.headVersionId===version.id)entry.label=group.label;
+  return {...version,entry};
+}
+
+function chooseVersion(entry){
+  editor.flush();
+  const target=doc,song=activeSong(entry);
+  if(!song)return;
+  const versions=arrangementsFor(song);
+  if(!versions.some(group=>group.headVersionId!==entry.versionId))return;
+  $('modal').addEventListener('close',()=>{
+    if(doc===target&&editingService)focusEntry(entry.id);
+  },{once:true});
+  pickEntryVersion(entry,song,versions,getAsset,async versionId=>{
+    await queue;
+    if(pendingEntryHold)await pendingEntryHold;
+    const listing=await api.list();
+    const liveSong=listing.songs.find(item=>item.id===song.id&&!item.deleted);
+    const group=liveSong&&arrangementsFor(liveSong).find(item=>item.headVersionId===versionId);
+    if(!group||doc!==target||!doc.entries.includes(entry)||entry.songId!==song.id){
+      if(doc===target){catalog.songs=listing.songs;entryList.refreshVersions();}
+      throw new Error('곡 또는 버전이 변경됐습니다. 버전 선택을 다시 열어 주세요.');
+    }
+    if(entry.versionId===versionId)return;
+    editor.flush();
+    const nextPage=replaceEntryVersion(doc,entry.id,bookVersion(liveSong,group,group.versions[0]));
+    editor.show(null);
+    clearEntryDeletion();
+    entryId=entry.id;pageId=nextPage;
+    sequence.sync(doc,pageId,entryId,{opening:true});
+    changed();drawOutline();drawPage();
+    status('악보집의 곡 버전을 변경했습니다.');
+  });
+}
+
 async function addVersion(song,a,v){
   if(!doc)setDoc(newService());
   editor.flush();
   const first=doc.pages.length;
-  const e=attachVersion(doc,v);
+  const e=attachVersion(doc,bookVersion(song,a,v));
   e.title=song.title;
-  e.key=versionKey(e,song.sources.find(source=>source.assetId===e.assetId)?.originalKey);
-  if(a.headVersionId===v.id)e.label=a.label;
   entryId=e.id;pageId=doc.pages[first]?.id;
   closeDialog();navigate('service',{edit:true});changed();
 }

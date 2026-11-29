@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newService,today,serviceDisplayName,servicePdfName,bookLabels,createEntry,sourcePages,attachVersion,duplicateService,
-  clonePage,applyForm,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
+  clonePage,applyForm,fitDefaultScoreBelowHeader,replaceEntryVersion,emptyPage} from '../domain/document.mjs';
 import {restoreScore} from '../domain/editor.mjs';
-import {extractPages} from '../domain/store-document.mjs';
+import {checkDocument,extractPages} from '../domain/store-document.mjs';
 import {createCover} from '../domain/document.mjs';
 
 test('표지는 편집 가능한 실제 첫 장이고 단일 곡의 라이브러리 버전에는 포함되지 않는다',()=>{
@@ -125,6 +125,190 @@ test('버전에 속한 가사 장은 여러 곡에 추가하고 악보집을 복
   const copy=duplicateService(doc);
   assert.deepEqual(extractPages(copy,copy.entries[1].id),copy.pages);
 });
+
+test('곡 버전 교체는 수록곡 정보와 새 버전의 악보 및 연결 마킹을 독립적으로 저장한다',()=>{
+  const doc=newService();
+  const current={...createEntry('악보집 곡명','old'),label:'이전 편곡',keyExplicit:true,memo:'이전 메모',transition:'후렴 후 이어서'};
+  const incoming={...createEntry('라이브러리 곡명','new',current.songId),label:'새 편곡',key:'D',originalKey:'C',
+    endKey:'E',modulations:'D → E',bpm:88,referenceUrl:'https://example.com/score',memo:'새 메모',tags:['연습']};
+  const [oldPage]=sourcePages(current,[{width:200,height:300}]);
+  const [scorePage]=sourcePages(incoming,[{width:300,height:400}]);
+  const score=scorePage.items[0];
+  scorePage.entryId=incoming.id;
+  scorePage.form='A → B';
+  scorePage.items.push({id:'mark',kind:'text',parentId:score.id,x:10,y:20,text:'한 번 더'});
+  const lyrics={...emptyPage(),items:[{id:'lyrics',kind:'text',x:10,y:20,text:'후렴'}]};
+  const version={id:incoming.versionId,entry:incoming,pages:[scorePage,lyrics]};
+  doc.entries=[current];
+  doc.pages=[oldPage];
+
+  const newPageId=replaceEntryVersion(doc,current.id,version);
+
+  assert.deepEqual(doc.entries,[{...incoming,id:current.id,title:current.title,transition:current.transition}]);
+  const [newScorePage,newLyricsPage]=doc.pages;
+  assert.equal(doc.pages.length,2);
+  assert.equal(newPageId,newScorePage.id);
+  assert.notEqual(newPageId,oldPage.id);
+  assert.notEqual(newPageId,scorePage.id);
+  assert.equal(newScorePage.entryId,current.id);
+  assert.equal(newScorePage.form,'A → B');
+  const [newScore,newMark]=newScorePage.items;
+  assert.notEqual(newScore.id,score.id);
+  assert.deepEqual(newScore,{...score,id:newScore.id,entryId:current.id});
+  assert.notEqual(newMark.id,'mark');
+  assert.equal(newMark.parentId,newScore.id);
+  assert.equal(newMark.text,'한 번 더');
+  assert.notEqual(newLyricsPage.id,lyrics.id);
+  assert.notEqual(newLyricsPage.items[0].id,'lyrics');
+  assert.equal(newLyricsPage.entryId,current.id);
+  checkDocument(doc);
+  doc.entries[0].tags.push('악보집 전용');
+  newScore.crop.w=20;
+  assert.deepEqual(incoming.tags,['연습']);
+  assert.equal(score.crop.w,300);
+});
+
+test('메들리에서 다른 수록곡의 악보와 소유권, 공통 지시를 보존한다',()=>{
+  const doc=newService();
+  const current=createEntry('먼저','old'),other=createEntry('다시','other',current.songId);
+  const incoming=createEntry('먼저','new',current.songId);
+  const [medley,oldOnly]=sourcePages(current,[{width:200,height:300},{width:200,height:300}]);
+  const [otherPage]=sourcePages(other,[{width:200,height:300}]);
+  const [replacement]=sourcePages(incoming,[{width:200,height:300}]);
+  const currentMark={id:'old-mark',kind:'text',parentId:medley.items[0].id,x:10,y:20,text:'교체'};
+  const otherMark={id:'other-mark',kind:'text',parentId:otherPage.items[0].id,x:20,y:20,text:'유지'};
+  const common={id:'common',kind:'text',x:10,y:40,text:'함께 마침'};
+  medley.items.push(currentMark,otherPage.items[0],otherMark,common);
+  medley.form='A → B';
+  const [ownedByOther]=sourcePages(current,[{width:200,height:300}]);
+  ownedByOther.entryId=other.id;
+  ownedByOther.items.push({id:'other-lyrics',kind:'text',x:20,y:60,text:'다른 곡 가사'});
+  const [ownedByCurrent]=sourcePages(other,[{width:200,height:300}]);
+  ownedByCurrent.entryId=current.id;
+  const independent=emptyPage();
+  doc.entries=[current,other];
+  doc.pages=[medley,ownedByOther,ownedByCurrent,independent,oldOnly,otherPage];
+
+  const newPageId=replaceEntryVersion(doc,current.id,{id:incoming.versionId,entry:incoming,pages:[replacement]});
+
+  assert.deepEqual(doc.pages.map(page=>page.id),[newPageId,medley.id,ownedByOther.id,ownedByCurrent.id,independent.id,otherPage.id]);
+  assert.deepEqual(doc.pages[1].items,[otherPage.items[0],otherMark,common]);
+  assert.equal(doc.pages[1].form,medley.form);
+  assert.deepEqual(doc.pages[2],{...ownedByOther,items:[ownedByOther.items[1]]});
+  assert.equal(doc.pages[3].entryId,undefined);
+  assert.deepEqual(doc.pages[3].items,ownedByCurrent.items);
+  assert.deepEqual(doc.pages[4],independent);
+  assert.deepEqual(doc.pages[5],otherPage);
+  assert.deepEqual(doc.entries[1],other);
+  checkDocument(doc);
+});
+
+test('메들리의 두 곡을 차례로 교체해도 공통 지시와 송폼은 악보집에 남는다',()=>{
+  let doc=newService();
+  const first=createEntry('첫째','first'),second=createEntry('둘째','second');
+  const nextFirst=createEntry('첫째','first-new',first.songId),nextSecond=createEntry('둘째','second-new',second.songId);
+  const sizes=Array.from({length:3},()=>({width:200,height:300}));
+  const [withMark,withForm,withoutCommon]=sourcePages(first,sizes);
+  const secondPages=sourcePages(second,sizes);
+  const common={id:'common',kind:'text',x:10,y:40,text:'두 곡을 연결'};
+  const secondMark={id:'second-mark',kind:'text',x:15,y:50,parentId:secondPages[0].items[0].id,text:'두 번째 곡'};
+  doc.entries=[first,second];
+  doc.pages=[withMark,withForm,withoutCommon];
+  for(const [index,page] of doc.pages.entries())page.items.push(secondPages[index].items[0]);
+  withMark.items.push(common,secondMark);
+  withMark.entryId=second.id;
+  withForm.form='A → B';
+
+  replaceEntryVersion(doc,first.id,{id:nextFirst.versionId,entry:nextFirst,pages:[]});
+  doc=JSON.parse(JSON.stringify(doc));
+
+  assert.equal(doc.pages[0].entryId,second.id);
+  const extracted=extractPages(doc,second.id);
+  assert.deepEqual(extracted[0].items.map(item=>item.id),[secondPages[0].items[0].id,secondMark.id]);
+  assert.equal(extracted[1].form,'');
+  assert.deepEqual(extractPages({...doc,pages:[{...doc.pages[0],items:[common]}]},second.id),[]);
+
+  replaceEntryVersion(doc,second.id,{id:nextSecond.versionId,entry:nextSecond,pages:[]});
+
+  assert.deepEqual(doc.pages.map(page=>page.id),[withMark.id,withForm.id]);
+  assert.deepEqual(doc.pages[0].items,[common]);
+  assert.equal(doc.pages[0].entryId,undefined);
+  assert.deepEqual(doc.pages[1].items,[]);
+  assert.equal(doc.pages[1].form,'A → B');
+  assert.deepEqual(extractPages({...doc,entries:[doc.entries[0]]},first.id),[]);
+  checkDocument(doc);
+});
+
+test('단일곡에서 이전 버전에 속하던 무소유 가사 장을 교체한다',()=>{
+  const doc=newService();
+  const current=createEntry('곡','old'),incoming=createEntry('곡','new',current.songId);
+  const cover=createCover(doc);
+  const oldLyrics={...emptyPage(),items:[{id:'old-lyrics',kind:'text',x:10,y:20,text:'이전 가사'}]};
+  const nextLyrics={...emptyPage(),items:[{id:'next-lyrics',kind:'text',x:10,y:20,text:'새 가사'}]};
+  doc.entries=[current];
+  doc.pages=[cover,oldLyrics];
+  assert.deepEqual(extractPages(doc,current.id),[oldLyrics]);
+
+  const replacement=replaceEntryVersion(doc,current.id,{id:incoming.versionId,entry:incoming,pages:[nextLyrics]});
+
+  assert.deepEqual(doc.pages.map(page=>page.id),[cover.id,replacement]);
+  assert.deepEqual(extractPages(doc,current.id).flatMap(page=>page.items.map(item=>item.text)),['새 가사']);
+});
+
+test('악보가 없던 곡은 곡 순서에서 뒤따르는 첫 악보 앞에 새 장을 놓는다',()=>{
+  const doc=newService();
+  const current=createEntry('첫째','old'),empty=createEntry('둘째','empty'),next=createEntry('셋째','next');
+  const incoming=createEntry('첫째','new',current.songId);
+  const cover=createCover(doc),independent=emptyPage();
+  const [coverScore]=sourcePages(current,[{width:200,height:300}]);
+  const [nextPage,nextCover]=sourcePages(next,[{width:200,height:300},{width:200,height:300}]);
+  cover.items.push(nextCover.items[0]);
+  const coverContents=structuredClone(cover.items);
+  cover.items.push(coverScore.items[0],{id:'cover-mark',kind:'text',parentId:coverScore.items[0].id,x:10,y:20,text:'교체'});
+  const [replacement]=sourcePages(incoming,[{width:200,height:300}]);
+  doc.entries=[current,empty,next];
+  doc.pages=[cover,independent,nextPage];
+
+  const newPageId=replaceEntryVersion(doc,current.id,{id:incoming.versionId,entry:incoming,pages:[replacement]});
+
+  assert.deepEqual(doc.pages.map(page=>page.id),[cover.id,independent.id,newPageId,nextPage.id]);
+  assert.deepEqual(doc.pages[0].items,coverContents);
+  assert.equal(doc.pages[0].kind,'cover');
+  checkDocument(doc);
+});
+
+test('0장 버전에도 곡을 유지하고 뒤따르는 곡의 악보가 없으면 새 장을 끝에 넣는다',()=>{
+  const doc=newService();
+  const current=createEntry('앞 곡','old'),other=createEntry('마지막 곡','other');
+  const empty=createEntry('앞 곡','empty',current.songId),incoming=createEntry('앞 곡','new',current.songId);
+  const independent=emptyPage(),lyrics={...emptyPage(),entryId:current.id,items:[{id:'old-lyrics',kind:'text',x:10,y:50,text:'이전 가사'}]};
+  const [replacement]=sourcePages(incoming,[{width:200,height:300}]);
+  doc.entries=[current,other];
+  doc.pages=[lyrics,independent];
+
+  assert.equal(replaceEntryVersion(doc,current.id,{id:empty.versionId,entry:empty,pages:[]}),undefined);
+  assert.deepEqual(doc.entries.map(entry=>entry.versionId),[empty.versionId,other.versionId]);
+  assert.deepEqual(doc.pages,[independent]);
+  const newPageId=replaceEntryVersion(doc,current.id,{id:incoming.versionId,entry:incoming,pages:[replacement]});
+
+  assert.deepEqual(doc.pages.map(page=>page.id),[independent.id,newPageId]);
+  checkDocument(doc);
+});
+
+test('현재 저장본을 다시 선택하거나 다른 곡의 버전을 요청해도 문서가 바뀌지 않는다',()=>{
+  const doc=newService();
+  const current=createEntry('곡','old'),other=createEntry('곡','other');
+  doc.entries=[current];
+  doc.pages=sourcePages(current,[{width:200,height:300}]);
+  const initial=structuredClone(doc);
+  const selected={id:current.versionId,entry:current,pages:[]};
+
+  assert.equal(replaceEntryVersion(doc,current.id,selected),undefined);
+  assert.equal(replaceEntryVersion(doc,'missing',selected),undefined);
+  assert.throws(()=>replaceEntryVersion(doc,current.id,{id:other.versionId,entry:other,pages:[]}));
+  assert.deepEqual(doc,initial);
+});
+
 test('개별 송폼과 곡 전체 송폼을 구분한다',()=>{
   const d=newService(), e=createEntry('곡','blob'), other=createEntry('다른 곡','blob2');
   d.pages=[...sourcePages(e,[{width:20,height:30},{width:20,height:30}]),...sourcePages(other,[{width:20,height:30}])];

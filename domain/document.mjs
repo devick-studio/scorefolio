@@ -72,16 +72,62 @@ export function clonePage(page,entries=new Map()) {
   }
   return copy;
 }
+function cloneVersionPage(original,ids,entryId) {
+  const page=clonePage(original,ids);
+  delete page.shared;
+  if(!page.items.some(item=>item.kind==='score'))page.entryId=entryId;
+  return page;
+}
 export function attachVersion(doc,version) {
   const entry={...structuredClone(version.entry),id:uid(),versionId:version.id};
   const ids=new Map([[version.entry.id,entry.id]]);
   doc.entries.push(entry);
-  for(const original of version.pages){
-    const page=clonePage(original,ids);
-    if(!page.items.some(item=>item.kind==='score'))page.entryId=entry.id;
-    doc.pages.push(page);
-  }
+  for(const original of version.pages)doc.pages.push(cloneVersionPage(original,ids,entry.id));
   return entry;
+}
+export function replaceEntryVersion(doc,entryId,version) {
+  const index=doc.entries.findIndex(entry=>entry.id===entryId);
+  if(index<0)return;
+  const current=doc.entries[index];
+  if(current.songId!==version.entry.songId)throw new Error('같은 곡의 버전만 선택할 수 있습니다.');
+  if(current.versionId===version.id)return;
+
+  const entry={...structuredClone(version.entry),id:entryId,title:current.title,versionId:version.id};
+  if(Object.hasOwn(current,'transition'))entry.transition=current.transition;
+  else delete entry.transition;
+  const ids=new Map([[version.entry.id,entryId]]);
+  const copies=version.pages.map(page=>cloneVersionPage(page,ids,entryId));
+
+  const pages=[];
+  const singleEntry=doc.entries.length===1;
+  let position;
+  for(const page of doc.pages){
+    const scores=page.items.filter(item=>item.kind==='score');
+    const replaced=new Set(scores.filter(item=>item.entryId===entryId).map(item=>item.id));
+    const cover=page.kind==='cover';
+    const owned=!cover&&(page.entryId===entryId||(singleEntry&&!page.entryId&&!page.shared&&!scores.length));
+    if(!replaced.size&&!owned){pages.push(page);continue;}
+    if(!cover)position??=pages.length;
+    const otherScores=scores.length>replaced.size;
+    const items=page.items.filter(item=>!replaced.has(item.id)&&!replaced.has(item.parentId));
+    // 마지막 곡을 교체한 뒤에도 메들리의 공통 지시는 악보집에 남는다.
+    const common=!cover&&(page.shared||otherScores)&&Boolean(page.form||page.key||items.some(item=>item.kind!=='score'&&!item.parentId));
+    if(!cover&&!otherScores&&!common&&(!page.entryId||owned))continue;
+    const kept={...page,items};
+    if(owned)delete kept.entryId;
+    if(common)kept.shared=true;
+    pages.push(kept);
+  }
+  if(position===undefined&&copies.length){
+    for(const {id} of doc.entries.slice(index+1)){
+      const next=pages.findIndex(page=>pageHasEntry(page,id));
+      if(next>=0){position=next;break;}
+    }
+  }
+  pages.splice(position??pages.length,0,...copies);
+  doc.entries[index]=entry;
+  doc.pages=pages;
+  return copies[0]?.id;
 }
 export function duplicateService(source) {
   const doc={...structuredClone(source),id:uid(),date:today()};

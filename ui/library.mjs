@@ -9,12 +9,12 @@ function sourceName(song,source) {
   return '원본 '+(song.sources.indexOf(source)+1);
 }
 
-function versionName(song,arrangement) {
+export function versionName(song,arrangement) {
   return arrangement.label || '버전 '+(song.arrangements.indexOf(arrangement)+1);
 }
 
-function arrangementsFor(song) {
-  return song.arrangements.filter(a=>!a.deleted && song.sources.some(src=>src.assetId===a.assetId && !src.deleted));
+export function arrangementsFor(song) {
+  return song?.arrangements.filter(a=>!a.deleted && song.sources.some(src=>src.assetId===a.assetId && !src.deleted))??[];
 }
 
 function versionWork(song,a,source) {
