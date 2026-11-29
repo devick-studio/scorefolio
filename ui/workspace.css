@@ -57,11 +57,26 @@ main:has(#workspace:not([hidden]))>#service-view { overflow: hidden; }
 #outline-content > section { padding: 10px 11px; }
 #workspace[data-outline-open=true] #workspace-outline[data-outline-mode=both] { display: flex; flex-direction: column; overflow: hidden; }
 [data-outline-mode=both] .outline-tabs { flex: none; }
-[data-outline-mode=both] #outline-content { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-[data-outline-mode=both] #outline-content > section { min-height: 0; overflow: auto; }
-[data-outline-mode=both] #song-import-zone { max-height: 43%; border-bottom: 1px solid var(--line); }
-[data-outline-mode=both] #page-outline { flex: 1; padding-block-start: 0; scroll-padding-block-start: 42px; }
-[data-outline-mode=both] .page-outline-actions { position: sticky; top: 0; z-index: 1; padding-block-start: 10px; background: var(--surface); }
+[data-outline-mode=both] #outline-content {
+  display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto;
+  --outline-divider-size: 7px; --outline-section-min: clamp(44px, 33%, 96px);
+}
+[data-outline-mode=both] #outline-content > section { min-height: var(--outline-section-min); overflow: auto; }
+[data-outline-mode=both] #song-import-zone {
+  flex: none; height: var(--song-section-height, auto);
+  max-height: min(var(--song-section-height, 43%), calc(100% - var(--outline-section-min) - var(--outline-divider-size)));
+}
+#outline-row-splitter {
+  width: auto; height: var(--outline-divider-size); border-inline-start: 0; border-block-start: 1px solid var(--line); cursor: row-resize;
+}
+#outline-row-splitter::after {
+  content: ''; display: block; margin: 2px auto 0; width: 24px; border-block-start: 2px solid var(--muted);
+}
+[data-outline-mode=both] #page-outline { flex: 1; padding-block-start: 0; container: outline-pages / size; scroll-padding-block-start: min(42px, 30%); }
+[data-outline-mode=both] .page-outline-actions { padding-block-start: 10px; background: var(--surface); }
+@container outline-pages (min-height: 76px) {
+  [data-outline-mode=both] .page-outline-actions { position: sticky; top: 0; z-index: 1; }
+}
 #add-song { width: 100%; margin-block-end: 9px; text-align: start; border-color: var(--line); }
 #add-song::before { content: "+ "; }
 #entries { gap: 1px; }

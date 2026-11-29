@@ -5,6 +5,7 @@ export function mountWorkspace() {
   const panels=workspace.querySelector('.workspace-panels');
   const tabs=[...outline.querySelectorAll('[role=tab]')];
   const content=$('outline-content'),songs=$('song-import-zone'),pages=$('page-outline');
+  const rowSplitter=$('outline-row-splitter');
   const compactOutline=matchMedia('(max-width: 959px)'),compactInspector=matchMedia('(max-width: 1099px)');
   let tab='both', dragStart;
   const switches=el('div',null,'workspace-view');
@@ -21,6 +22,7 @@ export function mountWorkspace() {
     if(open&&isOutline&&compactOutline.matches)setPanel('inspector',false);
     if(open&&!isOutline&&compactInspector.matches&&compactOutline.matches)setPanel('outline',false);
     const hadFocus=panel.contains(document.activeElement);
+    if(isOutline&&!open)stopRowDrag();
     workspace.dataset[kind+'Open']=String(open);
     trigger.setAttribute('aria-expanded',String(open));
     if(!open&&(hadFocus||focus))trigger.focus({preventScroll:true});
@@ -31,6 +33,8 @@ export function mountWorkspace() {
     outline.dataset.outlineMode=tab;
     songs.hidden=tab==='pages';
     pages.hidden=tab==='songs';
+    if(tab!=='both')stopRowDrag();
+    rowSplitter.hidden=tab!=='both';
     for(const b of tabs){
       const active=b.dataset.tab===tab;
       b.setAttribute('aria-selected',String(active));
@@ -61,6 +65,52 @@ export function mountWorkspace() {
     setPanel('inspector',!compactInspector.matches);
     showProperties('page',{open:false});
   }
+  function rowLimits(){
+    const height=content.clientHeight;
+    const min=Math.round(Math.min(96,Math.max(44,height*.33)));
+    return {min,max:Math.max(min,height-rowSplitter.offsetHeight-min)};
+  }
+  function resizeSongSection(height){
+    const {min,max}=rowLimits();
+    content.style.setProperty('--song-section-height',Math.max(min,Math.min(max,height))+'px');
+  }
+  const rowSizeObserver=new ResizeObserver(()=>{
+    if(!rowSplitter.offsetHeight){stopRowDrag();return;}
+    const {min,max}=rowLimits();
+    rowSplitter.setAttribute('aria-valuemin',String(min));
+    rowSplitter.setAttribute('aria-valuemax',String(max));
+    rowSplitter.setAttribute('aria-valuenow',String(songs.offsetHeight));
+  });
+  rowSizeObserver.observe(content);
+  rowSizeObserver.observe(songs);
+  rowSplitter.onkeydown=e=>{
+    const {min,max}=rowLimits(),height=songs.offsetHeight;
+    const next={ArrowUp:height-16,ArrowDown:height+16,Home:min,End:max}[e.key];
+    if(next===undefined)return;
+    e.preventDefault();resizeSongSection(next);
+  };
+  let rowDrag;
+  function stopRowDrag(){
+    if(!rowDrag)return;
+    const {id}=rowDrag;
+    rowDrag=null;
+    delete rowSplitter.dataset.resizing;
+    if(rowSplitter.hasPointerCapture(id))rowSplitter.releasePointerCapture(id);
+  }
+  rowSplitter.onpointerdown=e=>{
+    if(e.button!==0||!e.isPrimary)return;
+    e.preventDefault();
+    rowSplitter.focus({preventScroll:true});
+    rowSplitter.setPointerCapture(e.pointerId);
+    rowDrag={id:e.pointerId,y:e.clientY,height:songs.offsetHeight};
+    rowSplitter.dataset.resizing='';
+  };
+  rowSplitter.onpointermove=e=>{
+    if(rowDrag?.id===e.pointerId&&rowSplitter.offsetHeight)resizeSongSection(rowDrag.height+e.clientY-rowDrag.y);
+  };
+  rowSplitter.onlostpointercapture=e=>{
+    if(rowDrag?.id===e.pointerId)stopRowDrag();
+  };
   for(const [kind,media,min,initial] of [['outline',compactOutline,192,248],['inspector',compactInspector,224,272]]){
     media.addEventListener('change',()=>setPanel(kind,!media.matches));
     const separator=$(kind+'-splitter'),other=kind==='outline'?inspector:outline;
