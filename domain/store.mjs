@@ -7,11 +7,12 @@ import { normalizeTitle, checkVersionFields, versionKey } from './library-metada
 import { checkDocument, extractPages, validTags } from './store-document.mjs';
 
 const APP_ID = 1397116748;
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const retiredSchema = `CREATE TABLE retired_versions (
   id TEXT PRIMARY KEY, song_id TEXT NOT NULL, asset_id TEXT NOT NULL, arrangement_id TEXT NOT NULL
 ) STRICT;`;
 const folderSchema = 'CREATE TABLE book_folders (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE) STRICT;';
+const retiredScoreSchema = 'CREATE TABLE retired_score_assets (asset_id TEXT PRIMARY KEY REFERENCES assets ON DELETE CASCADE) STRICT;';
 const importSchema = `CREATE TABLE IF NOT EXISTS pending_imports (
   token TEXT PRIMARY KEY, asset_id TEXT NOT NULL REFERENCES assets
 ) STRICT;
@@ -21,6 +22,7 @@ const schema = `
   ${retiredSchema}
   ${folderSchema}
   CREATE TABLE assets (id TEXT PRIMARY KEY, mime TEXT NOT NULL, bytes BLOB NOT NULL) STRICT;
+  ${retiredScoreSchema}
   CREATE TABLE songs (id TEXT PRIMARY KEY, title TEXT NOT NULL, tags TEXT NOT NULL, favorite INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0) STRICT;
   CREATE TABLE sources (song_id TEXT NOT NULL REFERENCES songs, asset_id TEXT NOT NULL REFERENCES assets, original_key TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(song_id,asset_id)) STRICT;
   CREATE TABLE arrangements (id TEXT PRIMARY KEY, song_id TEXT NOT NULL, asset_id TEXT NOT NULL, label TEXT NOT NULL, preferred INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(song_id,asset_id) REFERENCES sources(song_id,asset_id)) STRICT;
@@ -54,7 +56,7 @@ function checkAssetMime(bytes, mime) {
 function checkHeader(db) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
   if (db.prepare('PRAGMA application_id').get().application_id !== APP_ID ||
-      ![1, 2, SCHEMA_VERSION].includes(version)) {
+      ![1, 2, 3, SCHEMA_VERSION].includes(version)) {
     throw new Error('지원하는 ScoreFolio 라이브러리 형식이 아닙니다.');
   }
   return version;
@@ -78,13 +80,29 @@ function checkFolderReference(db, doc, includeFolders=true) {
   }
 }
 
-function checkReferences(db, doc, {draft=false, includeRetired=true, includeFolders=true}={}) {
-  checkDocument(doc);
-  checkFolderReference(db, doc, includeFolders);
-  for (const entry of doc.entries) {
-    if (!db.prepare('SELECT 1 FROM assets WHERE id=?').get(entry.assetId)) {
-      throw new Error('악보 원본을 찾을 수 없습니다.');
+function documentAssets(doc,extra) {
+  const sources=new Map(doc.entries.map(entry=>[entry.id,entry.assetId]));
+  const ids=new Set(sources.values());
+  for(const page of doc.pages){
+    for(const item of page.items){
+      if(item.kind!=='score')continue;
+      ids.add(item.assetId);
+      if(extra && item.assetId!==sources.get(item.entryId))extra.add(item.assetId);
     }
+  }
+  return ids;
+}
+
+function checkAssets(db,doc) {
+  const exists=db.prepare('SELECT 1 FROM assets WHERE id=?');
+  for(const id of documentAssets(doc))if(!exists.get(id))throw new Error('악보 원본을 찾을 수 없습니다.');
+}
+
+function checkReferences(db, doc, {draft=false, libraryVersion=false, legacy=false, includeRetired=true, includeFolders=true}={}) {
+  checkDocument(doc,{libraryVersion,legacy});
+  checkFolderReference(db, doc, includeFolders);
+  checkAssets(db,doc);
+  for (const entry of doc.entries) {
     const owner = db.prepare(versionOwner).get(entry.versionId) ||
       (includeRetired && db.prepare(retiredOwner).get(entry.versionId));
     if (owner || !draft) checkOwner(entry, owner);
@@ -95,8 +113,9 @@ function validateFile(path) {
   const db = new DatabaseSync(path, { readOnly:true });
   try {
     const version = checkHeader(db);
-    const includeRetired = version >= 2, includeFolders = version >= 3;
+    const includeRetired = version >= 2, includeFolders = version >= 3, legacy=version<4;
     if (includeRetired) db.prepare(retiredOwner);
+    if (version>=4) db.prepare('SELECT asset_id FROM retired_score_assets');
     const integrity = db.prepare('PRAGMA integrity_check').all();
     if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok' ||
         db.prepare('PRAGMA foreign_key_check').get()) {
@@ -127,15 +146,15 @@ function validateFile(path) {
       if (entry.versionId !== row.id || entry.arrangementId !== row.arrangement_id) {
         throw new Error('보관된 편곡 버전을 확인할 수 없습니다.');
       }
-      checkReferences(db, {id:row.id, entries:[entry], pages}, {includeRetired:false});
+      checkReferences(db, {id:row.id, entries:[entry], pages}, {libraryVersion:true, legacy, includeRetired:false});
     }
     for (const row of db.prepare('SELECT id,document,digest FROM services').iterate()) {
       const doc = verifiedDocument(row);
       if (row.id !== doc.id) throw new Error('악보집 식별자가 일치하지 않습니다.');
-      checkReferences(db, doc, {includeRetired, includeFolders});
+      checkReferences(db, doc, {legacy, includeRetired, includeFolders});
     }
     const draft = db.prepare('SELECT document,digest FROM draft WHERE slot=1').get();
-    if (draft) checkReferences(db, verifiedDocument(draft), {draft:true, includeRetired, includeFolders});
+    if (draft) checkReferences(db, verifiedDocument(draft), {draft:true, legacy, includeRetired, includeFolders});
   } finally { db.close(); }
 }
 
@@ -173,7 +192,8 @@ export class Store {
       if (checkHeader(db) < SCHEMA_VERSION) this.#write(() => {
         const version = checkHeader(db);
         if (version === 1) db.exec(retiredSchema);
-        if (version < SCHEMA_VERSION) db.exec(folderSchema + ' PRAGMA user_version=' + SCHEMA_VERSION);
+        if (version < 3) db.exec(folderSchema);
+        if (version < 4) db.exec(retiredScoreSchema + ' PRAGMA user_version=' + SCHEMA_VERSION);
       });
       db.exec(importSchema);
       this.#write(() => this.#distinguishSongTitles());
@@ -299,21 +319,18 @@ export class Store {
     return row ? JSON.parse(row.document) : null;
   }
 
-  #oldAssets(serviceId=null) {
-    const rows=this.#db.prepare(`SELECT e.value->>'$.assetId' AS id FROM draft,json_each(draft.document,'$.entries') e
-      WHERE ? IS NULL OR draft.document->>'$.id'=?
-      UNION SELECT e.value->>'$.assetId' FROM services,json_each(services.document,'$.entries') e WHERE services.id=?`)
-      .all(serviceId,serviceId,serviceId);
-    return new Set(rows.map(row=>row.id));
-  }
-
   #collectRetiredAsset(id) {
     this.#db.prepare(`DELETE FROM assets WHERE id=?
-      AND EXISTS(SELECT 1 FROM retired_versions WHERE asset_id=assets.id)
+      AND (EXISTS(SELECT 1 FROM retired_versions WHERE asset_id=assets.id)
+        OR EXISTS(SELECT 1 FROM retired_score_assets WHERE asset_id=assets.id))
       AND NOT EXISTS(SELECT 1 FROM sources WHERE asset_id=assets.id)
       AND NOT EXISTS(SELECT 1 FROM pending_imports WHERE asset_id=assets.id)
       AND NOT EXISTS(SELECT 1 FROM services,json_each(services.document,'$.entries') e WHERE e.value->>'$.assetId'=assets.id)
-      AND NOT EXISTS(SELECT 1 FROM draft,json_each(draft.document,'$.entries') e WHERE e.value->>'$.assetId'=assets.id)`).run(id);
+      AND NOT EXISTS(SELECT 1 FROM draft,json_each(draft.document,'$.entries') e WHERE e.value->>'$.assetId'=assets.id)
+      AND NOT EXISTS(SELECT 1 FROM
+        (SELECT document FROM versions UNION ALL SELECT document FROM services UNION ALL SELECT document FROM draft) d,
+        json_each(d.document,'$.pages') p, json_each(p.value,'$.items') i
+        WHERE i.value->>'$.kind'='score' AND i.value->>'$.assetId'=assets.id)`).run(id);
   }
 
   #consumeImport(entry) {
@@ -326,10 +343,16 @@ export class Store {
   }
 
   #replacedAssets(serviceId,doc) {
-    const removed=this.#oldAssets(serviceId);
+    const rows=this.#db.prepare(`SELECT document FROM draft WHERE ? IS NULL OR document->>'$.id'=?
+      UNION ALL SELECT document FROM services WHERE id=?`)
+      .all(serviceId,serviceId,serviceId);
+    const previousExtra=new Set(),nextExtra=new Set();
+    const removed=new Set(rows.flatMap(row=>[...documentAssets(JSON.parse(row.document),previousExtra)]));
+    if(doc)for(const id of documentAssets(doc,nextExtra))removed.delete(id);
+    const retire=this.#db.prepare('INSERT OR IGNORE INTO retired_score_assets VALUES(?)');
+    for(const id of previousExtra)if(!nextExtra.has(id))retire.run(id);
     const pending=this.#db.prepare('SELECT 1 FROM pending_imports LIMIT 1').get();
     for (const entry of doc?.entries ?? []) {
-      removed.delete(entry.assetId);
       if(!pending)continue;
       this.#consumeImport(entry);
     }
@@ -397,7 +420,6 @@ export class Store {
     const owner=this.#owner(entry.versionId);
     if (owner) checkOwner(entry,owner);
     if (mode==='auto' && owner?.active) return;
-    if (!this.#db.prepare('SELECT 1 FROM assets WHERE id=?').get(entry.assetId)) throw new Error('악보 원본을 찾을 수 없습니다.');
     if (!entry.title?.trim()) throw new Error('곡명을 입력해 주세요.');
     const key=normalizeTitle(entry.title);
     let song=this.#activeSongs().find(song=>normalizeTitle(song.title)===key);
@@ -453,6 +475,7 @@ export class Store {
     const saved=structuredClone(doc);
     return this.#write(() => {
       checkFolderReference(this.#db,doc);
+      checkAssets(this.#db,doc);
       const removed=this.#replacedAssets(doc.id,doc);
       for (const entry of saved.entries) this.#publish(saved,entry,'auto');
       const document = JSON.stringify(saved);
@@ -466,7 +489,7 @@ export class Store {
 
   deleteService(id) {
     this.#write(() => {
-      const removed=this.#oldAssets(id);
+      const removed=this.#replacedAssets(id,null);
       this.#db.prepare('DELETE FROM services WHERE id=?').run(id);
       this.#db.prepare("DELETE FROM draft WHERE json_extract(document,'$.id')=?").run(id);
       for(const assetId of removed)this.#collectRetiredAsset(assetId);
@@ -480,6 +503,7 @@ export class Store {
     const entry=changed.entries.find(item=>item.id===entryId);
     if (!entry) throw new Error('선택한 곡을 찾을 수 없습니다.');
     return this.#write(() => {
+      checkAssets(this.#db,changed);
       this.#consumeImport(entry);
       this.#publish(changed,entry,mode);
       if(saveDraft)this.#storeDraft(changed);
@@ -569,11 +593,17 @@ export class Store {
 
   #removeArrangement(id) {
     const db = this.#db;
+    const extra=db.prepare(`SELECT DISTINCT i.value->>'$.assetId' AS id FROM versions v,
+      json_each(v.document,'$.pages') p,json_each(p.value,'$.items') i WHERE v.arrangement_id=?
+      AND i.value->>'$.kind'='score' AND i.value->>'$.assetId'<>v.document->>'$.entry.assetId'`).all(id);
+    const retire=db.prepare('INSERT OR IGNORE INTO retired_score_assets VALUES(?)');
+    for(const asset of extra)retire.run(asset.id);
     // 과거 콘티의 버전 연결만 유지하고, 편곡에 보관했던 페이지와 마킹은 삭제한다.
     db.prepare(`INSERT INTO retired_versions SELECT v.id,a.song_id,a.asset_id,a.id
       FROM versions v JOIN arrangements a ON a.id=v.arrangement_id WHERE a.id=?`).run(id);
     db.prepare('DELETE FROM versions WHERE arrangement_id=?').run(id);
     db.prepare('DELETE FROM arrangements WHERE id=?').run(id);
+    for(const asset of extra)this.#collectRetiredAsset(asset.id);
   }
 
   #retirePendingEntries(songId, assetId=null) {

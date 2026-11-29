@@ -42,7 +42,7 @@ function requireValue(condition) {
   if (!condition) throw new Error('문서에 존재하지 않거나 중복된 항목이 있습니다.');
 }
 
-export function checkDocument(doc) {
+export function checkDocument(doc, {libraryVersion=false,legacy=false}={}) {
   requireValue(doc && idPresent(doc.id) && Array.isArray(doc.entries) && Array.isArray(doc.pages));
   if (doc.folderId != null && !idPresent(doc.folderId)) throw new Error('악보집 폴더를 확인해 주세요.');
   if (doc.labels !== undefined && !validTags(doc.labels)) throw new Error('악보집 라벨은 문자열 목록이어야 합니다.');
@@ -63,7 +63,10 @@ export function checkDocument(doc) {
       requireValue(idPresent(item.id) && !itemIds.has(item.id));
       itemIds.add(item.id);
       if (item.kind === 'score') {
-        requireValue(entries.has(item.entryId) && entries.get(item.entryId).assetId === item.assetId);
+        requireValue(idPresent(item.assetId));
+        if(item.entryId===undefined)requireValue(!libraryVersion && !legacy);
+        else requireValue(entries.has(item.entryId));
+        if(legacy)requireValue(entries.get(item.entryId).assetId===item.assetId);
         if (!validScore(item)) throw new Error('악보의 페이지 번호, 배치 또는 자르기 영역을 확인해 주세요.');
         scores.add(item.id);
       } else if (!validMark(item)) {

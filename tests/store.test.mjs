@@ -216,6 +216,122 @@ test('메들리에서 선택한 곡과 연결 마킹만 새 편곡에 보관한�
   assert.deepEqual(store.service('w1'),doc);
 });
 
+test('여러 원본과 빈 페이지를 저장하고 곡에 속한 페이지만 편곡과 백업에 보존한다',t=>{
+  const {store,doc,dir}=setup(t);
+  const extra=store.putAsset(jpeg,'image/jpeg','insert').id;
+  const score={...doc.pages[0].items[0],id:'extra',assetId:extra};
+  const independent={...score,id:'independent'};
+  delete independent.entryId;
+  doc.pages[0].items.push(score);
+  doc.pages.push({id:'blank',entryId:'e1',items:[]},{id:'cover',kind:'cover',items:[independent]},
+    {id:'insert',shared:true,items:[independent]});
+  store.saveDraft(doc);
+  store.cancelImport('insert');
+  assert.deepEqual(store.loadDraft(),doc);
+  store.saveService(doc);
+  const backup=join(dir,'mixed.sqlite'),target=join(dir,'restored-mixed.sqlite');
+  store.backup(backup);
+  Store.restoreTo(backup,target);
+  const restored=new Store(target);
+  try {
+    assert.deepEqual(restored.service(doc.id),doc);
+    assert.deepEqual(restored.asset(extra).bytes,jpeg);
+    assert.deepEqual(restored.list().songs[0].arrangements[0].versions[0].pages,doc.pages.slice(0,2));
+  } finally {restored.close();}
+});
+
+test('없는 삽입 원본과 알 수 없는 수록곡은 모든 저장 경로에서 기존 기록을 보존한다',t=>{
+  const {store,doc}=setup(t);
+  store.saveService(doc);
+  const before=store.list();
+  for(const patch of [{assetId:'missing'},{entryId:'unknown'}]){
+    const invalid=structuredClone(doc);
+    invalid.pages[0].items.push({...invalid.pages[0].items[0],id:'insert',...patch});
+    assert.throws(()=>store.saveDraft(invalid));
+    assert.throws(()=>store.saveService(invalid));
+    assert.throws(()=>store.saveLibrary(invalid,'e1','update'));
+    assert.deepEqual(store.list(),before);
+    assert.deepEqual(store.service(doc.id),doc);
+    assert.equal(store.loadDraft(),null);
+  }
+});
+
+test('영구삭제된 보조 원본은 편곡 버전·독립 페이지·초안·실행 취소가 모두 끝날 때 정리한다',t=>{
+  const {store,doc}=setup(t);
+  const extra=store.putAsset(jpeg,'image/jpeg','insert').id;
+  doc.pages[0].items.push({...doc.pages[0].items[0],id:'attached',assetId:extra});
+  store.saveService(doc);
+  store.cancelImport('insert');
+  const next=store.saveArrangement(doc,'e1');
+  next.pages[0].items.pop();
+  store.saveVersion(next,'e1');
+  store.updateArrangement('a1',{deleted:true});
+  store.purgeTrash({kind:'arrangement',arrangementId:'a1'});
+  store.deleteService(doc.id);
+  assert.deepEqual(store.asset(extra).bytes,jpeg);
+  const standalone={id:'independent',entries:[],pages:[{id:'page',items:[{...doc.pages[0].items.at(-1)}]}]};
+  delete standalone.pages[0].items[0].entryId;
+  store.saveService(standalone);
+  store.updateSong('s1',{deleted:true});
+  store.emptyTrash();
+  assert.deepEqual(store.asset(extra).bytes,jpeg);
+  store.saveDraft({...standalone,id:'draft'});
+  store.deleteService(standalone.id);
+  assert.deepEqual(store.asset(extra).bytes,jpeg);
+  store.holdAsset(extra,'undo');
+  store.saveDraft(null);
+  assert.deepEqual(store.asset(extra).bytes,jpeg);
+  store.cancelImport('undo');
+  assert.throws(()=>store.asset(extra),/원본/);
+});
+
+for(const kind of ['표지','독립 초안']){
+  test(kind+'에만 넣은 파일은 마지막 페이지와 실행 취소 보류가 사라지면 백업에서도 제거한다',t=>{
+    const {store,doc,assetId,dir}=setup(t);
+    store.cancelImport('asset:'+assetId);
+    const extra=store.putAsset(jpeg,'image/jpeg','insert').id;
+    const score={...doc.pages[0].items[0],assetId:extra};
+    delete score.entryId;
+    const page={id:'page',items:[score]};
+    if(kind==='표지')page.kind='cover';
+    const independent={id:'book',entries:[],pages:[page]};
+    store.saveDraft(independent);
+    store.cancelImport('insert');
+    if(kind==='표지')store.saveService(independent);
+    store.holdAsset(extra,'undo');
+    if(kind==='표지')store.deleteService(independent.id);
+    else store.saveDraft(null);
+    assert.deepEqual(store.asset(extra).bytes,jpeg);
+    store.saveDraft(independent);
+    store.cancelImport('undo');
+    assert.deepEqual(store.loadDraft(),independent);
+    store.saveDraft({...independent,pages:[]});
+    assert.throws(()=>store.asset(extra),/원본/);
+    assert.deepEqual(store.asset(assetId).bytes,png);
+    const backup=join(dir,'empty.sqlite');
+    store.backup(backup);
+    const db=new DatabaseSync(backup,{readOnly:true});
+    try {assert.equal(db.prepare('SELECT 1 FROM assets WHERE id=?').get(extra),undefined);}
+    finally {db.close();}
+  });
+}
+
+test('보관한 버전에서 수록곡 연결만 사라진 백업을 복원 전에 거절한다',t=>{
+  const {store,doc,dir}=setup(t);
+  store.saveService(doc);
+  const backup=join(dir,'wrong-owner.db'),target=join(dir,'rejected.db');
+  store.backup(backup);
+  const db=new DatabaseSync(backup);
+  try {
+    const version=JSON.parse(db.prepare('SELECT document FROM versions').get().document);
+    delete version.pages[0].items[0].entryId;
+    const document=JSON.stringify(version);
+    db.prepare('UPDATE versions SET document=?,digest=?').run(document,createHash('sha256').update(document).digest('hex'));
+  } finally {db.close();}
+  assert.throws(()=>Store.restoreTo(backup,target));
+  assert.equal(existsSync(target),false);
+});
+
 test('다른 키 원본은 같은 곡 아래 추가되며 삭제·복구해도 기존 예배 자료를 읽는다', t => {
   const {store,doc,bytes,assetId} = setup(t);
   store.saveService(doc);
@@ -587,7 +703,7 @@ test('이전 형식의 백업 복원 및 열기는 편곡·이력을 보존한 �
   const backup=join(dir,'v1.sqlite'),target=join(dir,'restored.sqlite');
   store.backup(backup);
   const db=new DatabaseSync(backup);
-  db.exec('DROP TABLE IF EXISTS pending_imports; DROP TABLE IF EXISTS retired_versions; DROP TABLE IF EXISTS book_folders; PRAGMA user_version=1');
+  db.exec('DROP TABLE IF EXISTS pending_imports; DROP TABLE IF EXISTS retired_versions; DROP TABLE IF EXISTS book_folders; DROP TABLE IF EXISTS retired_score_assets; PRAGMA user_version=1');
   db.close();
   Store.restoreTo(backup,target);
   const restored=new Store(target);
@@ -612,7 +728,7 @@ test('버전 2 라이브러리는 저장 문서와 초안의 JSON과 해시를 �
   const documents=sqlite=>['services','draft'].map(table=>sqlite.prepare(`SELECT document,digest FROM ${table}`).get());
   let previous;
   try {
-    db.exec('DROP TABLE IF EXISTS book_folders; PRAGMA user_version=2');
+    db.exec('DROP TABLE IF EXISTS book_folders; DROP TABLE IF EXISTS retired_score_assets; PRAGMA user_version=2');
     previous=documents(db);
   } finally { db.close(); }
 
@@ -626,7 +742,7 @@ test('버전 2 라이브러리는 저장 문서와 초안의 JSON과 해시를 �
   } finally { restored.close(); }
   const upgraded=new DatabaseSync(target,{readOnly:true});
   try {
-    assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version,3);
+    assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version,4);
     assert.deepEqual(documents(upgraded),previous);
   } finally { upgraded.close(); }
 });
@@ -636,7 +752,7 @@ test('저장 문서가 없는 이전 백업을 복원해 빈 폴더를 만들 �
   const backup=join(dir,'empty-v2.sqlite'),target=join(dir,'empty-restored.sqlite');
   store.backup(backup);
   const db=new DatabaseSync(backup);
-  try { db.exec('DROP TABLE IF EXISTS book_folders; PRAGMA user_version=2'); }
+  try { db.exec('DROP TABLE IF EXISTS book_folders; DROP TABLE IF EXISTS retired_score_assets; PRAGMA user_version=2'); }
   finally { db.close(); }
   Store.restoreTo(backup,target);
   const restored=new Store(target);
@@ -646,6 +762,32 @@ test('저장 문서가 없는 이전 백업을 복원해 빈 폴더를 만들 �
     const folder=restored.createFolder('새 폴더');
     assert.deepEqual(restored.listFolders(),[folder]);
   } finally { restored.close(); }
+});
+
+test('버전 3 백업의 기존 곡과 폴더를 복원하고 구형 문서의 잘못 연결된 원본은 거절한다',t=>{
+  const {store,doc,dir}=setup(t);
+  doc.folderId=store.createFolder('연습').id;
+  store.saveService(doc);
+  const extra=store.putAsset(jpeg,'image/jpeg','insert').id;
+  const backup=join(dir,'v3.db'),restoredPath=join(dir,'from-v3.db');
+  store.backup(backup);
+  const db=new DatabaseSync(backup);
+  try {
+    db.exec('DROP TABLE IF EXISTS retired_score_assets; PRAGMA user_version=3');
+    Store.restoreTo(backup,restoredPath);
+    const restored=new Store(restoredPath);
+    try {
+      assert.deepEqual(restored.service(doc.id),doc);
+      assert.deepEqual(restored.listFolders(),store.listFolders());
+      const mixed=structuredClone(doc);
+      mixed.pages[0].items[0].assetId=extra;
+      restored.saveDraft(mixed);
+      assert.deepEqual(restored.loadDraft(),mixed);
+      const document=JSON.stringify(mixed);
+      db.prepare('UPDATE services SET document=?,digest=?').run(document,createHash('sha256').update(document).digest('hex'));
+    } finally {restored.close();}
+  } finally {db.close();}
+  assert.throws(()=>Store.restoreTo(backup,join(dir,'invalid-v3.db')));
 });
 
 test('편곡 조를 바꾸면 선택한 편곡에만 새 버전을 남기고 원본 조와 과거 기록을 보존한다',t=>{
