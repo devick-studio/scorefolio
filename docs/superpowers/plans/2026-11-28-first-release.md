@@ -38,3 +38,9 @@
 - [Windows 후보 1.5.0](../../releases/1.5.0.md)에서 화면 이동·맞춤, 도구별 빠른 색상, 송폼·텍스트의 연속 화살표 입력을 검증했다.
 - [Windows 후보 1.5.1](../../releases/1.5.1.md)에서 색상표 배치, 빠른 색 슬롯 단위 복원과 파일 드롭 대상을 검증했다.
 - [현재 Windows 후보 1.6.0](../../releases/1.6.0.md)에서 세 드롭 위치, 페이지 묶음의 순서·소유권·실행 취소와 재실행을 검증했다.
+
+## 첫 공개 릴리스 0.1.0
+
+- 내부 검증 빌드의 버전 기록을 보관하고, 공개 패키지 버전을 `0.1.0`으로 지정했다. [공개 릴리스](https://github.com/devick-studio/scorefolio/releases/tag/v0.1.0)
+- 제품 태그 `6381983`과 패키지 입력이 같은 검증 커밋 `dc558e2`에서 Windows 회귀 테스트 208개와 업데이트 화면을 검증했다. GitHub Windows 러너에서 NSIS 설치, 설치된 앱의 악보집·PDF·복원 통합 흐름, 제거를 확인했다. [배포 검증 실행](https://github.com/devick-studio/scorefolio/actions/runs/46280783830)
+- GitHub 릴리스에서 내려받은 설치 파일과 `latest.yml`의 SHA-512 및 파일 크기를 대조했다. 공개 설치 파일의 SHA-256은 `DAE97CC668E2842815026F4E23FD50FDC98740F1C2239B36B3A9AF6CB70DFF1A`다.
