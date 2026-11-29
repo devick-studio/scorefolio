@@ -52,12 +52,12 @@ async function start() {
   function ensureDifferent(target) {
     if([dbPath,dbPath+'-wal',dbPath+'-shm',pointer].some(f=>path.resolve(f).toLowerCase()===path.resolve(target).toLowerCase())) throw new Error('현재 라이브러리와 다른 파일을 선택하세요.');
   }
-  protect('exportPdf',async(pages,name)=>{
+  protect('exportPdf',async(pages,name,marginMm)=>{
     if(!pages.length) throw new Error('내보낼 페이지를 추가하세요.');
     const result=await pick('save',{defaultPath:name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_')+'.pdf',filters:[{name:'PDF',extensions:['pdf']}]});
     if(result.canceled) return false;
     ensureDifferent(result.filePath);
-    const bytes=await exportPdf(pages,id=>store.asset(id));
+    const bytes=await exportPdf(pages,id=>store.asset(id),marginMm);
     const temp=result.filePath+'.'+randomUUID()+'.tmp';
     try {await fs.promises.writeFile(temp,bytes,{flag:'wx'});await fs.promises.rename(temp,result.filePath);}
     finally {await fs.promises.rm(temp,{force:true});}

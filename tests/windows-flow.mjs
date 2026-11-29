@@ -112,9 +112,10 @@ try {
   });
   assert.ok(railFocus.visible&&railFocus.width>=2&&blue(railFocus.color)&&contrast(railFocus.color,appearance.rail)>=3);
   await btn('펜').click();
-  const paletteTrigger=btn('색상 선택');
+  const paletteTrigger=win.locator('#editor').getByRole('group',{name:'빠른 색상',exact:true})
+    .getByRole('button',{pressed:true});
   await paletteTrigger.click();
-  const chooseColors=win.getByRole('dialog',{name:'색상 선택',exact:true});
+  const chooseColors=win.getByRole('dialog',{name:'빠른 색상 바꾸기',exact:true});
   const leaked=await chooseColors.evaluate(async picker=>{
     const canvas=document.createElement('canvas');
     canvas.width=canvas.height=8;
@@ -157,26 +158,29 @@ try {
   await formBlue.click();
   assert.equal(await formBlue.getAttribute('aria-pressed'),'true');
   const blueInk='#1e3a8a';
-  const formEdit=formStyle.getByRole('button',{name:'빠른 색상 편집',exact:true});
-  const editColors=win.getByRole('dialog',{name:'빠른 색상 편집',exact:true});
   const formatDialog=win.getByRole('dialog',{name:'송폼·키 서식',exact:true});
   const formSize=formStyle.getByLabel('크기 (pt)');
-  await formEdit.click();
+  await formBlue.click();
   await formSize.click();
-  await editColors.waitFor({state:'hidden'});
+  await chooseColors.waitFor({state:'hidden'});
   assert.equal(await formSize.evaluate(node=>document.activeElement===node),true);
-  await formEdit.click();
-  await editColors.getByRole('button',{name:/^2번 빠른 색상/}).click();
-  await editColors.getByRole('button',{name:'자두색',exact:true}).click();
-  const thirdSlot=editColors.getByRole('button',{name:/^3번 빠른 색상/});
-  await thirdSlot.click();
-  await editColors.getByRole('button',{name:'베이지',exact:true}).click();
-  await editColors.getByRole('button',{name:'선택한 칸 초기화',exact:true}).click();
-  assert.match(await thirdSlot.getAttribute('aria-label'),/진한 빨강/);
+  const formGray=swatches(formStyle).getByRole('button',{name:'진회색',exact:true});
+  await formGray.click();
+  await formGray.click();
+  await chooseColors.getByRole('button',{name:'자두색',exact:true}).click();
+  const formRed=swatches(formStyle).getByRole('button',{name:'진한 빨강',exact:true});
+  await formRed.click();
+  await formRed.click();
+  await chooseColors.getByRole('button',{name:'베이지',exact:true}).click();
+  await swatches(formStyle).getByRole('button',{name:'베이지',exact:true}).click();
+  await chooseColors.getByRole('button',{name:'이 칸 초기화',exact:true}).click();
+  assert.equal(await formRed.getAttribute('aria-pressed'),'true');
+  await formRed.click();
   await win.keyboard.press('Escape');
-  await editColors.waitFor({state:'hidden'});
+  await chooseColors.waitFor({state:'hidden'});
   assert.equal(await formatDialog.isVisible(),true);
-  assert.equal(await formEdit.evaluate(node=>document.activeElement===node),true);
+  assert.equal(await formRed.evaluate(node=>document.activeElement===node),true);
+  await formBlue.click();
   assert.equal(await formBlue.getAttribute('aria-pressed'),'true');
   assert.equal(await swatches(formStyle).getByRole('button',{name:'자두색',exact:true}).isVisible(),true);
   assert.equal(await swatches(keyStyle).getByRole('button',{name:'자두색',exact:true}).count(),0);
@@ -192,12 +196,14 @@ try {
   await btn('서식 적용').click();
   await win.locator('#editor svg text[font-family="나눔명조"][font-size="30"]').waitFor();
   await btn('송폼·키 서식').click();
-  await formStyle.getByRole('button',{name:'색상 선택',exact:true}).click();
+  const formPlum=swatches(formStyle).getByRole('button',{name:'자두색',exact:true});
+  await formPlum.click();
   if(process.env.SCOREFOLIO_QA_OUTPUT){
+    await formPlum.click();
     await chooseColors.screenshot({path:path.join(process.env.SCOREFOLIO_QA_OUTPUT,'palette-color.png')});
+    await win.keyboard.press('Escape');
   }
-  await chooseColors.getByRole('button',{name:'자두색',exact:true}).click();
-  assert.equal(await swatches(formStyle).getByRole('button',{name:'자두색',exact:true}).getAttribute('aria-pressed'),'true');
+  assert.equal(await formPlum.getAttribute('aria-pressed'),'true');
   await btn('서식 적용').click();
   await win.locator('#editor svg text[fill="#703050"]').waitFor();
   await win.evaluate(()=>{
@@ -295,8 +301,8 @@ try {
   assert.equal(await form.getByRole('button',{name:'자두색',exact:true}).isVisible(),true);
   assert.equal(await form.getByRole('button',{name:'진한 빨강',exact:true}).isVisible(),true);
   assert.equal(await key.getByRole('button',{name:'자두색',exact:true}).count(),0);
-  await form.getByRole('button',{name:'빠른 색상 편집',exact:true}).click();
-  const picker=win.getByRole('dialog',{name:'빠른 색상 편집',exact:true});
+  await form.getByRole('button',{pressed:true}).click();
+  const picker=win.getByRole('dialog',{name:'빠른 색상 바꾸기',exact:true});
   assert.ok(await picker.evaluate(node=>{
     const box=node.getBoundingClientRect();
     return box.left>=0 && box.right<=innerWidth && box.top>=0 && box.bottom<=innerHeight &&

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canChangeParent, cropScore, cropScoreHandle, editorHistory, moveItem, moveSelection, pasteItems, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, stampPoints, switchParent } from '../domain/editor.mjs';
+import { canChangeParent, cropScore, cropScoreHandle, editorHistory, moveItem, moveSelection, pagePoint, pasteItems, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, stampPoints, switchParent } from '../domain/editor.mjs';
 import { scoreMatrix, strokePoints, transformPoint } from '../domain/geometry.mjs';
 
 const score={id:'score',kind:'score',nativeWidth:120,nativeHeight:100,x:30,y:20,w:100,h:80,angle:90,crop:{x:10,y:20,w:100,h:80}};
@@ -78,7 +78,8 @@ test('연결 마킹의 위치 변환과 페이지 좌표 이동이 원본 회전
   const reattached=switchParent(detached,null,score);
   assert.equal(reattached.parentId,score.id);
   for (let i=0;i<line.points.length;i++) {
-    near({x:reattached.points[i][0],y:reattached.points[i][1]},{x:line.points[i][0],y:line.points[i][1]});
+    const [x,y]=reattached.points[i];
+    near(pagePoint(score,{x,y},reattached),position(score,...line.points[i]));
   }
   const moved=moveItem(line,score,{x:20,y:10},{x:23,y:21});
   near(position(score,...moved.points[0]),{x:p.x+3,y:p.y+11});
@@ -191,7 +192,8 @@ test('악보 중간 핸들은 회전되어도 지정한 축만 조절하고 반�
 
 test('연결 상태를 바꿀 때 회전하거나 늘어난 가림·텍스트의 모양을 보존한다',()=>{
   assert.equal(canChangeParent(text,score),false);
-  assert.equal(canChangeParent(text,{...score,angle:0,w:120}),false);
+  assert.equal(canChangeParent({...text,parentId:score.id},{...score,angle:0,w:120}),false);
+  assert.equal(canChangeParent(text,{...score,angle:0,w:120}),true);
   assert.equal(canChangeParent(text,{...score,angle:0}),true);
   const mask={kind:'mask',x:20,y:30,w:10,h:15};
   assert.equal(canChangeParent(mask,score),true);
@@ -202,14 +204,33 @@ test('연결 상태를 바꿀 때 회전하거나 늘어난 가림·텍스트의
 test('파트 도장을 연결·해제하거나 복사할 때 글자 크기와 도장 위치를 보존한다',()=>{
   const part={id:'part',kind:'part',text:'V1',notation:'sections',stampStyle:'outline',x:40,y:55,parentId:null};
   assert.equal(canChangeParent(part,score),false);
-  assert.equal(canChangeParent(part,{...score,angle:0,w:150}),false);
+  assert.equal(canChangeParent(part,{...score,angle:0,w:150}),true);
   const enlarged={...score,angle:0,w:200,h:160};
   assert.equal(canChangeParent(part,enlarged),true);
   const child=switchParent(part,null,enlarged);
   assert.equal(child.size,9);
-  near(position(enlarged,child.x,child.y),part);
+  near(pagePoint(enlarged,child,child),part);
   const [copy]=pasteItems({items:[child],parent:enlarged},[],()=> 'copy');
   assert.deepEqual(copy,{...part,id:'copy',x:49,y:64,size:18});
+});
+
+test('비균등 악보의 새 텍스트와 도장은 크기와 위치를 유지하며 연결·해제·붙여넣기한다',()=>{
+  const stretched={...score,w:400,h:80,angle:0};
+  const part={...text,id:'part',kind:'part',text:'V1',notation:'sections',stampStyle:'outline'};
+  for (const mark of [text,part]) {
+    assert.equal(canChangeParent(mark,stretched),true);
+    const anchored=switchParent(mark,null,stretched);
+    assert.equal(canChangeParent(anchored,stretched),true);
+    assert.equal(canChangeParent(anchored,{...stretched,angle:90}),false);
+    const detached=switchParent(anchored,stretched);
+    assert.equal(detached.parentId,null);
+    assert.equal(detached.size,mark.size);
+    near(detached,mark);
+    const [copied]=pasteItems({items:[anchored],parents:[stretched]},[]);
+    assert.equal(copied.parentId,null);
+    assert.equal(copied.size,mark.size);
+    near(copied,{x:84,y:65});
+  }
 });
 
 test('파트 도장을 악보 여백에 붙일 때 실제 자르기 사각형과 페이지 거리로 대상을 찾는다',()=>{

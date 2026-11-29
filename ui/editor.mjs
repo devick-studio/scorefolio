@@ -1,8 +1,8 @@
 import {
-  canChangeParent, cropScore, cropScoreHandle, editorHistory, localPoint, markingScale, moveItem, moveSelection, pagePoint, pasteItems,
-  resizeMask, resizeScore, restoreScore, scoreAt, stampPoints, switchParent,
+  canChangeParent, cropScore, cropScoreHandle, editorHistory, localPoint, moveItem, moveSelection, pagePoint, pasteItems,
+  resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent,
 } from '../domain/editor.mjs';
-import { A4, fontName, markStyle, scoreMatrix, sourceCrop, validPartText } from '../domain/geometry.mjs';
+import { A4, fontName, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, validPartText } from '../domain/geometry.mjs';
 import { pageAfterEditingItems } from '../domain/document.mjs';
 import { renderPage } from './scene.mjs';
 import { editorIcon } from './editor-icons.mjs';
@@ -142,12 +142,14 @@ function buildEditor(host) {
   const paper=root.querySelector('.score-editor__paper');
   const art=svg('svg',{viewBox,class:'score-editor__art'});
   const overlay=svg('svg',{viewBox,class:'score-editor__overlay','aria-hidden':'true'});
-  paper.append(art,overlay);
-  return {root,paper,art,overlay};
+  const content=document.createElement('div');
+  content.className='score-editor__content';
+  content.append(art,overlay);paper.append(content);
+  return {root,paper,content,art,overlay};
 }
 
 export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()=>{},onStatus=()=>{}}) {
-  const {root,paper,art,overlay}=buildEditor(host);
+  const {root,paper,content,art,overlay}=buildEditor(host);
   const viewport=root.querySelector('.score-editor__viewport');
   const stage=paper.parentElement;
   const empty=root.querySelector('.score-editor__empty');
@@ -208,8 +210,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   }
   function currentStyle() { return modelMark() ?? defaults[mode]; }
   function report(message) { onStatus(message); }
-  function getPoint(event) {
-    const box=paper.getBoundingClientRect();
+  function getPoint(event,plane=content) {
+    const box=plane.getBoundingClientRect();
     return {x:(event.clientX-box.left)*A4.width/box.width,y:(event.clientY-box.top)*A4.height/box.height};
   }
 
@@ -275,20 +277,20 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     const parent=owner(item);
     let corners;
     if (item.kind==='score' || item.kind==='mask') {
-      corners=boxCorners(item.kind==='score'?sourceCrop(item):item).map(([key,p])=>[key,pagePoint(parent,p)]);
+      corners=boxCorners(item.kind==='score'?sourceCrop(item):item).map(([key,p])=>[key,pagePoint(parent,p,item)]);
     } else {
       const node=Array.from(art.querySelectorAll('[data-id]')).find(node=>node.dataset.id===item.id);
       if (!node) return;
       const box=node.getBBox();
       const pad=isTextMark(item.kind)?2/zoom:markStyle(item).size/2+2/zoom/markingScale(parent);
       corners=boxCorners({x:box.x-pad,y:box.y-pad,w:box.width+2*pad,h:box.height+2*pad})
-        .map(([key,p])=>[key,pagePoint(parent,p)]);
+        .map(([key,p])=>[key,pagePoint(parent,p,item)]);
     }
     const className='score-editor__outline'+(preview?' score-editor__outline--preview':'');
     rootNode.append(svg('polygon',{class:className,points:corners.map(([,p])=>p.x+','+p.y).join(' ')}));
     if (handles) {
       for (const [key,point] of resizeHandles(item)) {
-        const p=pagePoint(parent,point);
+        const p=pagePoint(parent,point,item);
         rootNode.append(svg('circle',{class:'score-editor__handle',
           cx:p.x,cy:p.y,r:4.8/zoom,'data-handle':key}));
       }
@@ -297,10 +299,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
 
   function drawnPreview(item) {
     const parent=owner(item);
-    const group=svg('g',parent?{transform:'matrix('+scoreMatrix(parent).join(' ')+')'}:{});
+    const group=svg('g',parent?{transform:'matrix('+itemMatrix(parent,item).join(' ')+')'}:{});
     if (parent) {
       const clip=svg('clipPath',{id:'editor-clip-'+item.id});
-      const {x,y,w,h}=sourceCrop(parent);
+      const {x,y,w,h}=itemCrop(parent,item);
       clip.append(svg('rect',{x,y,width:w,height:h}));
       overlay.append(clip);
       group.setAttribute('clip-path','url(#editor-clip-'+item.id+')');
@@ -311,6 +313,17 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     else if (item.points?.length) group.append(svg('polyline',{points:item.points.map(p=>p.join(',')).join(' '),
       fill:'none',stroke:color,'stroke-width':size,'stroke-linecap':'round','stroke-linejoin':'round',opacity}));
     overlay.append(group);
+  }
+
+  function dragOffset(parent,item) {
+    const from=localPoint(parent,drag.from,item),to=localPoint(parent,drag.to,item);
+    return {x:to.x-from.x,y:to.y-from.y};
+  }
+
+  function translateRendered(target,parent,item) {
+    const {x,y}=dragOffset(parent,item);
+    target.style.translate=x+'px '+y+'px';
+    movingNodes.push(target);
   }
 
   function redrawOverlay() {
@@ -332,16 +345,20 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
         // 악보만 남아 있으면 자르기 경계를 고정한 채 자식 마킹만 원본 좌표에서 이동한다.
         const fixedParent=item.parentId && !selectedIds.has(item.parentId) && items.get(item.parentId);
         const target=fixedParent?node.firstElementChild:node;
-        const from=localPoint(fixedParent,drag.from),to=localPoint(fixedParent,drag.to);
-        target.style.translate=(to.x-from.x)+'px '+(to.y-from.y)+'px';
-        movingNodes.push(target);
+        translateRendered(target,fixedParent,item);
       }
       return;
     }
     if (drag?.preview) {
       const item=drag.preview;
-      if (item.kind==='score' || isTextMark(item.kind)) outline(overlay,item,true);
-      else {
+      if (item.kind==='score') outline(overlay,item,true);
+      else if (isTextMark(item.kind)) outline(overlay,drag.item,true);
+      else if (drag.type==='move') {
+        const node=Array.from(art.querySelectorAll('[data-id]')).find(node=>node.dataset.id===item.id);
+        const target=node?.firstElementChild;
+        if (target) translateRendered(target,owner(item),drag.item);
+        outline(overlay,item.kind==='mask'?item:drag.item,true);
+      } else {
         drawnPreview(item);
         if (item.kind==='mask') outline(overlay,item,true);
       }
@@ -364,7 +381,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     if (typing?.existing) node.style.visibility='hidden';
     else {
       movingText=node.firstElementChild;
-      movingText.setAttribute('transform',`translate(${drag.preview.x-item.x} ${drag.preview.y-item.y})`);
+      const {x,y}=dragOffset(owner(item),item);
+      movingText.setAttribute('transform',`translate(${x} ${y})`);
     }
   }
 
@@ -394,8 +412,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     if (!typing) return;
     const {field,item}=typing;
     const parent=owner(item);
-    const [a,b,c,d]=parent?scoreMatrix(parent):[1,0,0,1];
-    const p=pagePoint(parent,item);
+    const [a,b,c,d]=parent?itemMatrix(parent,item):[1,0,0,1];
+    const p=pagePoint(parent,item,item);
     const style=markStyle(item);
     field.style.transform='matrix('+[a*zoom,b*zoom,c*zoom,d*zoom,p.x*zoom,p.y*zoom].join(',')+')';
     field.style.fontFamily=JSON.stringify(fontName(item))+', "Malgun Gothic", sans-serif';
@@ -447,7 +465,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
       if (next===zoom) return;
       zoom=next;
     }
-    const anchor=event && getPoint(event);
+    const anchor=event && getPoint(event,paper);
     fitting=factor===null;
     resetAnchor();
     sizePaper();
@@ -652,11 +670,12 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   function newMark(kind,p,base=defaults[kind]) {
     const parent=linked?scoreAt(page.items,p,kind==='part'?24:0):undefined;
     const item={id:nextId(),kind,parentId:parent?.id ?? null,color:base.color,opacity:base.opacity};
+    if (parent) item.anchor=localPoint(parent,p);
     if (kind!=='mask') item.size=base.size/markingScale(parent);
-    if (kind==='text') Object.assign(item,localPoint(parent,p),{font:base.font,text:''});
+    if (kind==='text') Object.assign(item,parent?{x:0,y:0}:p,{font:base.font,text:''});
     if (kind==='part') {
       const {text,notation,stampStyle}=base;
-      Object.assign(item,localPoint(parent,p),{text,notation,stampStyle});
+      Object.assign(item,parent?{x:0,y:0}:p,{text,notation,stampStyle});
     }
     return item;
   }
@@ -671,7 +690,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     field.spellcheck=false;
     field.value=item.text;
     typing={field,item,existing:Boolean(existing),lastDraft:item.text};
-    paper.append(field);
+    content.append(field);
     positionTyping();
     redrawOverlay();
     field.focus({preventScroll:true});
@@ -727,6 +746,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   }
 
   function startDrag(event) {
+    if(event.target===paper && content.style.transform)return;
     if (!page || event.button!==0 || mode==='pan' || pan || event.target.closest('.score-editor__input')) return;
     if (typing) {
       finishText();
@@ -737,11 +757,6 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     const item=hit(event.target);
     const handle=event.target.dataset.handle;
     viewport.focus({preventScroll:true});
-    if (mode==='text') {
-      startText(p,item?.kind==='text'?item:undefined);
-      event.preventDefault();
-      return;
-    }
     if (mode==='erase') {
       if (item && item.kind!=='score') deleteItems(new Set([item.id]));
       return;
@@ -759,7 +774,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
         return;
       } else if (handle && selected()) {
         const obj=selected();
-        const exact=pagePoint(owner(obj),resizeHandles(obj).find(([key])=>key===handle)[1]);
+        const exact=pagePoint(owner(obj),resizeHandles(obj).find(([key])=>key===handle)[1],obj);
         const type=obj.kind==='score' && event.shiftKey?'crop-handle':'resize';
         drag={type,item:obj,handle,from:p,offset:{x:exact.x-p.x,y:exact.y-p.y}};
       } else {
@@ -769,6 +784,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     } else if (mode==='crop') {
       const obj=selected();
       if (obj) drag={type:'crop',item:obj,from:p};
+    } else if ((['text','part','mask'].includes(mode) && mode===item?.kind) || mode===stampKind(item)) {
+      select(item);
+      drag={type:'move',item,from:p,clientX:event.clientX,clientY:event.clientY};
+    } else if (mode==='text') {
+      startText(p);
     } else if (mode==='part') {
       drag={type:'place',item:newMark('part',p),from:p};
     } else {
@@ -805,7 +825,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
       if (item.kind==='mask') {
         let target=p;
         if (distance<3) target={x:from.x+28,y:from.y+12};
-        preview={...item,...bounds(localPoint(parent,from),localPoint(parent,target))};
+        preview={...item,...bounds(localPoint(parent,from,item),localPoint(parent,target,item))};
       } else {
         let path;
         if (item.kind==='line') path=stampPoints(mode,from,p).map(([x,y])=>({x,y}));
@@ -815,7 +835,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
           path=straight?(distance<2?[from]:[from,p]):drag.trail;
         }
         preview={...item,points:path.map(point=>{
-          const local=localPoint(parent,point);
+          const local=localPoint(parent,point,item);
           return [local.x,local.y];
         })};
       }
@@ -855,7 +875,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     cancelDrag();
     if (type==='move') {
       if (!preview) {
-        if (event && selectedIds.size>1) select(item);
+        if (event && mode==='text') startText(from,item);
+        else if (event && selectedIds.size>1) select(item);
         return;
       }
       const result=moveSelection(page.items,selectedIds,from,to,Boolean(event));
@@ -1068,6 +1089,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   paper.addEventListener('pointercancel',cancelDrag);
   paper.addEventListener('lostpointercapture',cancelDrag);
   paper.addEventListener('dblclick',event=>{
+    if(event.target===paper && content.style.transform)return;
     if (!page || typing || mode!=='select' || spaceHeld || event.ctrlKey || event.shiftKey) return;
     // 포인터 캡처를 사용하므로 더블클릭의 이벤트 타깃 대신 화면 아래 객체를 찾는다.
     const item=hit(document.elementFromPoint(event.clientX,event.clientY));
@@ -1151,10 +1173,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   function show(next,{keepHistory=false}={}) {
     if (destroyed) return;
     if (next && next.id===page?.id && JSON.stringify(next.items)===JSON.stringify(page.items)) {
-      if (next.form!==page.form || next.key!==page.key || next.defaultHeaderBottom!==page.defaultHeaderBottom ||
-          JSON.stringify(next.headerStyles)!==JSON.stringify(page.headerStyles)) {
-        const {items,...metadata}=next;
-        page={...structuredClone(metadata),items:page.items};
+      const {items,...previous}=page;
+      const {items:nextItems,...metadata}=next;
+      if (JSON.stringify(previous)!==JSON.stringify(metadata)) {
+        page={...structuredClone(metadata),items};
         repaint();
       }
       return;
@@ -1203,7 +1225,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     applyItems([...page.items,...items],{onReplay});
     viewport.focus({preventScroll:true});
   }
-  return {show,flush,insertScores,dropPoint:event=>paper.contains(event.target)?getPoint(event):undefined,destroy(){
+  return {show,flush,insertScores,setContentScale(scale){
+    content.style.transform=scale===1?'':`scale(${scale})`;
+  },dropPoint:event=>paper.contains(event.target)?getPoint(event):undefined,destroy(){
     if (destroyed) return;
     flush();
     destroyed=true;

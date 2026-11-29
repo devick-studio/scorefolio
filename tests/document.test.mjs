@@ -383,13 +383,13 @@ test('개별 송폼과 곡 전체 송폼을 구분한다',()=>{
   assert.deepEqual(d.pages.map(p=>p.form),['A → B','C','']);
 });
 
-test('여백을 다시 조정해도 원본 연결 마킹은 움직이지 않고 절대 위치 변환이 누적되지 않는다', async()=>{
-  const {setPageMargin}=await import('../domain/document.mjs');
-  const [p]=sourcePages(createEntry('곡','blob'),[{width:500,height:600}]);
-  p.items.push({id:'m',kind:'highlight',parentId:p.items[0].id,points:[[2,5],[8,6]],size:2});
-  p.items.push({id:'s',kind:'text',x:18,y:25,size:18});
-  const initial=structuredClone(p);
-  setPageMargin(p,10);assert.ok(p.items[0].w<initial.items[0].w);assert.deepEqual(p.items[1],initial.items[1]);
-  setPageMargin(p,0);assert.ok(Math.abs(p.items[2].y-25)<1e-8);assert.ok(Math.abs(p.items[0].w-initial.items[0].w)<1e-8);
-  assert.throws(()=>setPageMargin(p,300));
+test('악보집 여백은 절대 mm 값을 사용하고 전체 페이지 비율을 보존한다', async()=>{
+  const {bookPageLayout,A4}=await import('../domain/geometry.mjs');
+  const normal=bookPageLayout(0);
+  assert.deepEqual(normal,{scale:1,x:0,y:0});
+  const {x,y,scale}=bookPageLayout(12.5);
+  assert.ok(Math.abs(x-12.5*72/25.4)<1e-9);
+  assert.ok(Math.abs((A4.width-2*x)/A4.width-scale)<1e-9);
+  assert.ok(Math.abs((A4.height-2*y)/A4.height-scale)<1e-9);
+  for(const invalid of [-1,61,Infinity,NaN])assert.throws(()=>bookPageLayout(invalid),/여백/);
 });

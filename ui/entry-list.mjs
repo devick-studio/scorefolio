@@ -1,9 +1,10 @@
 import {button,el,handle} from './controls.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
+import {pageDragType} from './page-list.mjs';
 
 const dragType='application/x-scorefolio-entry';
 
-export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemove,onUndo,canSwitch,onSwitch}) {
+export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemove,onUndo,canSwitch,onSwitch,canMovePages,onMovePages}) {
   const menu=el('div',null,'entry-menu');
   menu.id='entry-menu';menu.popover='auto';menu.setAttribute('role','menu');menu.setAttribute('aria-label','곡 작업');
   host.after(menu);
@@ -190,6 +191,32 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
     const boundary=position.index+Number(position.after),from=rows.findIndex(row=>row.entry.id===id);
     onMove(id,boundary-Number(from<boundary));
   });
+  const pageDropZone=host.closest('#song-import-zone');
+  let pageDropMarker;
+  function clearPageDrop(){
+    if(pageDropMarker)delete pageDropMarker.dataset.pageDrop;
+    pageDropMarker=null;
+  }
+  function isPageDrop(event){
+    return event.dataTransfer.types.includes(pageDragType)&&canMovePages();
+  }
+  pageDropZone.addEventListener('dragover',event=>{
+    if(!isPageDrop(event))return;
+    event.preventDefault();event.dataTransfer.dropEffect='move';
+    const target=rows[rowAt(event.target)]?.node??pageDropZone;
+    if(target===pageDropMarker)return;
+    clearPageDrop();pageDropMarker=target;target.dataset.pageDrop='';
+  });
+  pageDropZone.addEventListener('dragleave',event=>{
+    if(!pageDropZone.contains(event.relatedTarget))clearPageDrop();
+  });
+  window.addEventListener('dragend',clearPageDrop);
+  pageDropZone.addEventListener('drop',handle(event=>{
+    clearPageDrop();
+    if(!isPageDrop(event))return;
+    event.preventDefault();
+    return onMovePages(rows[rowAt(event.target)]?.entry);
+  }));
   function startRename(id){
     const row=rows.find(row=>row.entry.id===id);
     if(row)rename(row);

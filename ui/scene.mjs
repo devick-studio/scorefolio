@@ -1,16 +1,17 @@
 import * as pdfjs from '../node_modules/pdfjs-dist/build/pdf.mjs';
 import {
-  A4,
+  A4, bookPageLayout,
   FONTS,
   HEADER_FONT,
   headerStyle,
   headerBottom,
+  itemCrop,
+  itemMatrix,
   pageLabels,
   fontName,
   markStyle,
   partStampLayout,
   pageLayers,
-  scoreMatrix,
   sourceCrop,
   strokePoints
 } from '../domain/geometry.mjs';
@@ -247,23 +248,29 @@ export async function renderPage(svg, page, getAsset, options = {}) {
     if (options.signal?.aborted || pendingRender.get(svg) !== revision) return;
     const group = element('g');
     if (item.kind === 'highlight') group.style.mixBlendMode = 'multiply';
-    if (owner) group.setAttribute('transform', 'matrix(' + scoreMatrix(owner).join(' ') + ')');
+    if (owner) group.setAttribute('transform', 'matrix(' + itemMatrix(owner, item).join(' ') + ')');
     if (owner && item.kind !== 'part') {
-      if (!clips.has(owner.id)) {
-        const crop = sourceCrop(owner),
+      const key = item.anchor ? item : owner;
+      if (!clips.has(key)) {
+        const crop = itemCrop(owner, item),
           id = 'score-clip-' + ++nextClip;
         const clip = element('clipPath', { id, clipPathUnits: 'userSpaceOnUse' });
         clip.append(element('rect', { x: crop.x, y: crop.y, width: crop.w, height: crop.h }));
         defs.append(clip);
-        clips.set(owner.id, id);
+        clips.set(key, id);
       }
-      group.setAttribute('clip-path', 'url(#' + clips.get(owner.id) + ')');
+      group.setAttribute('clip-path', 'url(#' + clips.get(key) + ')');
     }
     if (item.id) group.dataset.id = item.id;
     group.append(await paintItem(item, getAsset, screenScale));
     fragment.append(group);
   }
   if (options.signal?.aborted || pendingRender.get(svg) !== revision) return;
-  svg.setAttribute('viewBox', '0 0 ' + A4.width + ' ' + A4.height);
-  svg.replaceChildren(fragment);
+  const {scale,x,y}=bookPageLayout(options.marginMm);
+  svg.setAttribute('viewBox', [-x/scale,-y/scale,A4.width/scale,A4.height/scale].join(' '));
+  if(scale===1)svg.replaceChildren(fragment);
+  else {
+    const content=element('svg',{width:A4.width,height:A4.height,overflow:'hidden'});
+    content.append(fragment);svg.replaceChildren(content);
+  }
 }

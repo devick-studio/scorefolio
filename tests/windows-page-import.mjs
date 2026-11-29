@@ -193,7 +193,8 @@ try {
   assert.equal(await transfer('drop','#modal button >> nth=0',second),0,'설정 대화상자에서는 파일을 읽지 않습니다.');
   await button('닫기').click();
   await button('펜').click();
-  await button('색상 선택').click();
+  await win.locator('#editor').getByRole('group',{name:'빠른 색상',exact:true})
+    .getByRole('button',{pressed:true}).click();
   const paletteButton='#editor .color-palette__popover:popover-open .color-palette__grid button >> nth=0';
   await transfer('dragenter',paletteButton,second);
   assert.ok(await songHint().isVisible());

@@ -1,5 +1,7 @@
-import { A4, inversePoint, markStyle, scoreMatrix, sourceCrop, strokePoints, transformPoint } from './geometry.mjs';
+import { A4, inversePoint, itemMatrix, markingScale, markStyle, sourceCrop, strokePoints, transformPoint } from './geometry.mjs';
 import {defaultPlacement} from './document.mjs';
+
+export { markingScale } from './geometry.mjs';
 
 const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
 const points=(item,convert)=>item.points.map(([x,y])=>{
@@ -7,12 +9,12 @@ const points=(item,convert)=>item.points.map(([x,y])=>{
   return [p.x,p.y];
 });
 
-export function localPoint(score,point) {
-  return score ? inversePoint(scoreMatrix(score),point.x,point.y) : point;
+export function localPoint(score,point,item) {
+  return score ? inversePoint(itemMatrix(score,item),point.x,point.y) : point;
 }
 
-export function pagePoint(score,point) {
-  return score ? transformPoint(scoreMatrix(score),point.x,point.y) : point;
+export function pagePoint(score,point,item) {
+  return score ? transformPoint(itemMatrix(score,item),point.x,point.y) : point;
 }
 
 export function scoreAt(items,point,proximity=0) {
@@ -101,7 +103,7 @@ export function resizeScore(score,handle,to,proportional) {
 export function resizeMask(item,parent,corner,to) {
   const east=corner.includes('e');
   const south=corner.includes('s');
-  const target=localPoint(parent,to);
+  const target=localPoint(parent,to,item);
   const min=4/markingScale(parent);
   const right=item.x+item.w;
   const bottom=item.y+item.h;
@@ -137,26 +139,26 @@ export function scoreOverlapsPage(score) {
     overlaps(-dx*s+dy*c,height+pageWidth*sin+pageHeight*cos);
 }
 
-export function markingScale(score) {
-  if (!score) return 1;
-  const crop=sourceCrop(score);
-  return Math.sqrt(score.w*score.h/(crop.w*crop.h));
-}
-
 export function canChangeParent(item,score) {
   if (!score || !['text','mask','part'].includes(item.kind)) return true;
-  const [a,b,c,d]=scoreMatrix(score);
+  const [a,b,c,d]=itemMatrix(score,item);
   const tolerance=Math.max(Math.abs(a),Math.abs(b),Math.abs(c),Math.abs(d))*1e-7;
   const zero=value=>Math.abs(value)<=tolerance;
   const unrotated=zero(b) && zero(c);
   if (item.kind==='mask') return unrotated || (zero(a) && zero(d));
-  return unrotated && a>0 && d>0 && zero(a-d);
+  // 새로 연결하는 마킹은 기준점을 두어 비균등 배율도 보정할 수 있다.
+  return unrotated && a>0 && d>0 && (!item.parentId || zero(a-d));
 }
 
 export function switchParent(item,previous,next) {
   if (item.parentId===(next?.id ?? null)) return item;
-  const convert=point=>localPoint(next,pagePoint(previous,point));
   const converted={...item,parentId:next?.id ?? null};
+  delete converted.anchor;
+  if (next) {
+    const point=item.points?.length?{x:item.points[0][0],y:item.points[0][1]}:item;
+    converted.anchor=localPoint(next,pagePoint(previous,point,item));
+  }
+  const convert=point=>localPoint(next,pagePoint(previous,point,item),converted);
   const size=item.kind==='mask'?item.size:markStyle(item).size;
   if (size!==undefined) converted.size=size*markingScale(previous)/markingScale(next);
   if (item.points?.length) {
@@ -187,6 +189,7 @@ export function moveItem(item,parent,from,to) {
   const dx=last.x-first.x;
   const dy=last.y-first.y;
   const translate=({x,y})=>({x:x+dx,y:y+dy});
+  if (item.anchor) return {...item,anchor:translate(item.anchor)};
   if (item.points?.length) return {...item,points:points(item,translate)};
   return {...item,...translate(item)};
 }
@@ -243,13 +246,27 @@ export function stampPoints(kind,from,to) {
   return [start,end,tip(-Math.PI/6),end,tip(Math.PI/6)];
 }
 
+export function stampKind(item) {
+  if (item?.kind!=='line') return undefined;
+  // 기존 기호는 경로만 저장한다. 화살표는 두 번째와 네 번째 점이 같은 끝점이다.
+  const path=strokePoints(item);
+  if (path.length===2) return 'slash';
+  if (path.length===5) {
+    const [,tip,,returnToTip]=path;
+    return tip[0]===returnToTip[0] && tip[1]===returnToTip[1]?'arrow':'cross';
+  }
+}
+
 export function editorHistory() {
   const past=[];
   const future=[];
   function replay(from,to,items,direction){
     if(!from.length)return items;
     const step=from.at(-1);
-    step.onReplay?.(direction);
+    if(step.onReplay?.(direction)===false&&direction==='redo'){
+      future.length=0;
+      return items;
+    }
     from.pop();
     to.push({items,onReplay:step.onReplay});
     return step.items;

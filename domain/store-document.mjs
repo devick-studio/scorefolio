@@ -1,5 +1,5 @@
 import { checkVersionFields } from './library-metadata.mjs';
-import { A4, sourceCrop, validPartText } from './geometry.mjs';
+import { A4, bookPageLayout, sourceCrop, validPartText } from './geometry.mjs';
 
 const idPresent = id => typeof id === 'string' && id.length > 0;
 const positive = number => Number.isFinite(number) && number > 0;
@@ -19,6 +19,8 @@ function validScore(item) {
 }
 
 function validMark(item) {
+  if (item.anchor !== undefined &&
+      !(item.parentId && item.anchor && Number.isFinite(item.anchor.x) && Number.isFinite(item.anchor.y))) return false;
   if (item.size != null && !positive(item.size)) return false;
   if (item.opacity != null && !(Number.isFinite(item.opacity) && item.opacity >= 0 && item.opacity <= 1)) return false;
   if (item.color != null && !(typeof item.color === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(item.color))) return false;
@@ -44,6 +46,7 @@ function requireValue(condition) {
 
 export function checkDocument(doc, {libraryVersion=false,legacy=false}={}) {
   requireValue(doc && idPresent(doc.id) && Array.isArray(doc.entries) && Array.isArray(doc.pages));
+  if (doc.marginMm !== undefined) bookPageLayout(doc.marginMm);
   if (doc.folderId != null && !idPresent(doc.folderId)) throw new Error('악보집 폴더를 확인해 주세요.');
   if (doc.labels !== undefined && !validTags(doc.labels)) throw new Error('악보집 라벨은 문자열 목록이어야 합니다.');
   const entries = new Map();

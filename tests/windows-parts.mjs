@@ -7,7 +7,6 @@ import {_electron as electron} from 'playwright-core';
 import {PDFDocument, StandardFonts} from 'pdf-lib';
 import {getDocument} from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {A4} from '../domain/geometry.mjs';
-import {pagePoint} from '../domain/editor.mjs';
 
 const dir=await mkdtemp(join(tmpdir(),'scorefolio-parts-'));
 const source=join(dir,'아침의 노래.pdf');
@@ -90,11 +89,13 @@ try {
   const score=await win.evaluate(async()=> (await window.folio.loadDraft()).pages[0].items[0]);
   const labels=['V','P','C','B'];
   const styles=['outline','plain','filled','outline'];
+  const locations=[];
   for(const [i,text] of labels.entries()){
     await choice(text).click();
     await style(styles[i]).click();
     const x=i===0?score.x-10:score.x+2;
     const y=score.y+(145+i*95)*score.h/610;
+    locations.push({x,y});
     await place(text,x,y);
   }
   await button('악보집 저장').click();
@@ -128,8 +129,8 @@ try {
   try {
     assert.equal(pdf.numPages,1);
     const content=await (await pdf.getPage(1)).getTextContent();
-    for(const part of parts){
-      const {x,y}=pagePoint(score,part);
+    for(const [index,part] of parts.entries()){
+      const {x,y}=locations[index];
       const atStamp=content.items.some(item=>{
         if(item.str!==part.text)return false;
         const [left,baseline]=item.transform.slice(4);

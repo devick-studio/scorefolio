@@ -17,7 +17,7 @@ import {
 } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import {
-  A4,
+  A4, bookPageLayout,
   FONTS,
   HEADER_FONT,
   headerStyle,
@@ -26,8 +26,8 @@ import {
   markStyle,
   partStampLayout,
   pageLayers,
-  scoreMatrix,
-  sourceCrop,
+  itemMatrix,
+  itemCrop,
   strokePoints
 } from '../domain/geometry.mjs';
 
@@ -271,7 +271,8 @@ async function paintMark(page, item, getFont) {
   });
 }
 
-export async function exportPdf(pages, getAsset) {
+export async function exportPdf(pages, getAsset, marginMm=0) {
+  const {scale,x,y}=bookPageLayout(marginMm);
   if (!pages.length) throw new Error('내보낼 페이지가 없습니다.');
   const doc = await PDFDocument.create(),
     assets = new Map(),
@@ -311,7 +312,8 @@ export async function exportPdf(pages, getAsset) {
   }
   for (const scene of pages) {
     const page = doc.addPage([A4.width, A4.height]);
-    page.pushOperators(matrix(1, 0, 0, -1, 0, A4.height));
+    page.pushOperators(matrix(scale, 0, 0, -scale, x, A4.height-y));
+    if(scale!==1)page.pushOperators(rectangle(0,0,A4.width,A4.height),clip(),endPath());
     for (const part of ['form', 'key']) {
       if (scene[part]) await getFont(headerStyle(scene, part).font);
     }
@@ -319,9 +321,9 @@ export async function exportPdf(pages, getAsset) {
     for (const { item, owner } of pageLayers(scene, labels)) {
       page.pushOperators(pushGraphicsState());
       if (owner) {
-        page.pushOperators(matrix(...scoreMatrix(owner)));
+        page.pushOperators(matrix(...itemMatrix(owner, item)));
         if (item.kind !== 'part') {
-          const crop = sourceCrop(owner);
+          const crop = itemCrop(owner, item);
           page.pushOperators(rectangle(crop.x, crop.y, crop.w, crop.h), clip(), endPath());
         }
       }

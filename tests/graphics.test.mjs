@@ -34,6 +34,27 @@ const marking = {
   opacity: 0.5
 };
 
+test('악보집 PDF 여백은 모든 장의 원본 좌표를 동일하게 축소하고 가운데에 맞춘다',async()=>{
+  const pages=[{form:'A',items:[]},{items:[{kind:'text',text:'B',size:18,x:60,y:180}]}];
+  async function positions(mm) {
+    const loading=getDocument({data:await exportPdf(pages,()=>{},mm)});
+    const pdf=await loading.promise;
+    try {
+      return await Promise.all([1,2].map(async n=>{
+        const items=(await (await pdf.getPage(n)).getTextContent()).items;
+        return items.find(item=>item.str===['A','B'][n-1]).transform;
+      }));
+    } finally {await loading.destroy();}
+  }
+  const original=await positions(0), inset=await positions(18);
+  const scale=1-2*(18*72/25.4)/595.28;
+  for(const [i,t] of original.entries()){
+    assert.ok(Math.abs(inset[i][0]-t[0]*scale)<0.001);
+    assert.ok(Math.abs(inset[i][4]-(595.28/2+(t[4]-595.28/2)*scale))<0.001);
+    assert.ok(Math.abs(inset[i][5]-(841.89/2+(t[5]-841.89/2)*scale))<0.001);
+  }
+});
+
 test('송폼과 표시 키의 서로 다른 글꼴·크기·색을 PDF에 보존한다', async () => {
   const scene = { items: [], form: '후렴', key: 'D♭', headerStyles: {
     form: { font: '나눔명조', size: 32, color: '#cc0000' },
@@ -91,6 +112,31 @@ test('형광펜의 획과 점은 출력 PDF의 검은 악보 잉크를 보존한
     assert.deepEqual(pixel(22,50),[0,0,0]);
     assert.ok(pixel(55,30)[2]<100);
     assert.ok(pixel(22,70)[0]>150);
+  } finally {await pdf.loadingTask.destroy();}
+});
+
+test('PDF로 출력한 새 연결 마킹은 악보 위치를 따르고 글자 비율과 자르기 경계를 보존한다',async()=>{
+  const source={...score,x:100,y:100,w:200,h:100,nativeWidth:100,nativeHeight:100,crop:{x:0,y:0,w:100,h:100}};
+  const text={kind:'text',x:0,y:0,text:'비율 유지',size:20/Math.SQRT2};
+  const items=[source,{...text,anchor:{x:20,y:30},parentId:source.id},
+    {...text,x:140,y:230,size:20},
+    {kind:'pen',parentId:source.id,anchor:{x:90,y:85},points:[[0,0],[40,0]],size:5,color:'#ff0000'}];
+  const raster=createCanvas(100,100);
+  const context=raster.getContext('2d');
+  context.fillStyle='white';
+  context.fillRect(0,0,100,100);
+  const bytes=await exportPdf([{items}],async()=>({bytes:raster.toBuffer('image/png'),mime:'image/png'}));
+  const pdf=await getDocument({data:bytes}).promise;
+  try {
+    const page=await pdf.getPage(1);
+    const [linked,free]=(await page.getTextContent()).items.filter(item=>item.str===text.text);
+    assert.ok(Math.abs(linked.transform[4]-140)<0.01);
+    assert.ok(Math.abs(linked.height-free.height)<0.01 && Math.abs(linked.width-free.width)<0.01);
+    const ctx=createCanvas(596,842).getContext('2d');
+    await page.render({canvasContext:ctx,viewport:page.getViewport({scale:1})}).promise;
+    const pixel=x=>[...ctx.getImageData(x,185,1,1).data].slice(0,3);
+    assert.deepEqual(pixel(295),[255,0,0]);
+    assert.deepEqual(pixel(302),[255,255,255]);
   } finally {await pdf.loadingTask.destroy();}
 });
 

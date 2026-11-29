@@ -1,6 +1,14 @@
 export const A4 = Object.freeze({ width: 595.28, height: 841.89 });
 export const MAX_HEADER_BOTTOM = A4.height - 96;
 
+export function bookPageLayout(millimetres=0) {
+  if (!Number.isFinite(millimetres) || millimetres<0 || millimetres>60)
+    throw new Error('악보집 여백은 0~60 mm로 입력하세요.');
+  const x=millimetres*72/25.4;
+  const scale=1-2*x/A4.width;
+  return {scale,x,y:A4.height*(1-scale)/2};
+}
+
 export function sourceCrop(score) {
   return score.crop ?? { x: 0, y: 0, w: score.nativeWidth, h: score.nativeHeight };
 }
@@ -29,6 +37,33 @@ export function transformPoint([a, b, c, d, e, f], x, y) {
 export function inversePoint([a, b, c, d, e, f], x, y) {
   const det = a * d - b * c;
   return { x: (d * (x - e) - c * (y - f)) / det, y: (a * (y - f) - b * (x - e)) / det };
+}
+
+export function markingScale(score) {
+  if (!score) return 1;
+  const crop = sourceCrop(score);
+  return Math.sqrt(score.w * score.h / (crop.w * crop.h));
+}
+
+export function itemMatrix(score, item) {
+  const matrix = scoreMatrix(score);
+  if (!item?.anchor) return matrix;
+  // 기준점은 악보의 원본 위치에 고정하고, 마킹 자체에는 회전과 균일 배율을 적용한다.
+  const { x, y } = transformPoint(matrix, item.anchor.x, item.anchor.y);
+  const [a, b] = matrix;
+  const scale = markingScale(score) / Math.hypot(a, b);
+  return [a * scale, b * scale, -b * scale, a * scale, x, y];
+}
+
+export function itemCrop(score, item) {
+  const crop = sourceCrop(score);
+  if (!item.anchor) return crop;
+  const scale = markingScale(score);
+  const sx = score.w / crop.w / scale, sy = score.h / crop.h / scale;
+  return {
+    x: (crop.x - item.anchor.x) * sx, y: (crop.y - item.anchor.y) * sy,
+    w: crop.w * sx, h: crop.h * sy
+  };
 }
 
 export const HEADER_FONT = '나눔고딕 굵게';

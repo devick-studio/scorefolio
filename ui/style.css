@@ -104,7 +104,7 @@ label.field :is(input,select,textarea) { font-size: 14px; font-weight: 400; colo
 .outline .stack { margin: 12px 0 24px; display: grid; gap: 5px; }
 .list-btn { display: block; text-align: left; width: 100%; margin: 3px 0; padding: 7px; }
 .list-btn.current { background: var(--accent-surface); color: var(--accent-ink); border-inline-start: 3px solid var(--accent); padding-inline-start: 5px; }
-#pages { position: relative; display: grid; gap: 5px; padding-block-end: 12px; }
+#pages { position: relative; display: grid; gap: 5px; padding-block: 4px 12px; }
 #pages:empty::before { content: "파일을 놓아 페이지 추가"; color: var(--muted); }
 #pages:focus-visible { outline: 2px solid var(--accent); }
 .page-thumb { position: relative; display: grid; grid-template-columns: 32px 1fr; align-items: start; margin: 0; user-select: none; }

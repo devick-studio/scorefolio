@@ -553,7 +553,8 @@ test('저장할 수 없는 마킹의 종류와 좌표, 점 목록 및 스타일�
     {kind:'line',x:1,y:2,h:Infinity}, {kind:'pen',points:[[1,2],[3]]},
     {kind:'highlight',points:[[null,0]]}, {kind:'line',points:'1,2'},
     {kind:'pen',points:[]}, {kind:'text',x:0,y:0,opacity:2},
-    {kind:'text',x:0,y:0,color:'#nope'}, {kind:'pen',points:[[0,0]],size:-1}
+    {kind:'text',x:0,y:0,color:'#nope'}, {kind:'pen',points:[[0,0]],size:-1},
+    {kind:'text',x:0,y:0,anchor:{x:2,y:3}}, {kind:'text',parentId:'score',x:0,y:0,anchor:{x:2}}
   ]) {
     const invalid=structuredClone(doc);
     invalid.pages[0].items.push({id:'mark',...mark});
@@ -598,7 +599,7 @@ test('원본 전체·음수 페이지 좌표·한 점 펜과 역방향 선을 �
   delete score.angle;
   score.x=-10;
   doc.pages[0].items.push(
-    {id:'dot',kind:'pen',parentId:'score',points:[[3,4]],opacity:0,size:2},
+    {id:'dot',kind:'pen',parentId:'score',anchor:{x:3,y:4},points:[[0,0]],opacity:0,size:2},
     {id:'back',kind:'line',x:9,y:10,w:-5,h:-1,color:'#abc'},
     {id:'cover',kind:'mask',x:-2,y:-1,w:3,h:1}
   );
