@@ -208,7 +208,8 @@ try {
   const date='2024-12-01';
   await field('날짜').fill(date);
   await save(date+' 악보집');
-  await btn('새 페이지').click();
+  await win.locator('#pages').press('Shift+F10');
+  await win.getByRole('menuitem',{name:'새 페이지 추가',exact:true}).click();
   await status.getByText('초안 자동 저장됨',{exact:true}).waitFor();
   await save(date+' 악보집');
   await btn('PDF 내보내기').click();

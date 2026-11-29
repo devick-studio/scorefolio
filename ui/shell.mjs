@@ -39,7 +39,8 @@ const pageList=mountPageList($('pages'),{sequence,getAsset,onError:status,
     if(id===pageId&&sequence.selected.has(id))return;
     editor.flush();sequence.context(id);
     pageId=sequence.pageId;entryId=sequence.entryId;drawSelection();drawPage();
-  },onAction:editSequence,insertPage:addBlankPage,managePages:pageActions});
+  },onAction:editSequence,insertPage:addBlankPage,managePages:pageActions,
+  canMovePages:()=>songPagesToMove().length>0,onMovePages:movePagesToEntry});
 function editSequence(action){
   editor.flush();
   if(action()){
@@ -813,7 +814,7 @@ function enableWorkspace(){
   });
   for(const [id,fn] of Object.entries({create,save,'add-song':()=>pickFiles(),'blank-song':()=>{
     $('song-add-options').hidePopover();return addBlankSong();
-  },'new-page':()=>addBlankPage(),
+  },
     'back-to-books':backToBooks,'page-actions':pageActions,chords,settings}))$(id).onclick=handle(fn);
   const workspace=$('workspace'),songZone=$('song-import-zone'),pagesZone=$('pages'),
     pageZone=$('editor').querySelector('.score-editor__viewport');

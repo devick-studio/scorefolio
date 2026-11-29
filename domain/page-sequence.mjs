@@ -5,6 +5,8 @@ const ids=items=>items.map(item=>item.id);
 const sameOrder=(a,b)=>a.length===b.length && a.every((id,i)=>id===b[i]);
 const scores=page=>page.items.filter(item=>item.kind==='score');
 const owners=page=>({entryId:page.entryId,shared:page.shared,scores:new Map(scores(page).map(item=>[item.id,item.entryId]))});
+const onlyOwnedBy=(page,id)=>!page.shared&&(!page.entryId||page.entryId===id)&&
+  pageHasEntry(page,id)&&scores(page).every(item=>item.entryId===id);
 
 function setOptional(target,key,value) {
   if(value===undefined)delete target[key];
@@ -110,6 +112,10 @@ export class PageSequence {
     return true;
   }
 
+  canChangeEntry(entry) {
+    return this.doc.pages.some(page=>page.kind!=='cover'&&this.selected.has(page.id)&&!onlyOwnedBy(page,entry.id));
+  }
+
   moveToEntry(entry,{create=false}={}) {
     const moving=this.doc.pages.filter(page=>page.kind!=='cover'&&this.selected.has(page.id));
     if(!moving.length)return false;
@@ -127,8 +133,7 @@ export class PageSequence {
       }
     }
     kept.splice(position,0,...moving.map(next));
-    if(!create&&sameOrder(ids(kept),this.#order)&&moving.every(page=>
-      !page.shared&&(!page.entryId||page.entryId===id)&&pageHasEntry(page,id)&&scores(page).every(item=>item.entryId===id)))return false;
+    if(!create&&sameOrder(ids(kept),this.#order)&&moving.every(page=>onlyOwnedBy(page,id)))return false;
     let created=entry;
     this.#history.record(this.#snapshot(),direction=>{
       const undo=direction==='undo';

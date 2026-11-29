@@ -105,15 +105,16 @@ label.field :is(input,select,textarea) { font-size: 14px; font-weight: 400; colo
 .list-btn { display: block; text-align: left; width: 100%; margin: 3px 0; padding: 7px; }
 .list-btn.current { background: var(--accent-surface); color: var(--accent-ink); border-inline-start: 3px solid var(--accent); padding-inline-start: 5px; }
 #pages { position: relative; display: grid; gap: 5px; padding-block: 4px 12px; }
-#pages:empty::before { content: "파일을 놓아 페이지 추가"; color: var(--muted); }
+#pages:empty::before { content: "우클릭해 새 페이지를 추가하거나 파일을 놓으세요"; color: var(--muted); }
 #pages:focus-visible { outline: 2px solid var(--accent); }
 .page-thumb { position: relative; display: grid; grid-template-columns: 32px 1fr; align-items: start; margin: 0; user-select: none; }
+.page-thumb[data-owner-boundary] { margin-top: 9px; }
 .page-thumb svg { width: min(100%, 90px); aspect-ratio: 595.28 / 841.89; justify-self: center; background: white; border: 1px solid var(--line); pointer-events: none; }
 .page-thumb[aria-current=page] svg { outline: 2px solid var(--accent); }
 :is(#pages,.page-thumb)[data-drop]::after { content: ""; position: absolute; inset-inline: 0; height: 3px; background: var(--accent); pointer-events: none; }
 #pages[data-drop]::after { bottom: 3px; }
-.page-thumb[data-drop=before]::after { top: -4px; }
-.page-thumb[data-drop=after]::after { bottom: -4px; }
+.page-thumb[data-drop=before]::after { top: -5px; }
+.page-thumb[data-drop=after]::after { bottom: -5px; }
 .editing { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #editor { display: flex; flex: 1; min-height: 0; }
 #editor>.score-editor { flex: 1; height: auto; }

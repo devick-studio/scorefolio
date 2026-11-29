@@ -6,7 +6,7 @@ import test from 'node:test';
 import {_electron as electron} from 'playwright-core';
 import {createCover,createEntry,emptyPage,newService,sourcePages} from '../domain/document.mjs';
 
-async function withBook(run){
+async function withBook(run,configure=()=>{}){
   const dir=await mkdtemp(join(tmpdir(),'scorefolio-page-actions-'));
   const env={...process.env,SCOREFOLIO_DATA_DIR:dir};
   delete env.ELECTRON_RUN_AS_NODE;
@@ -29,6 +29,7 @@ async function withBook(run){
     doc.entries.push(first,second);
     doc.pages.push(createCover(doc),...sourcePages(first,[{width:60,height:90},{width:60,height:90}]),{...emptyPage(),shared:true});
     const [cover,a,b,blank]=doc.pages.map(page=>page.id);
+    configure(doc,asset.id);
     await win.evaluate(doc=>window.folio.saveService(doc),doc);
     await win.reload();
     await win.getByRole('status').filter({hasText:'준비됨'}).waitFor();
@@ -176,9 +177,9 @@ test('페이지 목록의 빈 행간과 목록 끝에 해당 위치로 빈 장�
   for(const [edge,next,index] of [[b,blank,3],[null,cover,0],[blank,null,4]]){
     const y=await gap(edge,next);
     await pages.click({button:'right',position:{x:8,y}});
-    await menu('여기에 새 페이지 추가').waitFor();
+    await menu('새 페이지 추가').waitFor();
     assert.deepEqual(await selected(),[a]);
-    await menu('여기에 새 페이지 추가').click();
+    await menu('새 페이지 추가').click();
     const expected=[cover,a,b,blank];
     expected.splice(index,0,await current());
     assert.deepEqual(await order(),expected);
@@ -206,4 +207,89 @@ test('병합을 취소한 뒤 복원한 장에 그린 펜을 페이지 다시 �
   await page(a).press('Control+y');
   assert.deepEqual(await order(),[cover,a,b,blank]);
   assert.deepEqual((await draft()).pages.find(item=>item.id===a).items.at(-1),pen);
+}));
+
+test('페이지 메뉴에서 표지를 빼고 기존 곡으로 이동한 장의 소속과 순서를 되돌린다',()=>withBook(async ({win,button,menu,second,cover,a,b,blank,page,order,selected,draft})=>{
+  await page(cover).press('Shift+F10');
+  assert.equal(await menu('새 곡으로 만들기').isDisabled(),true);
+  assert.equal(await menu('기존 곡으로 이동').isDisabled(),true);
+  await win.keyboard.press('Escape');
+  await button('1. 첫 곡').click();
+  await page(cover).click({modifiers:['Control']});
+  await page(b).press('Shift+F10');
+  await menu('기존 곡으로 이동').press('ArrowRight');
+  const destination=menu('2. 빈 곡');
+  await destination.waitFor();
+  assert.equal(await menu('1. 첫 곡').count(),0);
+  assert.equal(await destination.evaluate(node=>node===document.activeElement),true);
+  await win.keyboard.press('Escape');
+  assert.equal(await menu('기존 곡으로 이동').evaluate(node=>node===document.activeElement),true);
+  await win.keyboard.press('Enter');
+  await win.keyboard.press('Home');
+  await win.keyboard.press('ArrowDown');
+  await win.keyboard.press('Enter');
+  assert.deepEqual(await order(),[cover,blank,a,b]);
+  assert.deepEqual(await selected(),[a,b]);
+  await win.waitForFunction(async id=>(await window.folio.loadDraft())?.pages.at(-1).entryId===id,second.id);
+  assert.deepEqual((await draft()).pages.slice(2).map(page=>page.items[0].entryId),[second.id,second.id]);
+  await win.keyboard.press('Control+z');
+  assert.deepEqual(await order(),[cover,a,b,blank]);
+  assert.deepEqual(await selected(),[cover,a,b]);
+}));
+
+test('곡이 없는 악보집에서 캔버스 메뉴로 새 곡을 만든다',()=>withBook(async ({win,button,menu,blank,page,draft})=>{
+  await page(blank).click();
+  await win.locator('.score-editor__art').click({button:'right',position:{x:5,y:5}});
+  assert.equal(await menu('기존 곡으로 이동').isDisabled(),true);
+  await menu('새 곡으로 만들기').click();
+  await button('1. 제목 없는 곡').waitFor();
+  await win.waitForFunction(async()=>Boolean((await window.folio.loadDraft())?.entries.length));
+  const saved=await draft();
+  assert.equal(saved.pages[0].entryId,saved.entries[0].id);
+  assert.equal(saved.pages[0].shared,undefined);
+},doc=>{doc.entries=[];doc.pages=doc.pages.slice(-1);}));
+
+test('키보드로 빈 페이지 목록에 새 장을 삽입한다',()=>withBook(async ({win,button,menu,order})=>{
+  await button('곡 추가 옵션').focus();
+  await win.keyboard.press('Tab');
+  assert.equal(await win.locator('#pages').evaluate(node=>node===document.activeElement),true);
+  await win.keyboard.press('Shift+F10');
+  assert.equal(await menu('새 페이지 추가').evaluate(node=>node===document.activeElement),true);
+  await win.keyboard.press('Enter');
+  assert.equal((await order()).length,1);
+},doc=>{doc.entries=[];doc.pages=[];}));
+
+test('메들리와 공용 장을 함께 옮겨 악보에 걸린 곡 소속을 통일한다',()=>withBook(async ({win,menu,first,b,blank,page,selected,draft})=>{
+  await page(b).click();
+  await page(blank).click({modifiers:['Control']});
+  await page(b).click({button:'right'});
+  await menu('기존 곡으로 이동').click();
+  await menu('1. 첫 곡').click();
+  assert.deepEqual(await selected(),[b,blank]);
+  await win.waitForFunction(async id=>(await window.folio.loadDraft())?.pages.at(-1).entryId===id,first.id);
+  const pages=(await draft()).pages.slice(-2);
+  assert.deepEqual(pages.map(page=>page.entryId),[first.id,first.id]);
+  assert.deepEqual(pages[0].items.map(item=>item.entryId),[first.id,first.id]);
+  assert.equal(pages[1].shared,undefined);
+},doc=>doc.pages[2].items.push(...sourcePages(doc.entries[1],[{width:60,height:90}])[0].items)));
+
+test('많은 대상 곡을 스크롤하고 키보드로 마지막 곡을 선택한다',()=>withBook(async ({win,menu,blank,page,draft})=>{
+  await page(blank).press('Shift+F10');
+  await menu('기존 곡으로 이동').press('Enter');
+  await win.keyboard.press('End');
+  const destination=menu('42. 추가 곡 40');
+  assert.equal(await destination.evaluate(node=>{
+    const menu=node.closest('[role=menu]');
+    const bounds=node.getBoundingClientRect();
+    return node===document.activeElement&&menu.scrollTop>0&&bounds.bottom<=innerHeight;
+  }),true);
+  await win.keyboard.press('Enter');
+  await win.waitForFunction(async()=>{
+    const doc=await window.folio.loadDraft();
+    return doc?.pages.at(-1).entryId===doc?.entries.at(-1).id;
+  });
+  const saved=await draft();
+  assert.equal(saved.pages.at(-1).entryId,saved.entries[41].id);
+},(doc,assetId)=>{
+  for(let i=1;i<=40;i++)doc.entries.push(createEntry('추가 곡 '+i,assetId));
 }));

@@ -28,6 +28,8 @@
 .entry-menu { position: fixed; inset: auto; margin: 0; padding: 4px; color: var(--ink); background: var(--paper); border: 1px solid var(--control-line); border-radius: 7px; }
 .entry-menu:popover-open { display: grid; }
 .entry-menu button { border: 0; text-align: start; }
+#page-menu { max-height: calc(100dvh - 8px); max-width: calc(100dvw - 8px); overflow: auto; }
+#page-menu button { min-width: 0; overflow-wrap: anywhere; }
 .entry-version-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; font-weight: 400; }
 .version-picker { display: grid; grid-template-columns: minmax(0,1fr) minmax(100px,30%); gap: 12px 16px; align-items: start; }
 .version-picker .field { margin: 0; }

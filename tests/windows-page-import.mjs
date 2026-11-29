@@ -79,12 +79,12 @@ try {
       }
       const options={bubbles:true,cancelable:true};
       const box=node.getBoundingClientRect();
-      const clientX=box.x+box.width*.36;
-      const clientY=point==='below'?box.bottom+2:box.y+box.height*point;
+      const clientX=point.x??box.x+box.width*.36;
+      const clientY=point.y??(point==='below'?box.bottom+2:box.y+box.height*point);
       const incoming=event!=='paste'?new DragEvent(event,{...options,dataTransfer:data,
         clientX,clientY})
         :new ClipboardEvent('paste',{...options,clipboardData:data});
-      const receiver=point==='below'?document.elementFromPoint(clientX,clientY):node;
+      const receiver=point==='below'||point.x!==undefined?document.elementFromPoint(clientX,clientY):node;
       if (receiver.dispatchEvent(incoming) && !['dragleave','paste'].includes(event)) throw new Error('파일 가져오기 이벤트가 처리되지 않았습니다.');
       return filesRead;
     },{event,point,selection});
@@ -95,8 +95,21 @@ try {
   const listHint=()=>win.locator('#pages-drop-hint');
   const thumb=id=>'#pages button[data-page-id="'+id+'"]';
   const marker=()=>win.locator('#pages [data-drop]');
+  const gap=async (before,after)=>{
+    await win.locator(thumb(before)).scrollIntoViewIfNeeded();
+    await win.locator(thumb(after)).scrollIntoViewIfNeeded();
+    const upper=await win.locator(thumb(before)).boundingBox();
+    const lower=await win.locator(thumb(after)).boundingBox();
+    const top=upper.y+upper.height,height=lower.y-top;
+    return {height,at:ratio=>({x:upper.x+upper.width*.36,y:top+height*ratio})};
+  };
+  async function addInGap(before,after,ratio) {
+    const {x,y}=(await gap(before,after)).at(ratio);
+    await win.mouse.click(x,y,{button:'right'});
+    await win.getByRole('menuitem',{name:'새 페이지 추가',exact:true}).click();
+  }
   async function expectListHint(target,point,owner,id,side) {
-    await win.locator(target).scrollIntoViewIfNeeded();
+    if(point.x===undefined)await win.locator(target).scrollIntoViewIfNeeded();
     await transferAt('dragover',target,point,first,second);
     assert.ok(await listHint().isVisible());
     assert.ok((await listHint().textContent()).includes(owner));
@@ -161,13 +174,62 @@ try {
   const following=record.pages.slice(1).map(page=>page.id);
 
   await selectPage(initial.id);
-  await button('새 페이지').click();
+  await addInGap(initial.id,following[0],.2);
   record=await draft(record=>record.pages.length===5);
   const added=record.pages[1];
   assert.deepEqual(await pageOrder(),[initial.id,added.id,...following]);
   assert.equal(await current(),added.id);
   assert.equal(added.entryId,owner.id);
   assert.deepEqual(added.items,[]);
+
+  const sameSongGap=await gap(initial.id,added.id);
+  await expectListHint(thumb(added.id),.25,owner.title,initial.id,'after');
+  await expectListHint(thumb(initial.id),.75,owner.title,initial.id,'after');
+  await expectListHint('#pages',sameSongGap.at(.2),owner.title,initial.id,'after');
+  await expectListHint('#pages',sameSongGap.at(.8),owner.title,initial.id,'after');
+  await transferAt('drop','#pages',sameSongGap.at(.8),third);
+  let temporary=await draft(next=>next.pages.length===6);
+  assert.deepEqual(temporary.pages.filter((_,index)=>index!==1),record.pages);
+  assert.equal(temporary.pages[1].entryId,owner.id);
+  await win.locator(thumb(temporary.pages[1].id)).press('Control+z');
+  await draft(next=>next.pages.length===5);
+
+  const firstFileSong=record.entries[1],differentSongGap=await gap(added.id,following[0]);
+  assert.ok(differentSongGap.height>=sameSongGap.height+5,'서로 다른 곡 사이에 양쪽 삽입 위치를 고를 공간이 생깁니다.');
+  await expectListHint('#pages',differentSongGap.at(.2),owner.title,added.id,'after');
+  await expectListHint('#pages',differentSongGap.at(.8),firstFileSong.title,following[0],'before');
+  await transferAt('drop','#pages',differentSongGap.at(.8),third);
+  temporary=await draft(next=>next.pages.length===6);
+  assert.deepEqual(temporary.pages.filter((_,index)=>index!==2),record.pages);
+  assert.equal(temporary.pages[2].entryId,firstFileSong.id);
+  assert.equal(temporary.pages[2].items[0].nativeWidth,100);
+  await win.locator(thumb(temporary.pages[2].id)).press('Control+z');
+  await draft(next=>next.pages.length===5);
+
+  await addInGap(added.id,following[0],.8);
+  temporary=await draft(next=>next.pages.length===6);
+  assert.equal(temporary.pages[2].entryId,firstFileSong.id);
+  assert.deepEqual(temporary.pages[2].items,[]);
+  await win.locator(thumb(temporary.pages[2].id)).press('Control+z');
+  await draft(next=>next.pages.length===5);
+
+  await selectPage(initial.id);
+  const startDrag=await win.locator(thumb(initial.id)).boundingBox();
+  const endDrag=(await gap(added.id,following[0])).at(.8);
+  await win.mouse.move(startDrag.x+18,startDrag.y+16);
+  await win.mouse.down();
+  try {
+    await win.mouse.move(endDrag.x,endDrag.y,{steps:12});
+    await win.mouse.move(endDrag.x+1,endDrag.y);
+    assert.equal(await marker().getAttribute('data-page-id'),following[0]);
+    assert.equal(await marker().getAttribute('data-drop'),'before');
+  } finally {
+    await win.mouse.up();
+  }
+  temporary=await draft(next=>next.pages[0]?.id===added.id);
+  assert.deepEqual(temporary.pages,[added,initial,...record.pages.slice(2)]);
+  await win.locator(thumb(initial.id)).press('Control+z');
+  await draft(next=>next.pages[0]?.id===initial.id);
 
   await selectPage(initial.id);
   assert.equal(await button('현재 페이지에 파일 삽입').isVisible(),false,'현재 페이지 삽입 버튼을 표시하지 않습니다.');
@@ -390,6 +452,8 @@ try {
   assert.deepEqual(standalone.entries,[]);
   assert.deepEqual(standalone.pages.map(page=>[page.shared,page.items[0].nativeWidth]),[[true,75],[true,100]]);
   assert.equal(await current(),standalone.pages[0].id);
+  await expectListHint(thumb(standalone.pages[1].id),.25,'악보집 페이지',standalone.pages[0].id,'after');
+  await transfer('dragleave','#pages',first);
   const firstStandalone=thumb(standalone.pages[0].id);
   const dropAboveFirst=await nativeDrag(firstStandalone,.49,first,second);
   assert.equal(await marker().getAttribute('data-drop'),'before');

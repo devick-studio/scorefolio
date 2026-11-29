@@ -314,7 +314,8 @@ try {
   await win.keyboard.press('Escape');
   await win.keyboard.press('Escape');
   await btn('새 악보집').click();
-  await btn('새 페이지').click();
+  await win.locator('#pages').click({button:'right'});
+  await win.getByRole('menuitem',{name:'새 페이지 추가',exact:true}).click();
   await btn('송폼·키 서식').click();
   assert.equal(await form.getByRole('button',{name:'자두색',exact:true}).isVisible(),true);
   assert.equal(await form.getByRole('button',{name:'진한 빨강',exact:true}).isVisible(),true);

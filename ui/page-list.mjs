@@ -1,41 +1,72 @@
+import {importOwner} from '../domain/document.mjs';
 import {button,el,handle,svg} from './controls.mjs';
 import {renderPage} from './scene.mjs';
 
 export const pageDragType='application/x-scorefolio-pages';
 
-export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContext,onError,insertPage,managePages}) {
+export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContext,onError,insertPage,managePages,canMovePages,onMovePages}) {
   const rows=new Map();
-  let dragging=false,marker,menuSource,menuPosition;
+  let dragging=false,marker,menuSource,menuPosition,menuAnchor,choosingDestination=false;
+  let destinations=[];
   const menu=el('div',null,'entry-menu');
   menu.id='page-menu';menu.popover='auto';menu.setAttribute('role','menu');menu.setAttribute('aria-label','페이지 작업');
   host.after(menu);
-  function addMenuItem(label,action,style) {
+  function closeMenu(){
+    menu.hidePopover();menuSource.focus({preventScroll:true});
+  }
+  function menuItem(label,action,{style,keepOpen=false}={}) {
     const item=button(label,()=>{
-      const source=menuSource;
-      menu.hidePopover();source.focus({preventScroll:true});
+      if(!keepOpen)closeMenu();
       return action();
     },style);
-    item.setAttribute('role','menuitem');item.tabIndex=-1;menu.append(item);
+    item.setAttribute('role','menuitem');item.tabIndex=-1;
     return item;
   }
-  const add=addMenuItem('새 페이지',()=>insertPage());
-  const here=addMenuItem('여기에 새 페이지 추가',()=>insertPage(menuPosition));
-  const before=addMenuItem('앞에 새 페이지',()=>insertPage({after:false}));
-  const after=addMenuItem('뒤에 새 페이지',()=>insertPage());
-  const merge=addMenuItem('선택한 페이지 합치기',()=>{
+  const add=menuItem('새 페이지 추가',()=>insertPage(menuPosition));
+  const before=menuItem('앞에 새 페이지',()=>insertPage({after:false}));
+  const after=menuItem('뒤에 새 페이지',()=>insertPage());
+  const newSong=menuItem('새 곡으로 만들기',()=>onMovePages());
+  const existingSong=menuItem('기존 곡으로 이동',showDestinations,{keepOpen:true});
+  const merge=menuItem('선택한 페이지 합치기',()=>{
     if(sequence.selected.size>1)return onAction(()=>sequence.merge());
     return managePages({merge:true});
   });
-  const remove=addMenuItem('페이지 삭제',()=>onAction(()=>sequence.remove()),'danger');
-  const manage=addMenuItem('페이지 관리',()=>managePages());
+  const remove=menuItem('페이지 삭제',()=>onAction(()=>sequence.remove()),{style:'danger'});
+  const manage=menuItem('페이지 관리',()=>managePages());
+  const back=menuItem('뒤로',showPageActions,{keepOpen:true});
+  const actions=[add,before,after,newSong,existingSong,merge,remove,manage];
+
+  function placeMenu(){
+    menu.style.left=Math.max(4,Math.min(menuAnchor.x,innerWidth-menu.offsetWidth-4))+'px';
+    menu.style.top=Math.max(4,Math.min(menuAnchor.y,innerHeight-menu.offsetHeight-4))+'px';
+  }
+  function showPageActions(){
+    choosingDestination=false;
+    menu.setAttribute('aria-label','페이지 작업');
+    menu.replaceChildren(...actions);
+    if(menu.matches(':popover-open')){placeMenu();existingSong.focus();}
+  }
+  function showDestinations(){
+    choosingDestination=true;
+    menu.setAttribute('aria-label','이동할 곡');
+    const items=destinations.map(({entry,index})=>menuItem((index+1)+'. '+entry.title,()=>onMovePages(entry)));
+    menu.replaceChildren(back,...items);
+    placeMenu();items[0].focus();
+  }
   menu.addEventListener('keydown',event=>{
+    if(event.isComposing||event.keyCode===229||event.ctrlKey||event.altKey||event.metaKey)return;
+    if(choosingDestination&&(event.key==='Escape'||event.key==='ArrowLeft')){
+      event.preventDefault();showPageActions();return;
+    }
     if(event.key==='Escape'){
+      event.preventDefault();closeMenu();return;
+    }
+    if(event.key==='ArrowRight'&&event.target===existingSong&&!existingSong.disabled){
       event.preventDefault();
-      const source=menuSource;
-      menu.hidePopover();source.focus({preventScroll:true});
+      showDestinations();
       return;
     }
-    const items=[...menu.children].filter(item=>!item.hidden),index=items.indexOf(document.activeElement);
+    const items=[...menu.children].filter(item=>!item.hidden&&!item.disabled),index=items.indexOf(document.activeElement);
     const next={ArrowDown:(index+1)%items.length,ArrowUp:(index+items.length-1)%items.length,Home:0,End:items.length-1}[event.key];
     if(next!==undefined){event.preventDefault();items[next].focus();}
     if(event.key==='Tab')menu.hidePopover();
@@ -45,18 +76,22 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
     if(menu.matches(':popover-open'))menu.hidePopover();
     if(id)onContext(id);
     menuSource=source;menuPosition=position;
-    const hasPage=!position&&Boolean(sequence.pageId);
-    add.hidden=hasPage||Boolean(position);
-    here.hidden=!position;
-    before.hidden=after.hidden=remove.hidden=manage.hidden=!hasPage;
+    const hasPage=!position&&source!==host&&Boolean(sequence.pageId);
+    add.hidden=hasPage;
+    before.hidden=after.hidden=newSong.hidden=existingSong.hidden=remove.hidden=manage.hidden=!hasPage;
+    const movable=hasPage&&canMovePages();
+    destinations=movable?sequence.doc.entries.map((entry,index)=>({entry,index})).filter(({entry})=>sequence.canChangeEntry(entry)):[];
+    newSong.disabled=!movable;
+    existingSong.disabled=!destinations.length;
     const count=sequence.selected.size;
     remove.textContent=count>1?'선택한 페이지 '+count+'장 삭제':'페이지 삭제';
     merge.hidden=!hasPage||sequence.doc.pages.length<2;
-    menu.showPopover({source});
     const anchor=source.getBoundingClientRect(),point=event.type==='contextmenu'&&event.button===2;
-    menu.style.left=Math.max(4,Math.min(point?event.clientX:anchor.left,innerWidth-menu.offsetWidth-4))+'px';
-    menu.style.top=Math.max(4,Math.min(point?event.clientY:anchor.bottom,innerHeight-menu.offsetHeight-4))+'px';
-    menu.querySelector('button:not([hidden])').focus();
+    menuAnchor={x:point?event.clientX:anchor.left,y:point?event.clientY:anchor.bottom};
+    showPageActions();
+    menu.showPopover({source});
+    placeMenu();
+    menu.querySelector('button:not([hidden]):enabled').focus();
   }
   function paint(row) {
     if(row.visible && row.dirty) {
@@ -73,7 +108,13 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
     }
   },{root:host.closest('.outline'),rootMargin:'100px'});
 
-  function refreshPage(page) {
+  function drawBoundary(index) {
+    const pages=sequence.doc.pages,page=pages[index];
+    if(!page)return;
+    rows.get(page.id)?.button.toggleAttribute('data-owner-boundary',
+      index>0&&importOwner(pages[index-1],sequence.entryId)!==importOwner(page,sequence.entryId));
+  }
+  function refreshThumbnail(page) {
     const row=rows.get(page.id);
     if(!row)return;
     const signature=JSON.stringify([sequence.doc.marginMm,page]);
@@ -82,8 +123,15 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
       paint(row);
     }
   }
+  function refreshPage(page) {
+    refreshThumbnail(page);
+    const index=sequence.doc.pages.findIndex(item=>item.id===page.id);
+    drawBoundary(index);
+    drawBoundary(index+1);
+  }
   function draw() {
     const pages=sequence.doc.pages;
+    host.tabIndex=sequence.pageId?-1:0;
     const remaining=new Set(pages.map(p=>p.id));
     for(const [id,row] of rows)if(!remaining.has(id)) {
       observer.unobserve(row.button);row.button.remove();rows.delete(id);
@@ -108,7 +156,8 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
       else button.removeAttribute('aria-current');
       button.classList.toggle('current',sequence.selected.has(page.id));
       if(host.children[index]!==button)host.insertBefore(button,host.children[index]??null);
-      refreshPage(page);
+      drawBoundary(index);
+      refreshThumbnail(page);
     });
   }
   function focus() {
@@ -168,23 +217,29 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
     e.dataTransfer.setData(pageDragType,'pages');
     e.dataTransfer.effectAllowed='move';
   }));
+  function beforeThumbnail(row) {
+    const previous=row.previousElementSibling;
+    if(previous&&!row.hasAttribute('data-owner-boundary'))return {pageId:previous.dataset.pageId,after:true};
+    return {pageId:row.dataset.pageId,after:false};
+  }
   function thumbnailPosition(row,y) {
     const rect=row.getBoundingClientRect();
-    return {pageId:row.dataset.pageId,after:y>=rect.top+rect.height/2};
+    return y>=rect.top+rect.height/2?{pageId:row.dataset.pageId,after:true}:beforeThumbnail(row);
   }
   function fileDropPosition(event) {
     const row=target(event);
     if(row)return thumbnailPosition(row,event.clientY);
-    const pages=sequence.doc.pages;
-    if(!pages.length)return {pageId:null,after:true};
-    const next=pages.findIndex(page=>rows.get(page.id).button.getBoundingClientRect().top>event.clientY);
-    if(next===0)return {pageId:pages[0].id,after:false};
-    return {pageId:pages.at(next<0?-1:next-1).id,after:true};
+    const next=[...host.children].find(button=>button.getBoundingClientRect().top>event.clientY);
+    if(!next)return {pageId:host.lastElementChild?.dataset.pageId??null,after:true};
+    const previous=next.previousElementSibling;
+    if(!previous||event.clientY>=(previous.getBoundingClientRect().bottom+next.getBoundingClientRect().top)/2){
+      return beforeThumbnail(next);
+    }
+    return {pageId:previous.dataset.pageId,after:true};
   }
   function dropTarget(e) {
     if(!dragging||!e.dataTransfer.types.includes(pageDragType))return;
-    const row=target(e);
-    if(row)return thumbnailPosition(row,e.clientY);
+    return fileDropPosition(e);
   }
   host.addEventListener('dragover',e=>{
     const position=dropTarget(e);
