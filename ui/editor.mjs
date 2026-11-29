@@ -7,7 +7,7 @@ import { pageAfterEditingItems } from '../domain/document.mjs';
 import { renderPage } from './scene.mjs';
 import { editorIcon } from './editor-icons.mjs';
 import { enableArrowInput } from './arrow-input.mjs';
-import { createColorPalette, normalizeColor } from './color-palette.mjs';
+import { createColorPalette } from './color-palette.mjs';
 
 const viewBox='0 0 '+A4.width+' '+A4.height;
 const labels={select:'선택',text:'텍스트',part:'파트 도장',mask:'가림',pen:'펜',highlight:'형광펜',
@@ -19,13 +19,13 @@ const partTexts={letters:[['A'],['B'],['C'],['D'],['E'],['F']],sections:[
   ['V','벌스'],['P','프리코러스'],['C','코러스'],['B','브리지'],['I','인트로'],['Tag','태그'],['Outro','아웃트로'],
 ]};
 const partStyles={outline:'테두리',filled:'채움',plain:'글자만'};
-const paletteKinds={text:'text',part:'text',mask:'mask',highlight:'highlight',
-  pen:'ink',slash:'ink',cross:'ink',arrow:'ink',line:'ink'};
+const paletteKinds={slash:'symbol',cross:'symbol',arrow:'symbol',line:'symbol'};
 const toolShortcuts={select:'V',text:'T',part:'P',mask:'M',pen:'B',highlight:'H',erase:'E',
   slash:'S',cross:'X',arrow:'A',symbol:'U',crop:'C'};
 const toolsByKey=new Map(Object.entries(toolShortcuts).map(([tool,key])=>[key.toLowerCase(),tool]));
 const shortcuts={undo:['Ctrl+Z','Control+Z'],redo:['Ctrl+Shift+Z / Ctrl+Y','Control+Shift+Z Control+Y'],
-  copy:['Ctrl+C','Control+C'],paste:['Ctrl+V','Control+V'],delete:['Delete','Delete']};
+  copy:['Ctrl+C','Control+C'],paste:['Ctrl+V','Control+V'],delete:['Delete','Delete'],
+  pan:['Space + 드래그 / 가운데 버튼 드래그']};
 const isStroke=mode=>mode==='pen' || mode==='highlight';
 const isTextMark=kind=>kind==='text' || kind==='part';
 const nextId=()=>crypto.randomUUID();
@@ -101,6 +101,7 @@ function buildEditor(host) {
         <output class="score-editor__zoom" aria-label="확대율"></output>
         ${iconButton('plus','확대','data-act="plus"')}
         ${iconButton('fit','화면 맞춤','data-act="fit"')}
+        ${iconButton('pan','화면 이동','data-tool="pan" aria-pressed="false"')}
       </div>
     </div>
     <div class="score-editor__bar score-editor__bar--options">
@@ -127,9 +128,6 @@ function buildEditor(host) {
       </div>
       <div class="score-editor__cluster" data-options="mark">
         <label><input data-opt="linked" type="checkbox" checked> 악보에 연결</label>
-        <div class="score-editor__colors">
-          <label>색 <input data-opt="color" type="color" title="직접 색상 지정"></label>
-        </div>
         <label>크기 <input data-opt="size" type="number" min="0.25" max="400" step="any"></label>
         <label>불투명도 (%) <input data-opt="opacity" type="number" min="0" max="100" step="1"></label>
         <label>글꼴 <select data-opt="font"><option>나눔고딕</option><option>나눔명조</option></select></label>
@@ -169,7 +167,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   const actions=Object.fromEntries(Array.from(root.querySelectorAll('[data-act]'),node=>[node.dataset.act,node]));
   const options=Object.fromEntries(Array.from(root.querySelectorAll('[data-opt]'),node=>[node.dataset.opt,node]));
   const palette=createColorPalette(color=>editStyle('color',color));
-  options.color.parentElement.before(palette.element);
+  options.linked.parentElement.after(palette.element);
   const symbolItems=symbolTools.map(key=>tools[key]);
   const defaults=Object.fromEntries(Object.keys(labels).filter(kind=>!['select','erase'].includes(kind))
     .map(kind=>[kind,{...markStyle({kind}),font:'나눔고딕'}]));
@@ -185,6 +183,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   let fitting=true;
   let rendering;
   let drag=null;
+  let pan=null;
+  let spaceHeld=false;
   let typing=null;
   let movingText=null;
   let movingNodes=[];
@@ -218,11 +218,12 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     const editingScore=item?.kind==='score' && (mode==='select' || mode==='crop');
     const style=currentStyle();
     const kind=modelMark()?.kind ?? mode;
-    for (const key of directTools) {
+    for (const key of [...directTools,'pan']) {
       const button=tools[key];
       button.disabled=!page;
       button.setAttribute('aria-pressed',String(key===mode || (mode==='crop' && key==='select')));
     }
+    syncPanCursor();
     symbolButton.disabled=!page;
     symbolButton.setAttribute('aria-pressed',String(symbolTools.includes(mode)));
     for (const key of symbolTools) tools[key].setAttribute('aria-checked',String(key===symbolTool));
@@ -237,6 +238,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     markOptions.hidden=!style;
     note.hidden=!page || Boolean(style && !isStroke(mode));
     note.textContent=mode==='crop'?'남길 범위를 드래그하세요.'
+      :mode==='pan'?'종이를 드래그해 화면을 이동합니다.'
       :editingScore?'Shift를 누르고 핸들을 드래그하면 악보를 자릅니다.'
       :isStroke(mode)?'Shift를 누르면 직선을 그립니다.'
       :mode==='erase'?'지울 마킹을 클릭하세요.'
@@ -252,8 +254,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     }
     const visual=markStyle({kind,...style});
     options.linked.checked=modelMark()?Boolean(style.parentId):linked;
-    options.color.value=normalizeColor(visual.color);
-    palette.update(paletteKinds[kind],visual.color);
+    palette.update(paletteKinds[kind] ?? kind,visual.color);
     options.size.parentElement.hidden=kind==='mask';
     options.size.value=Math.round(visual.size*markingScale(owner(modelMark()))*100)/100;
     options.opacity.value=Math.round(visual.opacity*100);
@@ -402,9 +403,21 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     field.style.color=style.color;
   }
 
+  function viewportArea() {
+    const frame=viewport.getBoundingClientRect();
+    const style=getComputedStyle(viewport);
+    const left=parseFloat(style.paddingLeft),top=parseFloat(style.paddingTop);
+    return {left:frame.left+left,top:frame.top+top,
+      width:viewport.clientWidth-left-parseFloat(style.paddingRight),
+      height:viewport.clientHeight-top-parseFloat(style.paddingBottom)};
+  }
+
   function sizePaper() {
-    if (!page) return;
-    if (fitting) zoom=Math.max(0.08,Math.min((viewport.clientWidth-48)/A4.width,(viewport.clientHeight-48)/A4.height));
+    if (!page || !viewport.clientWidth || !viewport.clientHeight) return;
+    if (fitting) {
+      const {width,height}=viewportArea();
+      zoom=Math.max(1/A4.height,Math.min(width/A4.width,height/A4.height));
+    }
     paper.style.width=(A4.width*zoom)+'px';
     paper.style.height=(A4.height*zoom)+'px';
     zoomLabel.value=Math.round(zoom*100)+'%';
@@ -418,27 +431,88 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     stage.style.removeProperty('padding');
   }
 
+  function placePaper(x,y,{width,height}) {
+    const right=width-A4.width*zoom-x;
+    const bottom=height-A4.height*zoom-y;
+    // 보이는 캔버스를 채우고, 필요한 쪽에만 바깥 여백을 둔다.
+    stage.toggleAttribute('data-anchored',true);
+    stage.style.padding=[y,right,bottom,x].map(value=>Math.max(0,value)+'px').join(' ');
+    viewport.scrollTo(Math.max(0,-x),Math.max(0,-y));
+  }
+
   function setZoom(factor,event) {
     if (!page) return;
+    if (factor!==null) {
+      const next=Math.max(Math.min(0.08,zoom),Math.min(5,zoom*factor));
+      if (next===zoom) return;
+      zoom=next;
+    }
     const anchor=event && getPoint(event);
     fitting=factor===null;
-    if (!fitting) zoom=Math.max(0.08,Math.min(5,zoom*factor));
     resetAnchor();
     sizePaper();
     if (anchor) {
-      const frame=viewport.getBoundingClientRect();
-      const style=getComputedStyle(viewport);
-      const padX=parseFloat(style.paddingLeft),padY=parseFloat(style.paddingTop);
-      const x=event.clientX-frame.left-padX-anchor.x*zoom;
-      const y=event.clientY-frame.top-padY-anchor.y*zoom;
-      // 종이가 화면보다 작아도 포인터에 고정할 수 있도록 필요한 쪽에만 여백을 둔다.
-      const right=viewport.clientWidth-2*padX-A4.width*zoom-x;
-      const bottom=viewport.clientHeight-2*padY-A4.height*zoom-y;
-      stage.toggleAttribute('data-anchored',true);
-      stage.style.padding=[y,right,bottom,x].map(value=>Math.max(0,value)+'px').join(' ');
-      viewport.scrollTo(Math.max(0,-x),Math.max(0,-y));
+      const area=viewportArea();
+      placePaper(event.clientX-area.left-anchor.x*zoom,event.clientY-area.top-anchor.y*zoom,area);
+    } else if (fitting) {
+      viewport.scrollTo(0,0);
     }
     repaint();
+  }
+
+  function syncPanCursor() {
+    viewport.toggleAttribute('data-pan-ready',Boolean(page && (spaceHeld || mode==='pan')));
+    viewport.toggleAttribute('data-panning',Boolean(pan));
+  }
+
+  function releaseSpace() {
+    spaceHeld=false;
+    syncPanCursor();
+  }
+
+  function startPan(event) {
+    const panButton=event.button===1 ||
+      (event.button===0 && (mode==='pan' || (spaceHeld && !isInput(document.activeElement))));
+    if (!page || !panButton || drag || pan) return;
+    const frame=viewport.getBoundingClientRect();
+    if (event.clientX>=frame.left+viewport.clientWidth || event.clientY>=frame.top+viewport.clientHeight) return;
+    const area=viewportArea();
+    const sheet=paper.getBoundingClientRect();
+    const x=sheet.left-area.left,y=sheet.top-area.top;
+    pan={pointerId:event.pointerId,clientX:event.clientX,clientY:event.clientY,area,x,y,
+      minX:Math.min(x,0,area.width-sheet.width),maxX:Math.max(x,0,area.width-sheet.width),
+      minY:Math.min(y,0,area.height-sheet.height),maxY:Math.max(y,0,area.height-sheet.height),
+      lastX:x,lastY:y};
+    event.preventDefault();
+    event.stopPropagation();
+    if (!typing && !isInput(document.activeElement)) viewport.focus({preventScroll:true});
+    viewport.setPointerCapture(event.pointerId);
+    syncPanCursor();
+  }
+
+  function updatePan(event) {
+    if (!pan || pan.pointerId!==event.pointerId) return;
+    const x=Math.max(pan.minX,Math.min(pan.maxX,pan.x+event.clientX-pan.clientX));
+    const y=Math.max(pan.minY,Math.min(pan.maxY,pan.y+event.clientY-pan.clientY));
+    if (x===pan.lastX && y===pan.lastY) return;
+    pan.lastX=x;
+    pan.lastY=y;
+    fitting=false;
+    actions.fit.setAttribute('aria-pressed','false');
+    placePaper(x,y,pan.area);
+  }
+
+  function endPan(event) {
+    if (!pan || (event && pan.pointerId!==event.pointerId)) return;
+    const {pointerId}=pan;
+    pan=null;
+    if (viewport.hasPointerCapture(pointerId)) viewport.releasePointerCapture(pointerId);
+    syncPanCursor();
+  }
+
+  function cancelPan() {
+    endPan();
+    releaseSpace();
   }
 
   function applyItems(items,{record=true,message,onReplay}={}) {
@@ -520,6 +594,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     closeSymbols();
     finishText();
     cancelDrag();
+    endPan();
     mode=next;
     if (symbolTools.includes(next) && next!==symbolTool) {
       symbolTool=next;
@@ -652,7 +727,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   }
 
   function startDrag(event) {
-    if (!page || event.button!==0 || event.target.closest('.score-editor__input')) return;
+    if (!page || event.button!==0 || mode==='pan' || pan || event.target.closest('.score-editor__input')) return;
     if (typing) {
       finishText();
       event.preventDefault();
@@ -913,7 +988,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   viewport.addEventListener('wheel',event=>{
     if (!event.ctrlKey || !page || !event.deltaY) return;
     event.preventDefault();
-    if (!drag) setZoom(event.deltaY<0?1.2:1/1.2,event);
+    if (!drag && !pan) setZoom(event.deltaY<0?1.2:1/1.2,event);
   },{passive:false});
   actions.copy.addEventListener('click',()=>{
     const token=copy();
@@ -932,7 +1007,6 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   options.angle.addEventListener('change',()=>{rotate(options.angle.valueAsNumber);syncControls();});
   options.proportional.addEventListener('change',()=>{proportional=options.proportional.checked;});
   options.linked.addEventListener('change',editLink);
-  options.color.addEventListener('change',()=>editStyle('color',options.color.value));
   options.font.addEventListener('change',()=>editStyle('font',options.font.value));
   options.size.addEventListener('change',()=>{
     const v=options.size.valueAsNumber;
@@ -978,13 +1052,23 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     viewport.focus({preventScroll:true});
   });
 
+  viewport.addEventListener('pointerdown',startPan,true);
+  viewport.addEventListener('pointermove',updatePan);
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) viewport.addEventListener(type,endPan);
+  viewport.addEventListener('blur',releaseSpace);
+  window.addEventListener('blur',cancelPan);
+  window.addEventListener('keyup',releasePanKey);
+  function releasePanKey(event) {
+    if (event.code==='Space') releaseSpace();
+  }
+
   paper.addEventListener('pointerdown',startDrag);
   paper.addEventListener('pointermove',updateDrag);
   paper.addEventListener('pointerup',finishDrag);
   paper.addEventListener('pointercancel',cancelDrag);
   paper.addEventListener('lostpointercapture',cancelDrag);
   paper.addEventListener('dblclick',event=>{
-    if (!page || typing || mode!=='select' || event.ctrlKey || event.shiftKey) return;
+    if (!page || typing || mode!=='select' || spaceHeld || event.ctrlKey || event.shiftKey) return;
     // 포인터 캡처를 사용하므로 더블클릭의 이벤트 타깃 대신 화면 아래 객체를 찾는다.
     const item=hit(document.elementFromPoint(event.clientX,event.clientY));
     if (item?.kind==='part') {
@@ -1018,6 +1102,14 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     if (!page || event.defaultPrevented || event.isComposing || event.keyCode===229 ||
         isInput(event.target)) return;
     const key=event.key.toLowerCase();
+    if (event.code==='Space' && !event.ctrlKey && !event.altKey && !event.metaKey && symbolMenu.hidden &&
+        (event.target===viewport || (event.target.closest('button') && !root.contains(event.target.closest('dialog'))))) {
+      spaceHeld=true;
+      syncPanCursor();
+      // 버튼의 Space 입력은 캔버스 드래그를 시작하기 전까지 기본 키보드 동작을 따른다.
+      if (event.target===viewport) event.preventDefault();
+      return;
+    }
     const toolKey=/^\p{Script=Hangul}$/u.test(key)?event.code.slice(3).toLowerCase():key;
     const tool=!event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && !event.repeat
       ?toolsByKey.get(toolKey):undefined;
@@ -1030,6 +1122,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     else if (event.ctrlKey && key==='y') goHistory('redo');
     else if (tool && (tool!=='crop' || selected()?.kind==='score')) changeMode(tool==='symbol'?symbolTool:tool);
     else if (key==='delete' && selectedIds.size) deleteItems(selectedIds);
+    else if (key==='escape' && pan) endPan();
     else if (key==='escape' && (drag || selectedIds.size || mode!=='select')) {
       changeMode('select');
       select(null);
@@ -1048,6 +1141,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
   resize.observe(viewport);
 
   function flush() {
+    cancelPan();
     finishText();
     finishDrag();
     if (document.activeElement===options.partText) commitPartText();
@@ -1116,6 +1210,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,onDraftPage=()
     resize.disconnect();
     document.removeEventListener('pointerdown',dismissSymbols,true);
     document.removeEventListener('keydown',dismissTooltip,true);
+    window.removeEventListener('blur',cancelPan);
+    window.removeEventListener('keyup',releasePanKey);
     rendering?.abort();
     root.remove();
   }};

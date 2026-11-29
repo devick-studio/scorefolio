@@ -152,7 +152,6 @@
 .score-editor label + label { margin-left: 5px; }
 .score-editor label :is(input,select) { font-size: 13px; font-weight: 400; }
 .score-editor input[type=number] { width: 60px; padding: 3px 4px; }
-.score-editor input[type=color] { width: 31px; padding: 3px; cursor: pointer; }
 .score-editor input[type=checkbox] { accent-color: var(--edit-accent); margin: 0; }
 .score-editor select { max-width: 110px; }
 .score-editor__part {
@@ -171,8 +170,10 @@
 .score-editor__part-sample { display: grid; place-items: center; box-sizing: border-box; width: 18px; height: 18px; line-height: 1; }
 .score-editor__part [data-stamp-style=outline] .score-editor__part-sample { border: 1px solid currentColor; }
 .score-editor__part [data-stamp-style=filled] .score-editor__part-sample { background: var(--edit-ink); color: var(--paper, white); }
-.score-editor__colors { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.color-palette { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.color-palette,.color-palette__quick { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.color-palette button { white-space: nowrap; }
+.color-palette button.color-palette__pick { display: inline-flex; align-items: center; gap: 5px; }
+.color-palette__pick .color-palette__chip { width: 14px; height: 14px; }
 .color-palette button.color-palette__swatch {
   display: grid;
   place-items: center;
@@ -203,13 +204,35 @@
   color: #111111;
 }
 .color-palette__swatch[aria-pressed=true] .color-palette__check { visibility: visible; }
+.color-palette__dialog {
+  box-sizing: border-box;
+  width: min(360px,calc(100vw - 24px));
+  max-height: 90vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  border: 1px solid var(--control-line, #828c9d);
+  border-radius: 8px;
+  color: inherit;
+  background: var(--paper, white);
+}
+.color-palette__dialog::backdrop { background: #242d4060; }
+.color-palette__dialog h2 { margin: 0 0 10px; font-size: 16px; }
+.color-palette__settings { border-bottom: 1px solid var(--line, #d5d9e0); margin-bottom: 10px; }
+.color-palette__instruction,.color-palette__message,.color-palette__color-name { margin: 6px 0; }
+.color-palette__message,.color-palette__color-name { min-height: 1.5em; }
+.color-palette__settings button.color-palette__swatch { width: 39px; height: 32px; grid-template-columns: auto 1fr; gap: 3px; }
+.color-palette__slot-number { font-size: 12px; }
+.color-palette__grid { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 4px; }
+.color-palette__grid button.color-palette__swatch { display: grid; width: 100%; height: 32px; padding: 3px; }
+.color-palette__actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .score-editor__zoom { color: var(--edit-muted); font-variant-numeric: tabular-nums; min-width: 39px; text-align: center; }
 .score-editor__note { color: var(--edit-muted); font-size: 12px; }
 .score-editor__viewport {
   position: relative;
   flex: 1;
   min-width: 0;
-  min-height: 220px;
+  min-height: 0;
   overflow: auto;
   box-sizing: border-box;
   padding: 24px;
@@ -217,7 +240,7 @@
 }
 .score-editor__paper {
   position: relative;
-  margin: 0 auto;
+  margin: auto;
   isolation: isolate;
   overflow: hidden;
   background: white;
@@ -225,7 +248,7 @@
   touch-action: none;
   user-select: none;
 }
-.score-editor__stage { width: max-content; min-width: 100%; box-sizing: border-box; }
+.score-editor__stage { display: grid; width: max-content; min-width: 100%; min-height: 100%; box-sizing: border-box; }
 .score-editor__stage[data-anchored] .score-editor__paper { margin: 0; }
 .score-editor__paper[data-mode=text] { cursor: text; }
 .score-editor__paper[data-mode=pen],
@@ -264,6 +287,11 @@
 .score-editor__handle[data-handle=ne], .score-editor__handle[data-handle=sw] { cursor: nesw-resize; }
 .score-editor__handle[data-handle=n], .score-editor__handle[data-handle=s] { cursor: ns-resize; }
 .score-editor__handle[data-handle=e], .score-editor__handle[data-handle=w] { cursor: ew-resize; }
+.score-editor__viewport:is([data-pan-ready],[data-panning]) { --pan-cursor: grab; cursor: var(--pan-cursor); }
+.score-editor__viewport[data-panning] { --pan-cursor: grabbing; }
+.score-editor__viewport:is([data-pan-ready],[data-panning]) :is(.score-editor__paper,.score-editor__art [data-id],.score-editor__handle) {
+  cursor: var(--pan-cursor);
+}
 .score-editor__input {
   position: absolute;
   z-index: 2;
@@ -300,4 +328,12 @@
   .score-editor__bar { padding: 5px 8px; }
   .score-editor__bar--options .score-editor__cluster { display: contents; }
   .score-editor__viewport { padding: 14px; }
+}
+@media (max-width: 650px) {
+  .score-editor .score-editor__icon-button { width: 30px; min-height: 30px; }
+  .score-editor .score-editor__symbol-button { width: 40px; }
+}
+@media (max-height: 700px) {
+  .score-editor__bar--options { height: 48px; }
+  .score-editor__viewport { padding: 12px; }
 }

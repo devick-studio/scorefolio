@@ -481,17 +481,19 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       }
     });
 
-    await t.test('빠른 색상은 현재 도구에 맞는 색과 직접 지정 입력을 제공한다',async()=>{
+    await t.test('색상표에서 고른 색을 키보드와 마우스로 마킹에 적용한다',async()=>{
       await show({...initial,id:'tool-colors'});
       const palette=win.getByRole('group',{name:'빠른 색상',exact:true});
       const swatch=name=>palette.getByRole('button',{name,exact:true});
-      const custom=win.getByLabel('색',{exact:true});
+      const custom=button('색상 선택');
+      const picker=win.getByRole('dialog',{name:'색상 선택',exact:true});
+      const catalog=picker.getByRole('group',{name:'색상표',exact:true});
       assert.equal(await palette.isVisible(),false);
       await viewport.press('e');
       assert.equal(await palette.isVisible(),false);
       await viewport.press('h');
       assert.equal(await palette.isVisible(),true);
-      for (const name of ['노랑','주황','연두','분홍','하늘','보라']) {
+      for (const name of ['노랑','주황','연두','분홍','하늘','연한 보라']) {
         assert.equal(await swatch(name).getAttribute('title'),name);
       }
       assert.equal(await swatch('노랑').getAttribute('aria-pressed'),'true');
@@ -502,7 +504,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       } finally {
         await win.emulateMedia({forcedColors:null});
       }
-      assert.equal(await custom.inputValue(),'#fff000');
+      assert.equal(await win.locator('input[type=color]').count(),0);
       await swatch('분홍').press('Space');
       assert.equal(await swatch('분홍').getAttribute('aria-pressed'),'true');
       assert.equal(await swatch('분홍').evaluate(node=>document.activeElement===node),true);
@@ -511,13 +513,25 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.deepEqual([(await current()).items.at(-1).color,(await current()).items.at(-1).opacity],['#ff90bc',0.4]);
       await viewport.press('t');
       await swatch('진한 파랑').click();
-      assert.equal(await custom.inputValue(),'#1e3a8a');
-      await custom.fill('#293040');
+      await custom.press('Enter');
+      assert.ok(await catalog.getByRole('button').count()>=48);
+      const darkBlue=catalog.getByRole('button',{name:'진한 파랑',exact:true});
+      assert.equal(await darkBlue.evaluate(node=>document.activeElement===node),true);
+      await darkBlue.press('ArrowRight');
+      const next=await picker.evaluate(node=>document.activeElement.getAttribute('aria-label'));
+      assert.notEqual(next,'진한 파랑');
+      await win.keyboard.press('Escape');
+      await picker.waitFor({state:'hidden'});
+      assert.equal(await custom.evaluate(node=>document.activeElement===node),true);
+      assert.equal(await swatch('진한 파랑').getAttribute('aria-pressed'),'true');
+      await custom.click();
+      await catalog.getByRole('button',{name:'자두색',exact:true}).click();
+      await picker.waitFor({state:'hidden'});
       assert.equal(await swatch('진한 파랑').getAttribute('aria-pressed'),'false');
       await click(220,300);
       await field.fill('색상 확인');
       await field.press('Control+Enter');
-      assert.equal((await current()).items.at(-1).color,'#293040');
+      assert.equal((await current()).items.at(-1).color,'#703050');
       await viewport.press('m');
       await swatch('미색').click();
       await drag(220,330,250,350);
@@ -537,6 +551,51 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await viewport.press('s');
     });
 
+    await t.test('빠른 색상 슬롯 교체와 복원은 해당 도구의 슬롯에만 적용된다',async()=>{
+      await show({...initial,id:'palette-slots'});
+      const fast=win.getByRole('group',{name:'빠른 색상',exact:true});
+      const swatch=name=>fast.getByRole('button',{name,exact:true});
+      const edit=button('빠른 색상 편집');
+      const picker=win.getByRole('dialog',{name:'빠른 색상 편집',exact:true});
+      const catalog=picker.getByRole('group',{name:'색상표',exact:true});
+      const paletteUrl=new URL('../ui/color-palette.mjs',import.meta.url).href;
+      await win.evaluate(async url=>{
+        const {createColorPalette}=await import(url);
+        const container=document.createElement('div');
+        container.id='palette-mirror';
+        container.hidden=true;
+        const palette=createColorPalette(()=>{});
+        palette.update('pen','#111111');
+        container.append(palette.element);
+        document.body.append(container);
+      },paletteUrl);
+      const mirroredPlum=win.locator('#palette-mirror [aria-label="빠른 색상"] [aria-label="자두색"]');
+      await viewport.press('b');
+      await edit.press('Enter');
+      const slot=picker.getByRole('button',{name:/^2번 빠른 색상/});
+      await slot.press('Space');
+      await catalog.getByRole('button',{name:'자두색',exact:true}).press('Space');
+      assert.match(await slot.getAttribute('aria-label'),/자두색/);
+      await picker.getByRole('button',{name:'닫기',exact:true}).click();
+      assert.equal(await swatch('자두색').getAttribute('aria-pressed'),'false');
+      assert.equal(await swatch('검정').getAttribute('aria-pressed'),'true');
+      assert.equal(await mirroredPlum.getAttribute('aria-pressed'),'false');
+      await viewport.press('s');
+      assert.equal(await swatch('빨강').isVisible(),true);
+      await viewport.press('b');
+      assert.equal(await swatch('자두색').isVisible(),true);
+      await show({...initial,id:'palette-slots-reopen'});
+      await viewport.press('b');
+      assert.equal(await swatch('자두색').isVisible(),true);
+      await edit.click();
+      await picker.getByRole('button',{name:'기본 색상 복원',exact:true}).click();
+      await picker.getByRole('button',{name:'닫기',exact:true}).click();
+      assert.equal(await swatch('빨강').isVisible(),true);
+      assert.equal(await swatch('자두색').count(),0);
+      assert.equal(await mirroredPlum.count(),0);
+      await win.locator('#palette-mirror').evaluate(node=>node.remove());
+    });
+
     await t.test('선택한 마킹의 빠른 색상과 체크 표시를 실행 취소와 다시 실행으로 복원한다',async()=>{
       const mark={id:'old-mask',kind:'mask',color:'#EEE',opacity:0.7,x:30,y:70,w:54,h:30};
       await show({...initial,id:'selected-colors',items:[...initial.items,mark]});
@@ -546,7 +605,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await click(50,85);
       assert.equal(await paleGray.isVisible(),true);
       assert.equal(await paleGray.getAttribute('aria-pressed'),'true');
-      assert.equal(await win.getByLabel('색',{exact:true}).inputValue(),'#eeeeee');
+      assert.equal(await button('색상 선택').getAttribute('title'),'현재 색상 연회색');
       await white.press('Enter');
       assert.equal(await white.getAttribute('aria-pressed'),'true');
       assert.deepEqual((await current()).items.at(-1),{...mark,color:'#ffffff'});
@@ -558,6 +617,41 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal(await white.getAttribute('aria-pressed'),'true');
       await click(220,220);
       assert.equal(await palette.isVisible(),false);
+    });
+
+    await t.test('기호를 그릴 때와 선택해 편집할 때 같은 빠른 색상을 쓴다',async()=>{
+      await show({...initial,id:'symbol-palette'});
+      const fast=win.getByRole('group',{name:'빠른 색상',exact:true});
+      const plum=fast.getByRole('button',{name:'자두색',exact:true});
+      const picker=win.getByRole('dialog',{name:'빠른 색상 편집',exact:true});
+      await viewport.press('s');
+      await button('빠른 색상 편집').click();
+      await picker.getByRole('button',{name:/^1번 빠른 색상/}).click();
+      await picker.getByRole('button',{name:'자두색',exact:true}).click();
+      await win.keyboard.press('Escape');
+      await plum.click();
+      await drag(220,220,245,250);
+      assert.equal((await current()).items.at(-1).color,'#703050');
+      await viewport.press('v');
+      assert.equal(await plum.isVisible(),true);
+      assert.equal(await plum.getAttribute('aria-pressed'),'true');
+      await button('빠른 색상 편집').click();
+      await picker.getByRole('button',{name:'기본 색상 복원',exact:true}).click();
+      await win.keyboard.press('Escape');
+    });
+
+    await t.test('색상표에 없는 이전 색을 유지한다',async()=>{
+      const mark={id:'legacy-color',kind:'mask',color:'#123456',x:30,y:70,w:54,h:30};
+      await show({...initial,id:'legacy-colors',items:[...initial.items,mark]});
+      await click(50,85);
+      const custom=button('색상 선택');
+      const picker=win.getByRole('dialog',{name:'색상 선택',exact:true});
+      assert.equal(await custom.getAttribute('title'),'현재 색상 #123456');
+      await custom.click();
+      assert.equal(await picker.getByRole('button',{pressed:true}).count(),0);
+      await win.keyboard.press('Escape');
+      await picker.waitFor({state:'hidden'});
+      assert.deepEqual((await current()).items.at(-1),mark);
     });
 
     await t.test('연결된 텍스트는 포인터를 따라 이동하고 Esc로 원위치에 돌아온다',async()=>{

@@ -111,6 +111,40 @@ try {
     return {visible:node.matches(':focus-visible'),color:style.outlineColor,width:parseFloat(style.outlineWidth)};
   });
   assert.ok(railFocus.visible&&railFocus.width>=2&&blue(railFocus.color)&&contrast(railFocus.color,appearance.rail)>=3);
+  await btn('펜').click();
+  const paletteTrigger=btn('색상 선택');
+  await paletteTrigger.click();
+  const chooseColors=win.getByRole('dialog',{name:'색상 선택',exact:true});
+  const leaked=await chooseColors.evaluate(async picker=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=8;
+    const image=await new Promise(resolve=>canvas.toBlob(resolve));
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([image],'색상표에 붙여넣은 이미지.png',{type:'image/png'}));
+    const types=['copy','paste','dragover','drop'];
+    const seen=[];
+    const record=event=>seen.push(event.type);
+    for (const type of types) window.addEventListener(type,record);
+    try {
+      const target=picker.querySelector('button');
+      for (const type of types) {
+        const options={bubbles:true,cancelable:true};
+        target.dispatchEvent(type.startsWith('drag') || type==='drop'
+          ?new DragEvent(type,{...options,dataTransfer:transfer})
+          :new ClipboardEvent(type,{...options,clipboardData:transfer}));
+      }
+    } finally {
+      for (const type of types) window.removeEventListener(type,record);
+    }
+    return seen;
+  });
+  assert.deepEqual(leaked,[],'색상표의 복사·붙여넣기·파일 끌어놓기는 뒤의 악보에 전달하지 않습니다.');
+  await win.keyboard.press('t');
+  await win.keyboard.press('Escape');
+  await chooseColors.waitFor({state:'hidden'});
+  assert.equal(await paletteTrigger.evaluate(node=>document.activeElement===node),true);
+  assert.equal(await btn('펜').getAttribute('aria-pressed'),'true');
+  assert.equal(await win.locator('#editor svg image').count(),1);
   await win.getByLabel('이 페이지 송폼').fill('A×2 → C');
   await btn('곡 전체에 적용').click();await btn('2쪽 · A×2 → C').click();
   await win.getByLabel('이 페이지 송폼').fill('C [목소리로]');
@@ -122,9 +156,19 @@ try {
   const formBlue=swatches(formStyle).getByRole('button',{name:'진한 파랑',exact:true});
   await formBlue.click();
   assert.equal(await formBlue.getAttribute('aria-pressed'),'true');
-  const blueInk=await formStyle.getByLabel('색상',{exact:true}).inputValue();
-  assert.notEqual(blueInk,'#111111');
-  assert.equal(await keyStyle.getByLabel('색상',{exact:true}).inputValue(),'#111111');
+  const blueInk='#1e3a8a';
+  const formEdit=formStyle.getByRole('button',{name:'빠른 색상 편집',exact:true});
+  const editColors=win.getByRole('dialog',{name:'빠른 색상 편집',exact:true});
+  await formEdit.click();
+  await editColors.getByRole('button',{name:/^2번 빠른 색상/}).click();
+  await editColors.getByRole('button',{name:'자두색',exact:true}).click();
+  await win.keyboard.press('Escape');
+  await editColors.waitFor({state:'hidden'});
+  assert.equal(await formEdit.evaluate(node=>document.activeElement===node),true);
+  assert.equal(await formBlue.getAttribute('aria-pressed'),'true');
+  assert.equal(await swatches(formStyle).getByRole('button',{name:'자두색',exact:true}).isVisible(),true);
+  assert.equal(await swatches(keyStyle).getByRole('button',{name:'자두색',exact:true}).count(),0);
+  assert.equal(await swatches(keyStyle).getByRole('button',{name:'검정',exact:true}).getAttribute('aria-pressed'),'true');
   await formStyle.getByLabel('글꼴').selectOption('나눔명조');
   await formStyle.getByLabel('크기 (pt)').fill('28');
   await keyStyle.getByLabel('크기 (pt)').fill('16');
@@ -136,8 +180,12 @@ try {
   await btn('서식 적용').click();
   await win.locator('#editor svg text[font-family="나눔명조"][font-size="30"]').waitFor();
   await btn('송폼·키 서식').click();
-  await formStyle.getByLabel('색상',{exact:true}).fill('#703050');
-  assert.equal(await swatches(formStyle).locator('[aria-pressed=true]').count(),0);
+  await formStyle.getByRole('button',{name:'색상 선택',exact:true}).click();
+  if(process.env.SCOREFOLIO_QA_OUTPUT){
+    await chooseColors.screenshot({path:path.join(process.env.SCOREFOLIO_QA_OUTPUT,'palette-color.png')});
+  }
+  await chooseColors.getByRole('button',{name:'자두색',exact:true}).click();
+  assert.equal(await swatches(formStyle).getByRole('button',{name:'자두색',exact:true}).getAttribute('aria-pressed'),'true');
   await btn('서식 적용').click();
   await win.locator('#editor svg text[fill="#703050"]').waitFor();
   await win.evaluate(()=>{
@@ -219,6 +267,32 @@ try {
   console.error((await win.locator('body').innerText()).slice(-2200));
   throw error;
 } finally {await app.close();}
+
+const reopened=await launch();
+try {
+  const win=await reopened.firstWindow();
+  win.on('dialog',modal=>modal.accept());
+  await win.getByRole('button',{name:'악보집 목록으로',exact:true}).click();
+  await win.getByRole('combobox',{name:'폴더',exact:true}).selectOption({label:'주일 자료'});
+  await win.getByRole('button',{name:'주일 통합예배 열기',exact:true}).click();
+  await reopened.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(920,640));
+  await win.getByRole('button',{name:'송폼·키 서식',exact:true}).click();
+  const form=win.getByRole('group',{name:'송폼',exact:true});
+  const key=win.getByRole('group',{name:'표시 키',exact:true});
+  assert.equal(await form.getByRole('button',{name:'자두색',exact:true}).isVisible(),true);
+  assert.equal(await key.getByRole('button',{name:'자두색',exact:true}).count(),0);
+  await form.getByRole('button',{name:'빠른 색상 편집',exact:true}).click();
+  const picker=win.getByRole('dialog',{name:'빠른 색상 편집',exact:true});
+  assert.ok(await picker.evaluate(node=>{
+    const box=node.getBoundingClientRect();
+    return box.left>=0 && box.right<=innerWidth && box.top>=0 && box.bottom<=innerHeight &&
+      node.scrollWidth===node.clientWidth;
+  }));
+  if(process.env.SCOREFOLIO_QA_OUTPUT){
+    await picker.screenshot({path:path.join(process.env.SCOREFOLIO_QA_OUTPUT,'palette-slots-small.png')});
+  }
+  console.log('Windows 앱 다시 실행 시 송폼 빠른 색상 유지 · 표시 키와 분리 · 920×640 색상표 확인');
+} finally {await reopened.close();}
 
 // 원본과 이전 프로필이 없는 상태에서 백업 한 파일만으로 복원한다.
 await fs.rename(pdfPath,pdfPath+'.moved');

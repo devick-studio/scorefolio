@@ -288,9 +288,9 @@ try {
   const font=win.locator('[data-opt=font]');
   const viewport=win.locator('.score-editor__viewport');
   const windows=[
-    {size:[920,980],zoom:1.5,width:[580,620],height:[620,650],scroll:true},
-    {size:[920,819],zoom:1.25,width:[700,745],height:[620,650],scroll:true},
-    {size:[1360,900],zoom:1,width:[1320,1370],height:[845,900],scroll:false},
+    {size:[920,980],zoom:1.5,width:[580,620],height:[620,650],metadataScroll:true},
+    {size:[920,819],zoom:1.25,width:[700,745],height:[620,650],metadataScroll:true},
+    {size:[1360,900],zoom:1,width:[1320,1370],height:[845,900],metadataScroll:false},
   ];
   const layouts=[];
   for(const configuration of windows){
@@ -301,23 +301,34 @@ try {
     },configuration);
     await win.waitForFunction(({width:[left,right],height:[top,bottom]})=>
       innerWidth>=left&&innerWidth<=right&&innerHeight>=top&&innerHeight<=bottom,configuration);
+    await field('라벨').focus();
+    assert.equal(await field('라벨').evaluate(node=>{
+      const bounds=node.getBoundingClientRect(),area=document.querySelector('#metadata').getBoundingClientRect();
+      return document.activeElement===node && bounds.top>=area.top && bounds.bottom<=area.bottom;
+    }),true);
     await font.focus();
+    await win.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     layouts.push(await win.evaluate(()=>{
       const workspace=document.querySelector('#service-view');
+      const metadata=document.querySelector('#metadata');
       const editor=document.querySelector('.score-editor');
       const viewport=document.querySelector('.score-editor__viewport');
+      const paper=viewport.querySelector('.score-editor__paper'),sheet=paper.getBoundingClientRect();
       const outline=document.querySelector('.outline');
       const font=document.querySelector('[data-opt=font]');
       const options=document.querySelector('.score-editor__bar--options');
       return {
         innerWidth,innerHeight,
-        detailsOpen:document.querySelector('#metadata details').open,
+        detailsOpen:metadata.querySelector('details').open,
         canvasHeight:viewport.clientHeight,
         optionsFit:document.activeElement===font
           &&font.getBoundingClientRect().top>=options.getBoundingClientRect().top
           &&font.getBoundingClientRect().bottom<=viewport.getBoundingClientRect().top
           &&viewport.getBoundingClientRect().bottom-editor.getBoundingClientRect().bottom<1,
-        scroll:workspace.scrollHeight>workspace.clientHeight,
+        metadataScroll:metadata.scrollHeight>metadata.clientHeight,
+        workspaceScroll:workspace.scrollHeight>workspace.clientHeight,
+        paperFits:[sheet.left+1,sheet.right-1].every(x=>[sheet.top+1,sheet.bottom-1].every(y=>
+          paper.contains(document.elementFromPoint(x,y)))),
         outlineScrolls:outline.scrollHeight>outline.clientHeight,
       };
     }));
@@ -327,7 +338,7 @@ try {
     await win.locator('.score-editor__input').press('Escape');
   }
   assert.ok(layouts.every((layout,i)=>layout.detailsOpen&&layout.canvasHeight>=180&&layout.optionsFit&&layout.outlineScrolls
-    &&layout.scroll===windows[i].scroll),JSON.stringify(layouts));
+    &&layout.paperFits&&!layout.workspaceScroll&&layout.metadataScroll===windows[i].metadataScroll),JSON.stringify(layouts));
   console.log('Windows 악보집 분류·초안 복구·라벨 검색·복제·PDF 파일명·작은 창 배율 검증 통과',folder);
   }
   await verifyEntryOutline(win);

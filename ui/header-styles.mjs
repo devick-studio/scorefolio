@@ -11,18 +11,17 @@ export function editHeaderStyles(page,canApplyToSong,onApply){
     const group=el('fieldset',null,'header-style-group');
     const font=field('글꼴',style.font,{choices:Object.keys(FONTS)});
     const size=field('크기 (pt)',style.size,{type:'number'});
-    const color=field('색상',style.color,{type:'color'});
+    const kind=part==='form'?'headerForm':'headerKey';
+    const fields={font:font.control,size:size.control,color:style.color};
     const palette=createColorPalette(value=>{
-      color.control.value=value;
-      palette.update('text',value);
+      fields.color=value;
+      palette.update(kind,value);
     });
-    color.control.title='색상 직접 선택';
-    color.control.addEventListener('input',()=>palette.update('text',color.control.value));
-    palette.update('text',color.control.value);
+    palette.update(kind,fields.color);
     size.control.min='6'; size.control.max='96'; size.control.required=true;
-    group.append(el('legend',label),row(font.wrap,size.wrap,color.wrap,palette.element));
+    group.append(el('legend',label),row(font.wrap,size.wrap),palette.element);
     box.append(group);
-    controls[part]={font:font.control,size:size.control,color:color.control};
+    controls[part]=fields;
   }
   const all=el('input');all.type='checkbox';
   if(canApplyToSong){
@@ -32,7 +31,7 @@ export function editHeaderStyles(page,canApplyToSong,onApply){
     const headerStyles={};
     for(const [part,{font,size,color}] of Object.entries(controls)){
       if(!size.reportValidity())return;
-      headerStyles[part]={font:font.value,size:size.valueAsNumber,color:color.value};
+      headerStyles[part]={font:font.value,size:size.valueAsNumber,color};
     }
     apply.disabled=true;
     try{
