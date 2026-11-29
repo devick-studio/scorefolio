@@ -54,7 +54,20 @@ try {
   assert.equal(await search.inputValue(),'기쁨의');
   assert.equal(await search.evaluate(input=>input===document.activeElement),true);
   await search.fill('');
-  await btn('곡 선택 기쁨의 노래').click();
+  const songRow=btn('곡 선택 기쁨의 노래');
+  await songRow.click();
+  await songRow.click({button:'right'});
+  const songMenu=win.getByRole('menu',{name:'라이브러리 곡 작업',exact:true});
+  await songMenu.waitFor();
+  assert.deepEqual(await songMenu.getByRole('menuitem').allTextContents(),[
+    '곡 설정','이 곡이 포함된 악보집','즐겨찾기 지정'
+  ]);
+  await win.keyboard.press('ArrowDown');
+  assert.equal(await songMenu.getByRole('menuitem',{name:'이 곡이 포함된 악보집'}).evaluate(node=>document.activeElement===node),true);
+  await win.keyboard.press('Escape');
+  await songMenu.waitFor({state:'hidden'});
+  assert.equal(await songRow.evaluate(node=>document.activeElement===node),true);
+  assert.equal(await btn('이 곡이 포함된 악보집').count(),1);
   assert.equal((await win.locator('#songs').innerText()).includes(asset.id.slice(0,8)),false);
   assert.equal(await btn('영구 삭제').count(),0);
   const sourceGroup=win.getByRole('group',{name:'원본 1',exact:true});
@@ -63,7 +76,16 @@ try {
   await app.evaluate(({dialog},filePath)=>{
     dialog.showSaveDialog=async()=>({canceled:false,filePath});
   },versionOutput);
-  await btn('버전 PDF').click();
+  const arrangementRow=sourceGroup.getByRole('button',{name:'버전 선택 주일 반주',exact:true});
+  await arrangementRow.press('Shift+F10');
+  const versionMenu=win.getByRole('menu',{name:'라이브러리 버전 작업',exact:true});
+  await versionMenu.waitFor();
+  assert.deepEqual(await versionMenu.getByRole('menuitem').allTextContents(),[
+    '악보 편집','악보 미리보기','버전 PDF','버전 설정','변경 이력','「작업 중인 악보집」에 추가'
+  ]);
+  await versionMenu.getByRole('menuitem',{name:'버전 PDF',exact:true}).click();
+  await versionMenu.waitFor({state:'hidden'});
+  assert.equal(await arrangementRow.evaluate(node=>document.activeElement===node),true);
   await win.getByRole('status').filter({hasText:'PDF 내보내기 완료'}).waitFor();
   assert.equal((await PDFDocument.load(await readFile(versionOutput))).getPageCount(),2);
   await btn('악보 미리보기').click();

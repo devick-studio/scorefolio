@@ -6,6 +6,8 @@ import {clonePage,emptyPage,fitDefaultScoreBelowHeader} from '../domain/document
 import {versionKey} from '../domain/library-metadata.mjs';
 import {dialogError,versionFields,withDialogSave} from './version-settings.mjs';
 
+const includedBooksLabel='이 곡이 포함된 악보집';
+
 function sourceName(song,source) {
   return '원본 '+(song.sources.indexOf(source)+1);
 }
@@ -149,7 +151,54 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     }
   },'danger');
   const content=el('div',null,'library-layout');content.append(scope);
-  root.replaceChildren(toolbar,content);
+  const menu=el('div',null,'entry-menu library-context-menu');
+  menu.id='library-context-menu';menu.popover='auto';menu.setAttribute('role','menu');
+  root.replaceChildren(toolbar,content,menu);
+  let menuTrigger;
+  function closeMenu(){
+    const trigger=menuTrigger;
+    menu.hidePopover();trigger?.focus({preventScroll:true});
+  }
+  menu.addEventListener('beforetoggle',event=>{
+    if(event.newState!=='closed')return;
+    menuTrigger?.setAttribute('aria-expanded','false');menuTrigger=null;
+  });
+  menu.onkeydown=event=>{
+    if(event.key==='Escape'||event.key==='Tab'){
+      if(event.key==='Escape')event.preventDefault();
+      closeMenu();return;
+    }
+    const items=[...menu.querySelectorAll('button:enabled')],index=items.indexOf(document.activeElement);
+    const next={ArrowDown:(index+1)%items.length,ArrowUp:(index+items.length-1)%items.length,Home:0,End:items.length-1}[event.key];
+    if(next!==undefined){event.preventDefault();items[next]?.focus();}
+  };
+  function contextActions(trigger,label,actions){
+    trigger.setAttribute('aria-haspopup','menu');
+    trigger.setAttribute('aria-controls',menu.id);
+    trigger.setAttribute('aria-expanded','false');
+    trigger.setAttribute('aria-keyshortcuts','Shift+F10');
+    function open(event){
+      event.preventDefault();
+      if(menu.matches(':popover-open'))menu.hidePopover();
+      menuTrigger=trigger;
+      menu.setAttribute('aria-label',label);
+      menu.replaceChildren(...actions().map(([name,action,disabled])=>{
+        const item=button(name,()=>{closeMenu();return action();});
+        item.setAttribute('role','menuitem');item.tabIndex=-1;item.disabled=Boolean(disabled);
+        return item;
+      }));
+      trigger.focus({preventScroll:true});trigger.setAttribute('aria-expanded','true');
+      menu.showPopover({source:trigger});
+      const anchor=trigger.getBoundingClientRect(),point=event.type==='contextmenu'&&event.button===2;
+      menu.style.left=Math.max(4,Math.min(point?event.clientX:anchor.left,innerWidth-menu.offsetWidth-4))+'px';
+      menu.style.top=Math.max(4,Math.min(point?event.clientY:anchor.bottom,innerHeight-menu.offsetHeight-4))+'px';
+      menu.querySelector('button:enabled')?.focus();
+    }
+    trigger.oncontextmenu=open;
+    trigger.onkeydown=event=>{
+      if(!event.defaultPrevented&&(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')))open(event);
+    };
+  }
   let selectedSong,selectedArrangement,inTrash=false;
   search.oninput=favorites.onchange=draw;
   const getAsset=id=>api.asset(id);
@@ -196,7 +245,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
       await refresh();
     }
     box.append(title.wrap,feedback,row(button('변경 저장',saveTitle,'primary'),
-      button(song.favorite?'즐겨찾기 해제':'즐겨찾기 지정',()=>update(()=>api.updateSong(song.id,{favorite:!song.favorite}))),
+      button(...favoriteAction(song)),
       button('곡 휴지통으로',()=>update(()=>api.updateSong(song.id,{deleted:true})),'danger')));
     const sources=el('div',null,'library-source-list');
     sources.append(el('h3','악보 원본'));
@@ -207,6 +256,9 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     }
     sources.append(button('다른 원본 가져오기',()=>importSong(song)));box.append(sources);
     title.control.focus();
+  }
+  function favoriteAction(song){
+    return [song.favorite?'즐겨찾기 해제':'즐겨찾기 지정',()=>update(()=>api.updateSong(song.id,{favorite:!song.favorite}))];
   }
   async function versionSaved(doc,mode) {
     selectedArrangement=doc.entries[0].arrangementId;
@@ -245,9 +297,12 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
       button('버전 휴지통으로',()=>update(()=>api.updateArrangement(a.id,{deleted:true})),'danger')));
     fields.group.querySelector('input').focus();
   }
-  function addButton(song,a,version,primary) {
+  function addAction(song,a,version) {
     const bookName=getBookName();
-    return button(bookName?'「'+bookName+'」에 추가':'악보집에 추가',()=>addVersion(song,a,version),primary?'primary':undefined);
+    return [bookName?'「'+bookName+'」에 추가':'악보집에 추가',()=>addVersion(song,a,version)];
+  }
+  function addButton(song,a,version,primary) {
+    return button(...addAction(song,a,version),primary?'primary':undefined);
   }
   function versionHistory(song,a,source) {
     const box=dialog('변경 이력');
@@ -263,7 +318,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
   }
   function showDetails(song) {
     const detail=el('article',null,'library-detail'),heading=el('div',null,'library-detail-heading');
-    heading.append(el('h2',song.title),row(button('이 곡을 쓴 악보집',()=>history(song.id)),button('곡 설정',()=>manageSong(song))));
+    heading.append(el('h2',song.title),row(button(includedBooksLabel,()=>history(song.id)),button('곡 설정',()=>manageSong(song))));
     detail.append(heading);
     const arrangements=arrangementsFor(song);
     const a=arrangements.find(item=>item.id===selectedArrangement) ?? arrangements[0];
@@ -292,6 +347,14 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
         choice.setAttribute('aria-current',String(item===a));
         const facts=[versionKey(v.entry,src.originalKey),v.pages.length+'쪽',v.pages[0]?.form].filter(Boolean).join(' · ');
         choice.setAttribute('aria-description',facts);
+        contextActions(choice,'라이브러리 버전 작업',()=>[
+          ['악보 편집',()=>editPages({api,song,a:item,source:src,versionSaved})],
+          ['악보 미리보기',()=>preview(v),!v.pages.length],
+          ['버전 PDF',()=>exportPages(v.pages,song.title),!v.pages.length],
+          ['버전 설정',()=>manageVersion(song,item,src)],
+          ['변경 이력',()=>versionHistory(song,item,src)],
+          addAction(song,item,v)
+        ]);
         choice.append(el('strong',(item.preferred?'* ':'')+name),
           el('span',facts));
         group.append(choice);
@@ -330,6 +393,11 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
       const select=button('',()=>{selectedSong=song.id;selectedArrangement=null;draw();content.querySelector('.library-song[aria-current=true]')?.focus();},'library-song');
       select.setAttribute('aria-label','곡 선택 '+song.title);
       select.setAttribute('aria-current',String(song===current));
+      contextActions(select,'라이브러리 곡 작업',()=>[
+        ['곡 설정',()=>manageSong(song)],
+        [includedBooksLabel,()=>history(song.id)],
+        favoriteAction(song)
+      ]);
       const label=el('strong',song.title);
       const available=arrangementsFor(song);
       const keys=[...new Set(available.map(a=>versionKey(a.versions[0].entry,
@@ -374,6 +442,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     if(!count)trash.append(el('p','휴지통이 비어 있습니다.','muted'));
   }
   function draw() {
+    if(menu.matches(':popover-open'))menu.hidePopover();
     allSongs.setAttribute('aria-pressed',String(!inTrash&&!favorites.checked));
     openTrash.setAttribute('aria-pressed',String(inTrash));
     favoriteLabel.hidden=inTrash;

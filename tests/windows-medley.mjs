@@ -300,7 +300,7 @@ try {
     await search.fill('일치하지 않는 제목');
     await button('곡 라이브러리').click();
     await scoreTitle(name).click();
-    await button('이 곡을 쓴 악보집').click();
+    await button('이 곡이 포함된 악보집').click();
     await button(serviceName+' 열기').waitFor();
     assert.equal(await search.inputValue(),'');
     assert.equal(await button(other.title+' 열기').count(),0,'이름이 비슷한 다른 곡은 곡 ID 필터에 포함하지 않습니다.');
@@ -317,7 +317,7 @@ try {
   }
   await button('곡 라이브러리').click();
   await scoreTitle(similarTitle.title).click();
-  await button('이 곡을 쓴 악보집').click();
+  await button('이 곡이 포함된 악보집').click();
   await button(other.title+' 열기').waitFor();
   assert.equal(await button(serviceName+' 열기').count(),0);
   await button('조건 해제').click();
