@@ -14,16 +14,15 @@
   display: grid; align-content: start; gap: 4px; padding: 10px 8px;
   background: var(--rail-surface,var(--surface)); border-right: 1px solid var(--line);
 }
-.library-scope :is(button,label) {
+.library-scope button {
   display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 5px 8px;
   border: 0; border-inline-start: 3px solid transparent; border-radius: 4px; background: transparent;
   text-align: start; font-size: 13px; font-weight: 600; cursor: pointer;
 }
-.library-scope label:has(:checked),.library-scope button[aria-pressed=true] {
+.library-scope button[aria-pressed=true] {
   background: var(--accent-surface); color: var(--accent-ink); border-inline-start-color: var(--accent);
 }
-.library-scope :is(button,label):hover { background: var(--hover); }
-.library-scope label input { margin: 0; }
+.library-scope button:hover { background: var(--hover); }
 .library-index { padding: 10px 8px; border-right: 1px solid var(--line); }
 .library-index h2 { margin: 0; padding: 5px 10px 8px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
 .library-song { display: grid; gap: 3px; width: 100%; min-height: 44px; text-align: left; padding: 7px 10px; border: 0; border-inline-start: 3px solid transparent; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
@@ -35,16 +34,15 @@
 .library-context-menu { max-width: calc(100dvw - 8px); max-height: calc(100dvh - 8px); overflow: auto; }
 .library-context-menu button { min-width: 0; overflow-wrap: anywhere; }
 .library-context-menu button:focus-visible { outline-offset: -2px; }
+.library-work-button { flex: none; min-width: 32px; min-height: 32px; padding: 0; border-color: transparent; background: transparent; font-size: 20px; line-height: 1; }
+.library-work-button[aria-expanded=true] { background: var(--hover); }
 .library-detail { padding: 14px 16px; container: library-detail / inline-size; }
-.library-detail-heading,.library-arrangements,.library-trash-item { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.library-detail-heading { justify-content: space-between; margin-bottom: 12px; }
-.library-detail-heading h2 { margin: 0; font-size: 21px; overflow-wrap: anywhere; }
+.library-detail-heading,.library-arrangement-heading,.library-trash-item { display: flex; align-items: center; gap: 8px; }
+.library-detail-heading { margin-bottom: 12px; }
+.library-detail-heading h2 { min-width: 0; margin: 0; font-size: 21px; overflow-wrap: anywhere; }
 .library-arrangements { display: block; margin: 0 0 16px; padding: 8px 0 12px; border-block: 1px solid var(--line); }
-.library-arrangement-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .library-arrangement-heading h3 { margin: 0; font-size: 14px; }
-.library-choices { display: grid; gap: 8px; margin-top: 8px; }
-.library-source-group { display: grid; }
-.library-source-group h4 { margin: 0; padding: 3px 8px; color: var(--muted); font-size: 12px; font-weight: 550; }
+.library-choices { display: grid; gap: 2px; margin-top: 6px; }
 .library-choice {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; min-height: 32px;
   padding: 5px 8px; text-align: left; background: transparent; border: 0;
@@ -57,27 +55,21 @@
 .library-arrangement-info { min-width: 0; }
 .library-arrangement-title { margin: 1px 0 8px; font-size: 15px; overflow-wrap: anywhere; }
 .library-facts { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 5px 12px; margin: 0 0 14px; }
-.library-facts dt,.library-source-list h3 { color: var(--muted); }
+.library-facts dt { color: var(--muted); }
 .library-facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .library-preview {
-  position: relative; padding: 0; width: min(100%,330px); aspect-ratio: 595.28 / 841.89; justify-self: end;
+  padding: 0; width: min(100%,330px); aspect-ratio: 595.28 / 841.89; justify-self: end;
   background: white; border: 0; cursor: zoom-in;
 }
 .library-preview svg { width: 100%; height: 100%; display: block; background: white; border: 1px solid var(--control-line); }
-.library-preview:hover:enabled svg,.library-preview:focus-visible svg {
-  position: relative; z-index: 1; transform-origin: top right; transform: scale(1.1); pointer-events: none;
-}
-.library-preview:focus-visible { outline: 0; }
-.library-preview:focus-visible svg { outline: 2px solid var(--accent); outline-offset: 2px; }
 .library-empty { margin: 32px; }
 .library-layout.in-trash { grid-template-columns: clamp(132px,15%,220px) minmax(0,1fr); }
 .library-trash { max-width: 900px; padding: 18px 26px; }
-.library-trash-item { justify-content: space-between; border-bottom: 1px solid var(--line); padding: 12px 0; }
+.library-trash-item { justify-content: space-between; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding: 12px 0; }
 .library-trash-item small { display: block; }
-.library-source-list { margin-top: 20px; padding-top: 8px; border-top: 1px solid var(--line); }
-.library-source-list > .row { align-items: end; margin-bottom: 12px; }
 .library-version { padding: 12px 0; border-top: 1px solid var(--line); }
 .library-version .library-facts { margin: 8px 0; }
+.library-dialog-actions { justify-content: flex-end; }
 dialog.library-editor-dialog { width: min(1250px,96vw); height: 94vh; max-height: 94vh; padding: 14px 18px; }
 .library-editor-dialog #modal-body,.library-editor-panel { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .library-editor-dialog #modal-body>.row { margin: 0; }
@@ -115,7 +107,6 @@ dialog.library-editor-dialog { width: min(1250px,96vw); height: 94vh; max-height
 @container library-detail (max-width: 390px) {
   .library-arrangement { grid-template-columns: minmax(0,1fr); }
   .library-preview { justify-self: start; width: min(100%,210px); }
-  .library-preview:is(:hover,:focus-visible) svg { transform-origin: top left; }
 }
 @media (max-width: 800px) {
   .library-layout,.library-layout.in-trash { grid-template-columns: minmax(124px,28%) minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }

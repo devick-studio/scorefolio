@@ -13,7 +13,7 @@ import {createSongbooks} from './songbooks.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
 import {arrangementsFor,createLibrary} from './library.mjs';
 import {pickEntryVersion} from './entry-version-picker.mjs';
-import {openEntrySettings} from './version-settings.mjs';
+import {dialogError,openEntrySettings} from './version-settings.mjs';
 import {mountAppUpdate} from './app-update.mjs';
 import {mountCommands,mountWorkspace} from './workspace.mjs';
 import {openSongPicker} from './song-picker.mjs';
@@ -24,6 +24,7 @@ const api=window.folio;
 let catalog={songs:[],services:[],folders:[]}, doc=null,pageId=null,entryId=null,view='service',dirty=false,queue=Promise.resolve(),generation=0;
 let editingService=false,saving=null,closingDocument=false,returnToEditor=false,failedDraftRevision;
 let discardingDocument=null;
+let libraryOperationActive=false;
 let bookListScroll=0,propertiesPage;
 const layout=mountWorkspace();
 const currentPage=()=>doc?.pages.find(p=>p.id===pageId);
@@ -82,11 +83,14 @@ function changed({draftSaved=false}={}){
     if(revision===generation&&saving?.revision!==revision)status('초안 자동 저장됨');
   }).catch(e=>{failedDraftRevision=revision;status('초안 저장 실패 · '+e.message,true);});
 }
-async function refresh(){
+async function refresh({importedLibrary}={}){
   const [listing,folders]=await Promise.all([api.list(),api.listFolders()]);
   catalog={...listing,folders};
   if(view==='service'&&!editingService)drawServiceHome();
-  if(view==='library')library.draw();
+  if(view==='library'){
+    if(importedLibrary)library.imported(importedLibrary);
+    else library.draw();
+  }
   if(editingService)entryList.refreshVersions();
 }
 function syncSaveControls(){
@@ -457,6 +461,7 @@ function chooseSong(){
   openSongPicker({songs:catalog.songs,getAsset,onAdd:addVersion,onImport:()=>pickFiles(null,'song',{closeOnSuccess:true}),onBlank:addBlankSong});
 }
 function fileDestination(mode,song,point,anchor){
+  if(mode==='library')return {mode,songId:song?.id};
   if(mode==='pages'){
     editor.flush();
     return {mode,doc,view,editingService,...pageImportTarget(doc,anchor,entryId)};
@@ -465,6 +470,7 @@ function fileDestination(mode,song,point,anchor){
   return {mode,song,point,doc,view,editingService,pageId:page?.id,owner:importOwner(page,entryId)};
 }
 function checkDestination(target){
+  if(target.mode==='library')return;
   if(discardingDocument||target.doc!==doc||target.view!==view||target.editingService!==editingService||
     (target.mode==='page'&&(pageId!==target.pageId||!currentPage()||importOwner(currentPage(),entryId)!==target.owner))){
     throw new Error('편집 위치가 바뀌었습니다. 파일을 넣을 위치에서 다시 시도하세요.');
@@ -490,6 +496,7 @@ function replayInsertedPages(following){
 }
 async function importFiles(files,target){
   if(!files.length)return;
+  const toLibrary=target.mode==='library';
   checkDestination(target);
   status('악보를 가져오는 중…');
   const prepared=[];
@@ -501,17 +508,33 @@ async function importFiles(files,target){
     if(!sizes.length || sizes.some(({width,height})=>![width,height].every(size=>Number.isFinite(size)&&size>0)))
       throw new Error('파일에 읽을 수 있는 페이지가 없습니다.');
     const title=target.song?.title||file.name?.replace(/\.[^.]+$/,'')||'클립보드 악보';
-    const entry=target.mode==='song'?createEntry(title,'',target.song?.id):null;
+    const entry=target.mode==='song'||toLibrary?createEntry(title,'',target.songId??target.song?.id):null;
     prepared.push({bytes,mime,sizes,entry,token:entry?.versionId??crypto.randomUUID()});
   }
   checkDestination(target);
   const pending=new Set();
   try{
     for(const file of prepared){
-      const asset=await api.putAsset(file.bytes,file.mime,file.token);
+      const asset=await api.putAsset(file.bytes,file.mime,file.token,toLibrary?{discardOnCancel:true}:undefined);
       file.assetId=asset.id;file.duplicate=asset.duplicate;pending.add(file.token);
     }
     checkDestination(target);
+    for(const file of prepared){
+      if(!file.entry)continue;
+      file.entry.assetId=file.assetId;
+      file.pages=sourcePages(file.entry,file.sizes);
+    }
+    const reused=prepared.some(file=>file.duplicate)?' 이미 등록한 파일의 원본을 재사용했습니다.':'';
+    if(toLibrary){
+      const imported={id:crypto.randomUUID(),entries:prepared.map(file=>file.entry),pages:prepared.flatMap(file=>file.pages)};
+      const saved=await api.importLibrary(imported,target.songId);
+      pending.clear();
+      const message='라이브러리에 악보 '+prepared.length+'개를 가져왔습니다.';
+      try{await refresh({importedLibrary:saved});}
+      catch(error){status(message+' 목록 새로 고침 실패 · '+error.message,true);return;}
+      status(message+reused);
+      return;
+    }
     if(!doc)setDoc(newService());
     else if(!editingService)navigate('service',{edit:true});
     editor.flush();
@@ -536,9 +559,7 @@ async function importFiles(files,target){
       changed();
       message='페이지 목록에 '+pages.length+'쪽을 추가했습니다.';
     }else{
-      for(const file of prepared){
-        const entry=file.entry;entry.assetId=file.assetId;
-        const pages=sourcePages(entry,file.sizes);
+      for(const {entry,pages} of prepared){
         doc.entries.push(entry);doc.pages.push(...pages);
         entryId=entry.id;pageId=pages[0].id;
       }
@@ -552,7 +573,7 @@ async function importFiles(files,target){
     const revision=generation;
     await queue;
     if(revision!==generation||failedDraftRevision===revision)return;
-    status(message+(prepared.some(file=>file.duplicate)?' 이미 등록한 파일의 원본을 재사용했습니다.':''));
+    status(message+reused);
   }finally{
     await Promise.all(Array.from(pending,token=>api.cancelImport(token)));
   }
@@ -562,7 +583,7 @@ async function pickFiles(song,mode='song',{closeOnSuccess=false}={}){
   const target=fileDestination(mode,song,undefined,{pageId:anchor,after:true});
   const files=await api.pickFiles();
   if(!files.length)return;
-  if(!closeOnSuccess)closeDialog();
+  if(!closeOnSuccess&&mode!=='library')closeDialog();
   try {await importFiles(files,target);}
   catch(error){if(closeOnSuccess)status(error.message,true);throw error;}
   if(closeOnSuccess)closeDialog();
@@ -915,7 +936,14 @@ const books=createSongbooks($('songbooks'),{
     await refresh();
   }
 });
-const library=createLibrary({api,refresh,catalog:()=>catalog,getBookName:()=>doc?serviceDisplayName(doc):'',addVersion,importSong:pickFiles,exportPages,
+async function withLibraryOperation(action){
+  if(libraryOperationActive)throw new Error('가져오기 또는 복원이 진행 중입니다. 완료 후 다시 시도해 주세요.');
+  libraryOperationActive=true;
+  try{return await action();}
+  finally{libraryOperationActive=false;}
+}
+const library=createLibrary({api,refresh,catalog:()=>catalog,getBookName:()=>doc?serviceDisplayName(doc):'',addVersion,
+  importSong:song=>withLibraryOperation(()=>pickFiles(song,'library')),exportPages,
   history:showBooks});
 function chords(){
   const box=dialog('조옮김 계산기'),from=field('시작 키','C'),to=field('목표 키','D'),input=field('코드 진행','',{multi:true}),output=field('계산 결과','',{multi:true});
@@ -925,9 +953,23 @@ function chords(){
   box.append(row(from.wrap,to.wrap),input.wrap,output.wrap,button('결과 복사',async()=>{if(output.control.value){await navigator.clipboard.writeText(output.control.value);status('코드 진행을 복사했습니다.');}}),el('p','계산 결과는 코드에만 적용됩니다. 오선의 음표와 조표는 원본을 유지합니다.','muted'));input.control.focus();
 }
 function settings(){
-  const box=dialog('백업 및 복원');const loc=el('p',null,'muted');api.location().then(p=>loc.textContent=p);
+  const box=dialog('백업 및 복원'),loc=el('p',null,'muted'),feedback=dialogError();
+  api.location().then(p=>loc.textContent=p);
+  async function restoreLibrary(){
+    feedback.textContent='';
+    try{await withLibraryOperation(async()=>{
+      editor.flush();await queue;
+      if(!await api.restore())return;
+      ++generation;books.reset();closeDialog();await refresh();
+      const restored=await api.loadDraft();setDoc(restored,{draft:!!restored});
+      status('검증된 라이브러리로 전환했습니다.');
+    });}catch(error){
+      if(feedback.isConnected&&$('modal').open)feedback.textContent=error.message;
+      else status(error.message,true);
+    }
+  }
   box.append(loc,row(button('전체 라이브러리 백업',async()=>{editor.flush();await queue;if(await api.backup())status('백업 및 무결성 검사 완료');}),
-    button('다른 폴더로 복원',async()=>{editor.flush();await queue;if(await api.restore()){++generation;books.reset();closeDialog();await refresh();const restored=await api.loadDraft();setDoc(restored,{draft:!!restored});status('검증된 라이브러리로 전환했습니다.');}})));
+    button('다른 폴더로 복원',restoreLibrary)),feedback);
 }
 async function prepareUpdateInstall(){
   if(isActionPending()||pendingEntryHold)throw new Error('진행 중인 작업이 끝난 뒤 다시 시도하세요.');

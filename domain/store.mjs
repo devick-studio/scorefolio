@@ -237,13 +237,15 @@ export class Store {
 
   close() { this.#db.close(); }
 
-  putAsset(bytes, mime, versionId) {
+  putAsset(bytes, mime, versionId, {discardOnCancel=false}={}) {
     const data = ArrayBuffer.isView(bytes) ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : Buffer.from(bytes);
     checkAssetMime(data,mime);
     const id = sha(data);
     return this.#write(() => {
       const result = this.#db.prepare('INSERT INTO assets VALUES(?,?,?) ON CONFLICT(id) DO NOTHING').run(id,mime,data);
       this.#db.prepare('INSERT INTO pending_imports VALUES(?,?) ON CONFLICT(token) DO NOTHING').run(versionId ?? 'asset:'+id,id);
+      // 일괄 가져오기에 실패하면 기존 참조가 없는 새 원본을 회수한다.
+      if (discardOnCancel && result.changes) this.#db.prepare('INSERT OR IGNORE INTO retired_score_assets VALUES(?)').run(id);
       return {id,duplicate:result.changes===0};
     });
   }
@@ -429,13 +431,16 @@ export class Store {
     return this.#db.prepare('SELECT * FROM versions WHERE arrangement_id=? ORDER BY sequence DESC LIMIT 1').get(id);
   }
 
-  #publish(doc, entry, mode) {
+  #publish(doc, entry, mode, targetSong) {
     const owner=this.#owner(entry.versionId);
     if (owner) checkOwner(entry,owner);
     if (mode==='auto' && owner?.active) return;
     if (!entry.title?.trim()) throw new Error('곡명을 입력해 주세요.');
-    const key=normalizeTitle(entry.title);
-    let song=this.#activeSongs().find(song=>normalizeTitle(song.title)===key);
+    let song=targetSong;
+    if (!song) {
+      const key=normalizeTitle(entry.title);
+      song=this.#activeSongs().find(song=>normalizeTitle(song.title)===key);
+    }
     const pages=extractPages(doc,entry.id);
     if (mode==='update') {
       if (!owner?.active || song?.id!==entry.songId || this.#head(entry.arrangementId)?.id!==entry.versionId) {
@@ -534,6 +539,22 @@ export class Store {
       this.#consumeImport(entry);
       this.#publish(changed,entry,mode);
       if(saveDraft)this.#storeDraft(changed);
+      return changed;
+    });
+  }
+
+  importLibrary(doc, songId) {
+    checkDocument(doc);
+    const changed=structuredClone(doc);
+    return this.#write(() => {
+      const song=songId==null ? undefined : this.#db.prepare('SELECT id,title FROM songs WHERE id=? AND deleted=0').get(songId);
+      if (songId!=null && !song) throw new Error('선택한 곡을 찾을 수 없습니다.');
+      checkAssets(this.#db,changed);
+      for (const entry of changed.entries) {
+        if (song) entry.title=song.title;
+        this.#consumeImport(entry);
+        this.#publish(changed,entry,'auto',song);
+      }
       return changed;
     });
   }
@@ -654,6 +675,7 @@ export class Store {
 
   #removeTrashed({kind,songId,assetId,arrangementId}) {
     const db = this.#db;
+    const arrangement=kind==='arrangement' && db.prepare('SELECT song_id,asset_id FROM arrangements WHERE id=? AND deleted=1').get(arrangementId);
     if (kind==='song' && db.prepare('SELECT 1 FROM songs WHERE id=? AND deleted=1').get(songId)) {
       this.#retirePendingEntries(songId);
       for (const row of db.prepare('SELECT asset_id FROM sources WHERE song_id=?').all(songId)) {
@@ -662,8 +684,12 @@ export class Store {
       db.prepare('DELETE FROM songs WHERE id=?').run(songId);
     } else if (kind==='source' && db.prepare('SELECT 1 FROM sources WHERE song_id=? AND asset_id=? AND deleted=1').get(songId,assetId)) {
       this.#removeSource(songId,assetId);
-    } else if (kind==='arrangement' && db.prepare('SELECT 1 FROM arrangements WHERE id=? AND deleted=1').get(arrangementId)) {
+    } else if (arrangement) {
       this.#removeArrangement(arrangementId);
+      const {song_id,asset_id}=arrangement;
+      if (!db.prepare('SELECT 1 FROM arrangements WHERE song_id=? AND asset_id=? LIMIT 1').get(song_id,asset_id)) {
+        this.#removeSource(song_id,asset_id);
+      }
     } else {
       throw new Error('휴지통에 있는 항목만 영구 삭제할 수 있습니다.');
     }
@@ -679,7 +705,9 @@ export class Store {
       for (const row of this.#db.prepare('SELECT song_id,asset_id FROM sources WHERE deleted=1').all()) {
         this.#removeSource(row.song_id,row.asset_id);
       }
-      for (const {id} of this.#db.prepare('SELECT id FROM arrangements WHERE deleted=1').all()) this.#removeArrangement(id);
+      for (const {id} of this.#db.prepare('SELECT id FROM arrangements WHERE deleted=1').all()) {
+        this.#removeTrashed({kind:'arrangement',arrangementId:id});
+      }
     });
   }
 

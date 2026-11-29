@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {_electron as electron} from 'playwright-core';
 import {PDFDocument} from 'pdf-lib';
 import {createEntry,newService,sourcePages} from '../domain/document.mjs';
+import {Store} from '../domain/store.mjs';
 
 const dir=await mkdtemp(join(tmpdir(),'scorefolio-ux-'));
 const pdf=await PDFDocument.create();
@@ -113,12 +114,15 @@ try {
   first.items.push({...extra.items[0],x:360,y:110,w:180,h:250});
   first.form='메들리 송폼';
   other.form='둘째 장 송폼';
-  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1360,850));
-  await button('악보집 저장').click();
-  await win.locator('#save-state').getByText('저장됨',{exact:true}).waitFor();
-  await button('악보집 목록으로').click();
-  await win.evaluate(record=>window.folio.saveDraft(record),example);
-  await win.reload();
+  const appUrl=win.url();
+  await app.evaluate(async({BrowserWindow})=>{
+    const window=BrowserWindow.getAllWindows()[0];
+    await window.loadURL('about:blank');
+    window.setContentSize(1360,850);
+  });
+  const seed=new Store(join(dir,'library.sqlite'));
+  try{seed.saveDraft(example);}finally{seed.close();}
+  await app.evaluate(({BrowserWindow},url)=>BrowserWindow.getAllWindows()[0].loadURL(url),appUrl);
   await button('1. 곡 A').click();
   const applyScope=win.getByText('곡 전체 송폼 · 곡 A (2장)',{exact:true});
   await applyScope.waitFor();

@@ -227,9 +227,10 @@ try {
   await btn('주일 통합예배 열기').click();
   await command(win,'파일','PDF 내보내기');await win.waitForFunction(()=>document.getElementById('status').textContent.includes('PDF 내보내기 완료'));
   assert.equal((await PDFDocument.load(await fs.readFile(output))).getPageCount(),2);
-  await btn('곡 라이브러리').click();await btn('곡 선택 input').click();await btn('버전 설정').click();
+  await btn('곡 라이브러리').click();await btn('곡 선택 input').click();await btn('버전 작업').click();
+  await win.getByRole('menuitem',{name:'버전 설정',exact:true}).click();
   await win.getByLabel('버전 이름').fill('첫 예배');await btn('변경 저장').click();
-  await btn('버전 설정').click();await btn('우선 버전 지정').click();
+  await btn('버전 작업').click();await win.getByRole('menuitem',{name:'우선 버전 지정',exact:true}).click();
   await win.locator('#songs .library-arrangement-title').filter({hasText:'*'}).waitFor();
   await btn('악보 미리보기').click();await btn('다음 장').click();await btn('닫기').click();
   await btn('악보집').click();await btn('악보집 목록으로').click();await btn('주일 통합예배 더보기').click();await btn('악보집 복제').click();

@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
 import { PDFDocument } from 'pdf-lib';
 import { Store } from '../domain/store.mjs';
+import { createEntry, sourcePages } from '../domain/document.mjs';
+import { versionKey } from '../domain/library-metadata.mjs';
 
 const moduleUrl = new URL('../domain/store.mjs', import.meta.url);
 const canvas = createCanvas(110,220);
@@ -47,6 +49,142 @@ test('악보집에서 버전을 게시한 직후 재시작해도 초안이 같�
     recovered.saveLibrary({...updated,id:'독립 라이브러리 편집'},'e1','new');
     assert.deepEqual(recovered.loadDraft(),updated);
   }finally{recovered.close();}
+});
+
+test('라이브러리 가져오기는 곡명으로 원본을 연결하고 파일마다 한 버전을 등록한다',async t=>{
+  const {store,doc,assetId}=setup(t);
+  doc.entries[0].title='첫 곡 ABC';
+  const savedBook=store.saveService(doc);
+  const draft={...doc,id:'다른 초안',title:'편집 중'};
+  store.saveDraft(draft);
+  store.updateSource('s1',assetId,{originalKey:'G'});
+  const first=createEntry('  첫  곡 abc  ',assetId), other=createEntry('다른 곡',assetId);
+  for(const entry of [first,other])store.putAsset(png,'image/png',entry.versionId,{discardOnCancel:true});
+  const pdf=await PDFDocument.create();
+  pdf.addPage([500,700]);pdf.addPage([700,500]);
+  const third=createEntry('합본','');
+  third.assetId=store.putAsset(await pdf.save(),'application/pdf',third.versionId,{discardOnCancel:true}).id;
+  const imported={id:'library-import',entries:[first,other,third],pages:[
+    ...sourcePages(first,[{width:110,height:220}]),...sourcePages(other,[{width:110,height:220}]),
+    ...sourcePages(third,[{width:500,height:700},{width:700,height:500}])
+  ]};
+
+  const saved=store.importLibrary(imported);
+  assert.equal(saved.entries[0].songId,'s1');
+  assert.notEqual(saved.entries[1].songId,'s1');
+  const [existing,separate,multipage]=store.list().songs;
+  const arrangement=existing.arrangements.find(item=>item.id===saved.entries[0].arrangementId);
+  assert.equal(existing.arrangements.length,2);
+  assert.equal(existing.sources.length,1);
+  assert.equal(versionKey(arrangement.versions[0].entry,existing.sources[0].originalKey),'G');
+  assert.equal(separate.sources[0].assetId,assetId);
+  assert.equal(separate.sources[0].originalKey,'');
+  assert.equal(multipage.arrangements.length,1);
+  assert.deepEqual(multipage.arrangements[0].versions[0].pages.map(page=>{
+    const score=page.items[0];
+    return [score.sourcePage,score.nativeWidth,score.nativeHeight];
+  }),[[0,500,700],[1,700,500]]);
+  assert.deepEqual(store.service(doc.id),savedBook);
+  assert.deepEqual(store.loadDraft(),draft);
+});
+
+test('선택한 곡으로 가져오기는 가져오는 중 곡명이 바뀌어도 곡 ID를 따른다',t=>{
+  const {store,doc}=setup(t);
+  store.saveService(doc);
+  const pending=createEntry('첫 곡','','s1');
+  pending.assetId=store.putAsset(jpeg,'image/jpeg',pending.versionId,{discardOnCancel:true}).id;
+  const imported={id:'library-import',entries:[pending],pages:sourcePages(pending,[{width:110,height:220}])};
+  store.updateSong('s1',{title:'새 곡명'});
+  const replacement=structuredClone(doc);
+  Object.assign(replacement.entries[0],{songId:'s2',arrangementId:'a2',versionId:'v2'});
+  store.saveService({...replacement,id:'다른 악보집'});
+
+  const saved=store.importLibrary(imported,'s1');
+  assert.equal(saved.entries[0].songId,'s1');
+  assert.equal(saved.entries[0].title,'새 곡명');
+  const [selected,oldName]=store.list().songs;
+  assert.equal(selected.sources.length,2);
+  assert.equal(selected.arrangements.find(item=>item.id===saved.entries[0].arrangementId).versions[0].entry.title,'새 곡명');
+  assert.equal(oldName.arrangements.length,1);
+});
+
+test('선택한 곡이 휴지통으로 이동하면 가져오기를 실패시킨다',t=>{
+  const {store,doc}=setup(t);
+  store.saveService(doc);
+  const entry=createEntry('첫 곡','','s1');
+  entry.assetId=store.putAsset(jpeg,'image/jpeg',entry.versionId,{discardOnCancel:true}).id;
+  const imported={id:'library-import',entries:[entry],pages:sourcePages(entry,[{width:110,height:220}])};
+  store.updateSong('s1',{deleted:true});
+  const before=store.list();
+
+  assert.throws(()=>store.importLibrary(imported,'s1'),/곡을 찾을 수 없습니다/);
+  assert.deepEqual(store.list(),before);
+  store.cancelImport(entry.versionId);
+  assert.throws(()=>store.asset(entry.assetId),/원본을 찾을 수 없습니다/);
+});
+
+test('라이브러리 가져오기 저장 실패는 앞선 파일을 롤백하고 새 원본만 회수한다',t=>{
+  const {store,doc,assetId}=setup(t);
+  const savedBook=store.saveService(doc);
+  const first=createEntry('새 곡',''), second=createEntry(' ',assetId);
+  first.assetId=store.putAsset(jpeg,'image/jpeg',first.versionId,{discardOnCancel:true}).id;
+  store.putAsset(png,'image/png',second.versionId,{discardOnCancel:true});
+  const imported={id:'library-import',entries:[first,second],pages:[
+    ...sourcePages(first,[{width:110,height:220}]),...sourcePages(second,[{width:110,height:220}])
+  ]};
+  const before=store.list();
+
+  assert.throws(()=>store.importLibrary(imported),/곡명을 입력해 주세요/);
+  assert.deepEqual(store.list(),before);
+  for(const entry of imported.entries)store.cancelImport(entry.versionId);
+  assert.throws(()=>store.asset(first.assetId),/원본을 찾을 수 없습니다/);
+  assert.deepEqual(store.asset(assetId).bytes,png);
+  assert.deepEqual(store.service(doc.id),savedBook);
+
+  assert.deepEqual(store.putAsset(jpeg,'image/jpeg',first.versionId,{discardOnCancel:true}),{id:first.assetId,duplicate:false});
+  store.putAsset(png,'image/png',second.versionId,{discardOnCancel:true});
+  const retried=store.importLibrary({...imported,entries:[first,{...second,title:'첫 곡'}]});
+  store.updateArrangement(retried.entries[0].arrangementId,{deleted:true});
+  store.emptyTrash();
+  assert.throws(()=>store.asset(first.assetId),/원본을 찾을 수 없습니다/);
+});
+
+test('공유 원본의 다른 버전이 휴지통에 있으면 원본을 남기고 마지막 영구 삭제에서 회수한다',t=>{
+  const {store,doc,assetId}=setup(t);
+  const first=store.saveLibrary(doc,'e1','new').entries[0].arrangementId;
+  const second=store.saveLibrary({...doc,id:'다른 버전'},'e1','new').entries[0].arrangementId;
+  for(const arrangementId of [first,second])store.updateArrangement(arrangementId,{deleted:true});
+  store.purgeTrash({kind:'arrangement',arrangementId:first});
+  const [remaining]=store.list().songs;
+  assert.deepEqual(remaining.arrangements.map(item=>[item.id,item.deleted]),[[second,true]]);
+  assert.equal(remaining.sources[0].assetId,assetId);
+  assert.deepEqual(store.asset(assetId).bytes,png);
+  store.updateArrangement(second,{deleted:false});
+  assert.equal(store.list().songs[0].arrangements[0].deleted,false);
+  store.updateArrangement(second,{deleted:true});
+
+  store.emptyTrash();
+  assert.deepEqual(store.list().songs[0].sources,[]);
+  assert.throws(()=>store.asset(assetId),/원본을 찾을 수 없습니다/);
+});
+
+test('마지막 버전만 영구 삭제하면 연결을 정리하되 악보집과 초안이 쓰는 원본은 보존한다',t=>{
+  const {store,doc,assetId}=setup(t);
+  const saved=store.saveService(doc);
+  const draft={...saved,id:'다른 초안'};
+  store.saveDraft(draft);
+  store.updateArrangement('a1',{deleted:true});
+  assert.equal(store.list().songs[0].sources[0].assetId,assetId);
+
+  store.purgeTrash({kind:'arrangement',arrangementId:'a1'});
+  assert.deepEqual(store.list().songs[0].sources,[]);
+  assert.deepEqual(store.service(doc.id),saved);
+  assert.deepEqual(store.loadDraft(),draft);
+  assert.deepEqual(store.asset(assetId).bytes,png);
+  store.deleteService(doc.id);
+  assert.deepEqual(store.asset(assetId).bytes,png);
+  store.discardDraft(draft.id);
+  assert.throws(()=>store.asset(assetId),/원본을 찾을 수 없습니다/);
 });
 
 test('초안을 버리면 보류 참조가 끝난 원본만 제거한다',t=>{
