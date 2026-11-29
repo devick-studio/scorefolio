@@ -77,7 +77,7 @@ test('Windows 악보집과 라이브러리에서 페이지 맞춤과 화면 이�
     win.setDefaultTimeout(5000);
     const errors=[];
     win.on('pageerror',error=>errors.push(error.message));
-    const book=win.locator('#service-view');
+    const book=win.locator('main');
     const viewport=viewportOf(book);
     const resize=async(width,height)=>{
       await app.evaluate(({BrowserWindow},{width,height})=>BrowserWindow.getAllWindows()[0].setSize(width,height),{width,height});
@@ -93,8 +93,11 @@ test('Windows 악보집과 라이브러리에서 페이지 맞춤과 화면 이�
       await assertFit(book);
       await resize(920,640);
       await assertFit(book);
+      await buttonOf(book,'악보집 정보').click();
       const details=book.getByText('분류 및 추가 정보',{exact:true});
       await details.click();
+      await assertFit(book);
+      await buttonOf(book,'속성 닫기').click();
       try {
         await assertFit(book);
         const fitted=await layout(viewport);
@@ -103,7 +106,6 @@ test('Windows 악보집과 라이브러리에서 페이지 맞춤과 화면 이�
         assert.ok(reduced.width<=fitted.width,'작은 창에서 축소를 누르면 종이가 커져서는 안 됩니다.');
         await buttonOf(book,'화면 맞춤').click();
       } finally {
-        await details.click();
         await resize(1360,900);
       }
       await assertFit(book);
@@ -162,6 +164,7 @@ test('Windows 악보집과 라이브러리에서 페이지 맞춤과 화면 이�
       const toolbarPan=await layout(viewport);
       assert.ok(Math.abs(toolbarPan.left-before.left+31)<2 && Math.abs(toolbarPan.top-before.top+38)<2,
         'Space 드래그의 이동량을 종이 위치에 반영해야 합니다.');
+      await book.getByLabel('속성 범위',{exact:true}).selectOption('page');
       await buttonOf(book,'빨강').click();
       await win.mouse.move(x,y);
       await win.keyboard.down('Space');
