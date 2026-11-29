@@ -71,10 +71,33 @@ label.field :is(input,select,textarea) { font-size: 14px; font-weight: 400; colo
 .outline h2 { font-size: 14px; color: var(--muted); }
 .outline-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .outline-heading button { padding: 3px 7px; font-size: 12px; }
-.outline-import { width: 100%; margin: 8px 0 12px; }
-#song-import-zone, #page-import-zone { position: relative; }
-[data-file-hint] { outline: 2px dashed var(--accent); outline-offset: -2px; }
-[data-file-hint]::after { content: attr(data-file-hint); position: absolute; z-index: 4; top: 12px; inset-inline: 8px; margin: auto; width: fit-content; max-width: calc(100% - 16px); padding: 6px 10px; pointer-events: none; color: var(--paper); background: var(--accent-ink); border-radius: 5px; font-size: 13px; }
+.song-add-actions { display: flex; gap: 4px; }
+#song-add-options { position-area: bottom span-left; margin-block-start: 4px; }
+#song-import-zone, .editing { position: relative; }
+[data-file-drag] :is(#song-import-zone,.score-editor__viewport) {
+  outline: 1px dashed var(--accent);
+  outline-offset: -2px;
+}
+[data-file-drag] :is(#song-import-zone,.score-editor__viewport)[data-file-target] { outline-width: 2px; }
+.file-drop-hint {
+  display: none;
+  position: absolute;
+  z-index: 4;
+  inset-inline: 8px;
+  bottom: 12px;
+  width: fit-content;
+  margin: auto;
+  padding: 6px 10px;
+  border-radius: 5px;
+  color: var(--paper);
+  background: var(--accent-ink);
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+[data-file-drag] .file-drop-hint { display: block; }
+#song-import-zone .file-drop-hint { top: 38px; bottom: auto; }
+#song-import-zone:has(#entries:empty) .file-drop-hint { position: static; }
 .outline .stack { margin: 12px 0 24px; display: grid; gap: 5px; }
 .list-btn { display: block; text-align: left; width: 100%; margin: 3px 0; padding: 7px; }
 .list-btn.current { background: var(--accent-surface); color: var(--accent-ink); border-inline-start: 3px solid var(--accent); padding-inline-start: 5px; }

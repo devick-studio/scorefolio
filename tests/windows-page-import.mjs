@@ -66,24 +66,51 @@ try {
     },selection.map(file=>files.get(file.name)));
   };
   const transfer=async (event,target,...selection)=>{
-    await win.locator(target).evaluate((node,{event,selection})=>{
+    return win.locator(target).evaluate((node,{event,selection})=>{
       const data=new DataTransfer();
-      for (const {name,type,bytes} of selection) data.items.add(new File([new Uint8Array(bytes)],name,{type}));
+      let filesRead=0;
+      for (const {name,type,bytes} of selection) {
+        const file=new File([new Uint8Array(bytes)],name,{type});
+        file.arrayBuffer=()=>{
+          filesRead++;
+          return File.prototype.arrayBuffer.call(file);
+        };
+        data.items.add(file);
+      }
       const options={bubbles:true,cancelable:true};
       const box=node.getBoundingClientRect();
-      const incoming=event==='drop'?new DragEvent('drop',{...options,dataTransfer:data,
+      const incoming=event!=='paste'?new DragEvent(event,{...options,dataTransfer:data,
         clientX:box.x+box.width*.36,clientY:box.y+box.height*.60})
         :new ClipboardEvent('paste',{...options,clipboardData:data});
-      if (node.dispatchEvent(incoming)) throw new Error('파일 가져오기 이벤트가 처리되지 않았습니다.');
+      if (node.dispatchEvent(incoming) && !['dragleave','paste'].includes(event)) throw new Error('파일 가져오기 이벤트가 처리되지 않았습니다.');
+      return filesRead;
     },{event,selection});
   };
+  const songHint=()=>win.locator('#song-import-zone').getByText('여기에 놓아 새 곡 추가',{exact:true});
+  const pageHint=message=>win.locator('.editing').getByText(message,{exact:true});
+  const pageArt='#editor .score-editor__art';
+  const emptyEditor='#editor .score-editor__empty';
 
   await status('준비됨');
   await button('새 악보집').click();
   await win.getByRole('textbox',{name:'악보집 이름',exact:true}).fill('현재 장 가져오기 검증');
   assert.equal(await pages().count(),0);
-  assert.equal(await button('빈 곡 추가').count(),1,'곡 순서에서 원본 파일 없이 빈 곡을 시작할 수 있어야 합니다.');
-  await button('빈 곡 추가').click();
+  await transfer('dragover',emptyEditor,first);
+  assert.ok(await songHint().isVisible(),'빈 악보집에서 파일을 놓기 전에 곡 순서의 추가 위치를 안내합니다.');
+  assert.ok(await songHint().evaluate(node=>{
+    const {x,y,width,height}=node.getBoundingClientRect();
+    return Boolean(document.elementFromPoint(x+width/2,y+height/2)?.closest('#song-import-zone'));
+  }),'빈 곡 목록에서도 드롭 안내의 가운데에 파일을 놓을 수 있습니다.');
+  assert.ok(await pageHint('여기에 놓아 새 곡 추가').isVisible(),'빈 편집 영역에 놓으면 새 곡이 만들어짐을 안내합니다.');
+  await transfer('dragleave',emptyEditor,first);
+  assert.equal(await songHint().isVisible(),false,'파일을 창 밖으로 옮기면 드롭 안내를 지웁니다.');
+  assert.equal(await button('빈 곡 추가').isVisible(),false,'빈 곡 추가는 곡 추가 옵션에 표시합니다.');
+  const songOptions=button('곡 추가 옵션');
+  await songOptions.press('Enter');
+  const blankSong=button('빈 곡 추가');
+  assert.ok(await blankSong.isVisible(),'곡 순서의 옵션에서 원본 파일 없이 빈 곡을 시작할 수 있어야 합니다.');
+  assert.equal(await transfer('paste','#blank-song',first),0,'곡 추가 옵션 안에서 붙여넣어도 파일을 읽지 않습니다.');
+  await blankSong.press('Enter');
   const name=win.locator('#entries').getByRole('textbox',{name:'곡명',exact:true});
   assert.equal(await name.inputValue(),'제목 없는 곡');
   await name.fill('직접 만든 곡');
@@ -98,11 +125,15 @@ try {
   assert.equal(await current(),initial.id);
 
   await chooseFiles(first,second);
-  await button('파일로 새 곡 추가').click();
+  await button('새 곡 추가').click();
   record=await draft(record=>record.entries.length===3);
   assert.deepEqual(record.entries.map(entry=>entry.title),['직접 만든 곡','첫 파일','다음 파일']);
   assert.equal(record.pages.length,3);
-  await transfer('drop','#song-import-zone',third);
+  await transfer('dragover','#add-song',third);
+  assert.ok(await songHint().isVisible());
+  assert.ok(await pageHint('여기에 놓아 현재 페이지에 삽입').isVisible(),'파일을 놓기 전에 새 곡과 현재 페이지의 결과를 함께 안내합니다.');
+  assert.equal(await transfer('drop','#add-song',third),1,'새 곡 추가 버튼 위에 파일을 놓아 새 곡을 만듭니다.');
+  assert.equal(await songHint().isVisible(),false,'파일을 놓으면 드롭 안내를 지웁니다.');
   record=await draft(record=>record.entries.length===4);
   assert.equal(record.entries.at(-1).title,'세 번째');
   assert.equal(record.pages.length,4);
@@ -118,8 +149,8 @@ try {
   assert.deepEqual(added.items,[]);
 
   await selectPage(initial.id);
-  await chooseFiles(first);
-  await button('현재 페이지에 파일 삽입').click();
+  assert.equal(await button('현재 페이지에 파일 삽입').isVisible(),false,'현재 페이지 삽입 버튼을 표시하지 않습니다.');
+  await transfer('drop','#editor .score-editor__viewport',first);
   await scores().first().waitFor();
   await status('원본을 재사용했습니다');
   record=await draft(record=>record.pages[0]?.items.length===1);
@@ -130,7 +161,29 @@ try {
   const original=record.pages[0].items[0];
   assert.equal(await current(),initial.id);
 
-  await transfer('drop','#editor .score-editor__art',second,third);
+  for (const target of ['#editor .score-editor__bar--tools button[data-tool=select]','#page-fields input',
+    '#song-import-zone .entry-more']) {
+    await transfer('dragover',target+' >> nth=0',second);
+    assert.equal(await transfer('drop',target+' >> nth=0',second),0,'도구·송폼·곡 옵션에서는 파일을 읽지 않습니다. '+target);
+  }
+  await button('백업 및 복원').click();
+  await transfer('dragover','#modal button >> nth=0',second);
+  assert.equal(await songHint().isVisible(),false);
+  assert.equal(await transfer('drop','#modal button >> nth=0',second),0,'설정 대화상자에서는 파일을 읽지 않습니다.');
+  await button('닫기').click();
+  await button('펜').click();
+  await button('색상 선택').click();
+  const paletteButton='#editor .color-palette__popover:popover-open .color-palette__grid button >> nth=0';
+  await transfer('dragenter',paletteButton,second);
+  assert.ok(await songHint().isVisible());
+  assert.equal(await transfer('drop',paletteButton,second),0,'색상표 위에 파일을 놓아도 파일을 읽지 않습니다.');
+  assert.equal(await songHint().isVisible(),false,'색상표 위에 파일을 놓은 뒤 드롭 안내를 지웁니다.');
+  await win.keyboard.press('Escape');
+  assert.deepEqual(await readDraft(),record);
+
+  await transfer('dragover',pageArt,second,third);
+  assert.ok(await pageHint('여기에 놓아 현재 페이지에 삽입').isVisible());
+  await transfer('drop',pageArt,second,third);
   record=await draft(record=>record.pages[0]?.items.length===3);
   assert.equal(record.entries.length,4);
   assert.equal(record.pages.length,5);
@@ -208,7 +261,7 @@ try {
   assert.equal(record.pages.length,8);
 
   const invalid={name:'잘못된 파일.txt',type:'text/plain',bytes:[1,2,3]};
-  await transfer('drop','#editor .score-editor__viewport',third,invalid);
+  await transfer('drop',pageArt,third,invalid);
   await status(/PDF.*PNG.*JPEG/);
   assert.deepEqual(await readDraft(),record,'잘못된 파일이 섞이면 정상 파일도 부분 삽입하지 않습니다.');
 

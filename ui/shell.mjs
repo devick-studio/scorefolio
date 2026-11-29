@@ -305,7 +305,6 @@ function selectEntry(id){
 }
 function drawPage(){
   const p=currentPage(),bar=$('page-fields');bar.replaceChildren();
-  $('insert-file').disabled=!p;
   if(!p)$('editor').querySelector('.score-editor__empty').textContent=doc.pages.length?'편집할 페이지를 선택하세요.':'PDF나 이미지를 여기에 놓아 새 곡을 시작하세요.';
   if(p){
     function updateHeader(page,key,value){
@@ -436,8 +435,8 @@ async function importFiles(files,target){
     await Promise.all(pending.map(token=>api.cancelImport(token)));
   }
 }
-async function pickFiles(song,mode='song'){
-  const target=fileDestination(mode,song);
+async function pickFiles(song){
+  const target=fileDestination('song',song);
   const files=await api.pickFiles();
   if(files.length){closeDialog();await importFiles(files,target);}
 }
@@ -730,39 +729,59 @@ function enableWorkspace(){
   for(const b of document.querySelectorAll('[data-nav]'))b.onclick=handle(()=>{
     if(b.dataset.nav!==view)navigate(b.dataset.nav,{edit:b.dataset.nav==='service'&&returnToEditor});
   });
-  for(const [id,fn] of Object.entries({create,save,import:()=>pickFiles(),'blank-song':addBlankSong,
-    'new-page':addBlankPage,'insert-file':()=>pickFiles(undefined,'page'),'add-cover':addCover,
+  for(const [id,fn] of Object.entries({create,save,'add-song':()=>pickFiles(),'blank-song':()=>{
+    $('song-add-options').hidePopover();return addBlankSong();
+  },'new-page':addBlankPage,'add-cover':addCover,
     'back-to-books':backToBooks,'page-actions':pageActions,chords,settings}))$(id).onclick=handle(fn);
+  const workspace=$('workspace'),songZone=$('song-import-zone'),pageZone=$('editor').querySelector('.score-editor__viewport');
+  const pageHint=$('page-drop-hint');
+  const canImportFiles=()=>editingService&&!$('modal').open;
+  const ownsFileInput=node=>node.closest?.('input,textarea,select,[contenteditable=true],[popover]');
   function dropZone(node){
-    if(!editingService||$('modal').open)return null;
-    if($('song-import-zone').contains(node))return $('song-import-zone');
-    if($('page-import-zone').contains(node))return $('page-import-zone');
+    if(ownsFileInput(node))return null;
+    if(node.closest?.('.score-editor__viewport')===pageZone)return pageZone;
+    if(node.closest?.('#song-import-zone')===songZone&&(!node.closest('button')||node.closest('#add-song,#entries .list-btn')))return songZone;
     return null;
   }
-  let highlighted;
-  function clearHint(){if(highlighted)delete highlighted.dataset.fileHint;highlighted=null;}
-  window.addEventListener('dragover',event=>{
-    if(!event.dataTransfer.types.includes('Files'))return;
+  let highlighted=null;
+  function highlight(zone){
+    if(zone===highlighted)return;
+    if(highlighted)delete highlighted.dataset.fileTarget;
+    highlighted=zone;
+    if(zone)zone.dataset.fileTarget='';
+  }
+  function clearHints(){
+    highlight(null);
+    delete workspace.dataset.fileDrag;
+  }
+  function showHints(event){
+    if(!event.dataTransfer?.types.includes('Files'))return;
     event.preventDefault();
+    if(!canImportFiles()){
+      event.dataTransfer.dropEffect='none';clearHints();return;
+    }
     const zone=dropZone(event.target);
     event.dataTransfer.dropEffect=zone?'copy':'none';
-    if(zone!==highlighted)clearHint();
-    if(zone){highlighted=zone;zone.dataset.fileHint=zone.id==='page-import-zone'&&currentPage()?'현재 페이지에 삽입':'파일로 새 곡 추가';}
-  });
-  window.addEventListener('dragleave',event=>{if(highlighted&&!highlighted.contains(event.relatedTarget))clearHint();});
-  window.addEventListener('dragend',clearHint);
+    const message=currentPage()?'여기에 놓아 현재 페이지에 삽입':'여기에 놓아 새 곡 추가';
+    if(pageHint.textContent!==message)pageHint.textContent=message;
+    workspace.toggleAttribute('data-file-drag',true);
+    highlight(zone);
+  }
+  for(const type of ['dragenter','dragover'])window.addEventListener(type,showHints,true);
+  window.addEventListener('dragleave',event=>{if(!event.relatedTarget)clearHints();});
+  for(const type of ['drop','dragend'])window.addEventListener(type,clearHints,true);
   window.addEventListener('drop',handle(async event=>{
-    clearHint();
-    const files=[...event.dataTransfer.files];
-    if(!files.length)return;
+    const files=[...(event.dataTransfer?.files??[])];
+    if(!files.length||event.defaultPrevented)return;
     event.preventDefault();
+    if(!canImportFiles())return;
     const zone=dropZone(event.target);
     if(!zone)return;
-    const mode=zone.id==='page-import-zone'&&currentPage()?'page':'song';
+    const mode=zone===pageZone&&currentPage()?'page':'song';
     await importFiles(files,fileDestination(mode,undefined,editor.dropPoint(event)));
   }));
   window.addEventListener('paste',handle(async event=>{
-    if(!editingService||$('modal').open||event.defaultPrevented||event.target.closest?.('input,textarea,select,[contenteditable=true]'))return;
+    if(!canImportFiles()||event.defaultPrevented||ownsFileInput(event.target))return;
     const files=[...(event.clipboardData?.files??[])];
     if(!files.length)return;
     event.preventDefault();

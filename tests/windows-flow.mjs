@@ -58,7 +58,7 @@ try {
   await btn('PDF 내보내기').click();
   await win.getByRole('status').getByText('내보낼 페이지를 추가하세요.').waitFor();
   const warning=await win.locator('#status').evaluate(node=>getComputedStyle(node).color);
-  await btn('파일로 새 곡 추가').click();
+  await btn('새 곡 추가').click();
   await win.locator('#pages button').nth(1).waitFor();
   await win.locator('.score-editor__art image').waitFor();
   const select=btn('선택');
