@@ -74,7 +74,6 @@ export function clonePage(page,entries=new Map()) {
 }
 function cloneVersionPage(original,ids,entryId) {
   const page=clonePage(original,ids);
-  delete page.shared;
   if(!page.items.some(item=>item.kind==='score'))page.entryId=entryId;
   return page;
 }
@@ -111,11 +110,12 @@ export function replaceEntryVersion(doc,entryId,version) {
     const otherScores=scores.length>replaced.size;
     const items=page.items.filter(item=>!replaced.has(item.id)&&!replaced.has(item.parentId));
     // 마지막 곡을 교체한 뒤에도 메들리의 공통 지시는 악보집에 남는다.
-    const common=!cover&&(page.shared||otherScores)&&Boolean(page.form||page.key||items.some(item=>item.kind!=='score'&&!item.parentId));
-    if(!cover&&!otherScores&&!common&&(!page.entryId||owned))continue;
+    const keepCommon=!cover&&(page.shared||otherScores)&&
+      (page.form||page.key||items.some(item=>item.kind!=='score'&&!item.parentId));
+    if(!cover&&!otherScores&&!keepCommon&&(!page.entryId||owned))continue;
     const kept={...page,items};
     if(owned)delete kept.entryId;
-    if(common)kept.shared=true;
+    if(keepCommon)kept.shared=true;
     pages.push(kept);
   }
   if(position===undefined&&copies.length){

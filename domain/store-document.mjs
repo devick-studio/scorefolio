@@ -87,10 +87,10 @@ export function extractPages(doc, entryId) {
     const scores = page.items.filter(item => item.kind === 'score');
     const selected = new Set(scores.filter(item => item.entryId === entryId).map(item => item.id));
     if (!selected.size) {
-      if(scores.length)continue;
-      if(page.entryId ? page.entryId!==entryId : page.shared||doc.entries.length!==1)continue;
+      if(scores.length||page.shared)continue;
+      if(page.entryId ? page.entryId!==entryId : doc.entries.length!==1)continue;
     }
-    if (scores.length === selected.size && (!page.shared||!scores.length)) {
+    if (scores.length === selected.size && !page.shared) {
       pages.push(page);
     } else {
       // 메들리의 공통 지시와 페이지에 직접 놓은 객체는 예배에 속한다.
