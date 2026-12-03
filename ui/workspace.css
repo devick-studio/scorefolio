@@ -1,8 +1,6 @@
 body { overflow: hidden; }
-button { border-radius: var(--control-radius); min-height: 30px; }
-input:not([type=checkbox]):not([type=color]):not([type=range]),select,textarea { border-radius: var(--control-radius); }
+button { min-height: 30px; }
 :is(button,input,select,textarea,summary,[tabindex]):focus-visible { outline-color: var(--focus); }
-dialog { border-radius: var(--dialog-radius); }
 .preview-page { background: var(--sheet); }
 .app-menu {
   flex: none; position: relative; display: flex; align-items: center; justify-content: space-between;
@@ -17,7 +15,7 @@ dialog { border-radius: var(--dialog-radius); }
 .app-menu button[aria-expanded=true] { background: var(--hover); }
 .app-commands {
   min-width: 224px; max-height: calc(100dvh - 46px); overflow: auto; padding: 4px;
-  box-shadow: 0 8px 24px #0002; border: 1px solid var(--line);
+  box-shadow: 0 8px 24px var(--shadow-color); border: 1px solid var(--line);
 }
 .app-commands button { display: flex; align-items: center; gap: 20px; justify-content: space-between; white-space: nowrap; padding: 5px 9px; }
 .app-commands button:focus-visible { background: var(--accent-surface); outline-offset: -2px; }
@@ -157,14 +155,14 @@ main:has(#workspace:not([hidden]))>#service-view { overflow: hidden; }
 @media (max-width: 1099px) {
   #workspace-inspector {
     position: absolute; z-index: 4; inset-block: 42px 0; inset-inline-end: 0;
-    border-inline-start: 1px solid var(--line); box-shadow: -6px 0 18px #0002;
+    border-inline-start: 1px solid var(--line); box-shadow: -6px 0 18px var(--shadow-color);
   }
   #inspector-splitter { display: none; }
 }
 @media (max-width: 959px) {
   #workspace-outline {
     position: absolute; z-index: 4; inset-block: 42px 0; inset-inline-start: 0;
-    border-inline-end: 1px solid var(--line); box-shadow: 6px 0 18px #0002;
+    border-inline-end: 1px solid var(--line); box-shadow: 6px 0 18px var(--shadow-color);
   }
   #outline-splitter { display: none; }
 }

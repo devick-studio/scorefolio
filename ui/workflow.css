@@ -2,7 +2,7 @@
   max-inline-size: none;
   max-block-size: calc(100dvh - 24px);
   padding: 0;
-  border-radius: 8px;
+  border-radius: var(--dialog-radius);
 }
 #modal:has(> #modal-body > .song-picker) { inline-size: min(1056px, calc(100dvw - 32px)); }
 #modal:has(> #modal-body > .book-preview) {
@@ -79,7 +79,7 @@
   display: block;
   aspect-ratio: 210 / 297;
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--sheet);
 }
 .workflow-song-sheet > .workflow-paper { inline-size: min(100cqw, 100cqh * 210 / 297); }
 .workflow-actions { justify-content: flex-end; border-block-start: 1px solid var(--line); }

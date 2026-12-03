@@ -52,7 +52,7 @@
   box-sizing: border-box;
   min-height: 28px;
   border: 1px solid var(--edit-control-line);
-  border-radius: 6px;
+  border-radius: var(--control-radius);
   background: var(--paper, white);
   color: var(--edit-ink);
   font: inherit;
@@ -102,7 +102,7 @@
   max-width: var(--tooltip-room, 200px);
   box-sizing: border-box;
   padding: 5px 8px;
-  border-radius: 5px;
+  border-radius: var(--control-radius);
   background: var(--edit-ink);
   color: var(--paper, white);
   font-size: 12px;
@@ -126,9 +126,9 @@
   min-width: 137px;
   padding: 4px;
   border: 1px solid var(--edit-border);
-  border-radius: 7px;
+  border-radius: var(--control-radius);
   background: var(--paper, white);
-  box-shadow: 0 3px 12px #34405524;
+  box-shadow: 0 3px 12px var(--shadow-color);
 }
 .score-editor .score-editor__symbol-menu button {
   display: grid;
@@ -234,7 +234,7 @@
   overscroll-behavior: contain;
   padding: 8px;
   border: 1px solid var(--control-line, #828c9d);
-  border-radius: 8px;
+  border-radius: var(--dialog-radius);
   color: inherit;
   background: var(--paper, white);
 }
@@ -262,7 +262,7 @@
   margin: auto;
   isolation: isolate;
   overflow: hidden;
-  background: white;
+  background: var(--sheet, white);
   outline: 1px solid var(--edit-control-line);
   touch-action: none;
   user-select: none;
@@ -298,7 +298,7 @@
 .score-editor__outline--preview { stroke-dasharray: 4 3; }
 .score-editor__handle {
   pointer-events: all;
-  fill: white;
+  fill: var(--sheet, white);
   stroke: var(--sheet-accent, var(--edit-accent));
   stroke-width: 1.5px;
   vector-effect: non-scaling-stroke;
@@ -327,7 +327,7 @@
   color: var(--edit-ink);
   border: 0;
   outline: 2px solid var(--sheet-accent, var(--edit-accent));
-  background: #fffffff2;
+  background: color-mix(in srgb, var(--sheet, #fff) 95%, transparent);
   line-height: 1.25;
   resize: none;
   white-space: pre;

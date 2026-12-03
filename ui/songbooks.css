@@ -23,13 +23,13 @@
 }
 #book-search {
   width: 100%; min-height: 32px; padding: 5px 10px 5px 38px; background: var(--paper);
-  border: 1px solid var(--control-line); border-radius: 4px; font-size: 13px;
+  border: 1px solid var(--control-line); border-radius: var(--control-radius); font-size: 13px;
 }
 .book-views { flex: none; gap: 3px; }
 .book-views button,.book-text-action,.book-more {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: transparent; border: 0;
 }
-.book-views button { min-height: 32px; padding: 4px 9px; color: var(--muted); border-radius: 4px; font-size: 13px; }
+.book-views button { min-height: 32px; padding: 4px 9px; color: var(--muted); border-radius: var(--control-radius); font-size: 13px; }
 .book-views button[aria-pressed=true] { background: var(--accent-surface); color: var(--accent-ink); }
 .book-views button:not([aria-pressed=true]):hover,.book-text-action:hover,.book-more:hover { background: var(--hover); }
 .book-filters {
@@ -46,7 +46,7 @@
 .book-folder-row {
   display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 7px; min-height: 32px;
   padding: 4px 7px; text-align: start; border: 0; border-inline-start: 3px solid transparent;
-  border-radius: 4px; background: transparent;
+  border-radius: var(--control-radius); background: transparent;
 }
 .book-folder-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .book-folder-row[aria-pressed=true] { border-inline-start-color: var(--accent); background: var(--accent-surface); color: var(--accent-ink); }
@@ -58,7 +58,7 @@
 /* 선택한 폴더는 항상, 다른 폴더는 가리키거나 초점이 있을 때만 폴더 작업 단추를 보인다. */
 .book-folder-more {
   position: absolute; inset-inline-end: 2px; inset-block: 0; margin-block: auto; display: none; place-items: center;
-  width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted);
+  width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: var(--control-radius); background: transparent; color: var(--muted);
 }
 .book-folder-item:is(:hover,:focus-within) .book-folder-more,.book-folder-row[aria-pressed=true] + .book-folder-more { display: grid; }
 .book-folder-more:hover,.book-folder-more[aria-expanded=true] { background: var(--hover); }
@@ -67,7 +67,7 @@
 .book-summary h2 { margin: 0; font-size: 15px; }
 .book-count { margin-left: 9px; color: var(--muted); font-size: 13px; letter-spacing: normal; font-weight: 500; }
 .book-song-filter {
-  min-width: 0; overflow-wrap: anywhere; padding: 3px 8px; border-radius: 4px;
+  min-width: 0; overflow-wrap: anywhere; padding: 3px 8px; border-radius: var(--control-radius);
   background: var(--accent-surface); color: var(--accent-ink); font-size: 13px;
 }
 .book-summary .book-text-action { margin-inline-start: auto; text-decoration: underline; text-underline-offset: 3px; }
@@ -104,11 +104,11 @@
 .book-results[data-view=covers] .book-item { position: relative; }
 .book-results[data-view=covers] .book-open {
   width: 100%; height: 100%; padding: 0 0 5px; display: flex; flex-direction: column;
-  align-items: stretch; gap: 3px; border-radius: 5px; background: transparent;
+  align-items: stretch; gap: 3px; border-radius: var(--control-radius); background: transparent;
 }
 .book-page-thumb {
   position: relative; display: grid; place-items: center; aspect-ratio: 210/297;
-  background: white; border: 1px solid var(--line); margin-bottom: 5px;
+  background: var(--sheet); border: 1px solid var(--line); margin-bottom: 5px;
 }
 .book-page-thumb svg { position: absolute; width: 100%; height: 100%; inset: 0; }
 .book-page-thumb small { color: var(--muted); }
