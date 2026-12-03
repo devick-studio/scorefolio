@@ -159,7 +159,7 @@ Task 4가 의존하는 세션 분리는 Task 4 안에서 먼저 수행한다.
 
 **Interfaces:**
 - Produces: `runWorker(task: 'exportPdf'|'backup'|'restore', payload): Promise<result>`(main 내부)
-  - `exportPdf`: payload `{pages, assets: Record<id,{bytes,mime}>, marginMm}`, 결과 `{bytes, missingGlyphs: string[]}`
+  - `exportPdf`: payload `{pages, assets: Record<id,{bytes,mime}>, marginMm}`, 결과 `{bytes}`(Task 7이 `missingGlyphs`를 추가). 워커는 쪽마다 진행 메시지 `{done, total}`을 보내고, 메인은 이를 `folio:progress` 이벤트(`{task, done, total}`)로 렌더러에 전달한다. 렌더러는 "PDF 만드는 중… done / total쪽"으로 표시한다(설계 문서 "화면 설계" 2번).
   - `backup`: payload `{dbPath, stage}`. 워커가 별도 `DatabaseSync` 읽기 연결로 `VACUUM INTO`와 `validateFile`을 수행한다.
   - `restore`: payload `{backupPath, next}`. 워커가 `Store.restoreTo`를 실행한다.
 - Produces: 렌더러 `withBusy(command: string, label: string, action)`. 실행 중 해당 메뉴·버튼을 `disabled`로 두고 상태 영역에 `label`(예: "PDF 만드는 중…", "백업 중…", "백업 확인 중…")을 표시한다.
@@ -185,10 +185,10 @@ Task 4가 의존하는 세션 분리는 Task 4 안에서 먼저 수행한다.
 **Files:** `app/pdf.mjs`, `ui/shell.mjs`, `tests/graphics.test.mjs`
 
 - [ ] **Step 1: 실패 테스트** (`tests/graphics.test.mjs`)
-  - `PDF 출력은 글꼴에 없는 글자를 보고한다`: 텍스트 `'CΔ7 ✓'`를 내보내면 `missingGlyphs`가 `['✓']`이다(Δ는 ∆로 대체되므로 빠진다).
+  - `PDF 출력은 글꼴에 없는 글자와 위치를 보고한다`: 2페이지(0부터 1)의 텍스트 `'CΔ7 ✓'`를 내보내면 `missingGlyphs`는 `[{char:'✓', code:'U+2713', pages:[{index:1, entryId}]}]`이다. Δ는 ∆로 대체되므로 빠진다. 같은 글자가 여러 페이지에 있으면 pages에 모두 들어간다. 이모지처럼 서로게이트 쌍인 글자는 코드 포인트 하나로 센다.
   - `Δ는 ∆로 대체되어 PDF 텍스트에 포함된다`: 출력을 pdfjs로 텍스트 추출하면 `'C∆7'`이 있다.
 - [ ] **Step 2:** 실패를 확인한다.
-- [ ] **Step 3:** 구현한다. 먼저 세 Nanum 글꼴에 U+2206이 있는지 확인하고, 없으면 대체 표에서 뺀다. 대체는 `widthOfTextAtSize` 측정 전에 적용한다. 그리기 직전에 `font.hasGlyphForCodePoint`로 확인하고, 대체 표 `{'Δ':'∆'}`를 적용한다. 대체 후에도 없는 글자는 중복 없이 모아 반환한다. 셸은 `missingGlyphs`가 있으면 대화상자를 띄운다. 제목 "일부 글자가 PDF에 표시되지 않습니다", 본문은 누락 글자 목록과 "다른 글자로 바꾼 뒤 다시 내보내세요."이며 [확인] 버튼을 둔다(Task 12 디자인).
+- [ ] **Step 3:** 구현한다. 먼저 세 Nanum 글꼴에 U+2206이 있는지 확인하고, 없으면 대체 표에서 뺀다. 대체는 `widthOfTextAtSize` 측정 전에 적용한다. 그리기 직전에 `font.hasGlyphForCodePoint`로 확인하고, 대체 표 `{'Δ':'∆'}`를 적용한다. 대체 후에도 없는 글자는 중복 없이 모아 반환한다. 셸은 `missingGlyphs`가 있으면 설계 문서 "화면 설계" 7번의 대화상자를 띄운다. 위치는 "N페이지 · 곡명"(곡명은 entryId로 찾고, 없으면 "표지")으로 표시하고, 누르면 대화상자를 닫고 그 페이지를 연다. 메인의 `exportPdf` IPC는 `{saved:true, missingGlyphs}` 또는 `false`(취소)를 반환한다.
 - [ ] **Step 4:** `npm test`를 실행한다.
 - [ ] **Step 5:** 커밋 `fix(pdf): 글꼴에 없는 글자를 대체하거나 내보내기 후 알림`
 
@@ -293,7 +293,7 @@ Task 4가 의존하는 세션 분리는 Task 4 안에서 먼저 수행한다.
   6. 페이지 관리 창의 "빈 페이지 추가"
   7. PDF 누락 글자 경고 대화상자
   8. 조옮김 계산기의 장·단조 불일치 경고와 창 안 오류 표시
-- [ ] **Step 3:** 독립 디자인 리뷰 서브 에이전트가 스크린샷으로 DESIGN.md 규칙(토큰, 높이, 모서리, 포커스, 대비)과 비교하고, 지적을 반영한다.
+- [ ] **Step 3:** 독립 디자인 리뷰 서브 에이전트가 스크린샷으로 DESIGN.md 규칙(토큰, 높이, 모서리, 포커스, 대비)과 비교하고, 지적을 반영한다. (진행: 프레임 생성과 리뷰 완료. 리뷰 반영은 설계 문서 "화면 설계" 절에 글로 확정했고, Figma 갱신은 MCP 호출 한도로 보류했다.)
 - [ ] **Step 4:** `docs/DESIGN.md`에 "확인 대화상자·되돌리기 알림·더보기 아이콘" 규칙과 Figma 링크를 추가하고 커밋한다. `docs(design): 확인·되돌리기·연속 추가 화면 규칙 추가`
 
 ### Task 13: 되돌릴 수 없는 작업 보호
@@ -303,7 +303,8 @@ Task 4가 의존하는 세션 분리는 Task 4 안에서 먼저 수행한다.
 **Interfaces:**
 - Produces (`ui/controls.mjs`):
   - `confirmDialog({title, message, confirm: string, danger?: boolean}): Promise<boolean>`
-  - `undoNotice(message: string, onUndo: () => Promise<void>, {timeout=10000}): void`. 상태 영역에 메시지와 [되돌리기] 버튼을 두고, 새 알림이나 시간 초과가 오면 사라진다.
+  - `undoNotice(message: string, onUndo: () => Promise<void>, {timeout=10000}): void`, `hasUndoNotice(): boolean`, `runUndoNotice(): Promise<boolean>`. `#status`와 별도인 `#undo-notice` 자리에 메시지와 [되돌리기] 버튼을 둔다. 일반 상태 메시지로는 사라지지 않고, 새 되돌리기 알림이나 시간 초과로만 교체·제거된다. 포인터나 초점이 있으면 타이머가 멈춘다. 셸의 전역 Ctrl+Z는 편집기·페이지 목록·곡 목록이 처리하지 않는 위치(악보집 목록, 라이브러리 등)에서 `hasUndoNotice()`이면 `runUndoNotice()`를 호출한다(설계 문서 "화면 설계" 2번).
+  - 채운 Danger 버튼: `ui/style.css`에 `--danger`·`--danger-ink` 토큰과 `button.danger-fill`(hover 포함)을 추가한다(설계 문서 "화면 설계" 1번).
   - `createContextMenu(anchor, items: {label, action, disabled?}[], {returnFocus}): void`. 기존 5곳(`library.mjs:280-318`, `songbooks.mjs:111-145`, `entry-list.mjs:61-89`, `page-list.mjs:29-110`, `workspace.mjs:183-229`)의 위치 계산·방향키·Esc·Tab 처리를 하나로 묶는다. Tab은 메뉴를 닫고 호출 위치로 돌아간다.
   - `moreIcon(): SVGElement`(더보기 아이콘 통일)
 
@@ -320,7 +321,7 @@ Task 4가 의존하는 세션 분리는 Task 4 안에서 먼저 수행한다.
   - 악보집 삭제 되돌리기(설계 리뷰 B2): `pending_imports.token`은 기본 키다. 보류 토큰은 원본마다 `'undo-book:'+bookId+':'+assetId`로 쓰고 해제도 원본마다 한다. 보류 대상은 `entries[].assetId`뿐 아니라 페이지의 모든 score 항목 원본이다(`documentAssets` 재사용). 삭제 대상이 열린 문서이고 dirty면, 삭제 전에 저장 여부를 먼저 묻는다(`canReplace`). 따라서 되돌리기는 저장본만 복구한다. 되돌리기 시점에 폴더가 사라졌으면 `folderId`를 null로 바꿔 저장한다. 위 방식으로 삭제 전에 문서 스냅샷과 원본 id를 확보하고 각 원본을 보류한다. 되돌리기는 `saveService(snapshot)` 뒤 `cancelImport` 토큰을 정리하고, 시간 초과 시 `cancelImport`로 보류를 푼다. 앱이 종료되면 다음 실행의 `recoverImports`가 정리하는지 `tests/store.test.mjs`에 단위 테스트를 추가한다.
   - 버전 교체 되돌리기: 기존 `entryDeletion` 패턴처럼 교체 전 doc 스냅샷을 문서 수준 되돌리기에 넣는다.
   - 복원 전에 `canReplace()`를 호출한다.
-  - Figma 프레임 1·2·5를 따른다.
+  - 설계 문서 "화면 설계" 1·2·5번의 문구와 규칙을 따른다. 버전 교체 확인은 마킹 등 수정이 있는 곡에서만 띄운다.
 - [ ] **Step 4:** 새 스크립트와 `windows-songbooks.mjs`, `windows-library.mjs`, `windows-version-switch.mjs`, `windows-page-actions.mjs`를 실행한다.
 - [ ] **Step 5:** 커밋을 둘로 나눈다. `refactor(ui): 컨텍스트 메뉴와 확인 대화상자를 공용 컨트롤로 통합`, `feat(ui): 삭제·교체·복원 작업에 확인과 되돌리기 제공`
 
@@ -337,7 +338,7 @@ Task 4가 의존하는 세션 분리는 Task 4 안에서 먼저 수행한다.
   - 빈 페이지 추가: 페이지 관리 창과 도구 메뉴에서 실행할 수 있다.
   - 폴더 행의 ⋯ 버튼으로 이름 변경·삭제 메뉴가 열린다.
 - [ ] **Step 2:** 실패를 확인한다.
-- [ ] **Step 3:** Figma 프레임 3·4·5·6·8을 따라 구현한다. 그 밖에 다음을 정리한다.
+- [ ] **Step 3:** 설계 문서 "화면 설계" 3·4·5·6·8번을 따라 구현한다. 곡 설정 창의 취소 확인 문구는 4번, 조옮김 경고 문구와 결과 비우기 규칙은 8번을 따른다. 그 밖에 다음을 정리한다.
   - `withDialogSave`(`version-settings.mjs:37`)와 `saveFolderChange`(`songbooks.mjs:35`)의 중복을 하나로 합친다.
   - `version-settings.mjs:123`의 이름 대체값은 `versionName`을 재사용한다.
 - [ ] **Step 4:** 새 스크립트와 `windows-workflow-dialogs.mjs`, `windows-songbooks.mjs`, `windows-page-actions.mjs`를 실행한다.
