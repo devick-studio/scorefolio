@@ -135,6 +135,8 @@ try {
   await menuItem('버전 선택').click();
   await select().selectOption(replacement.id);
   await apply().click();
+  // 이 악보집에서 송폼을 고친 곡이므로 바꾸기 전에 확인을 받는다.
+  await win.getByRole('dialog',{name:'「수록 곡명 별칭」 버전을 바꿀까요?',exact:true}).getByRole('button',{name:'버전 바꾸기',exact:true}).click();
   await chooser().waitFor({state:'hidden'});
   await status().getByText('초안 자동 저장됨',{exact:true}).waitFor();
   const changed=await draft();

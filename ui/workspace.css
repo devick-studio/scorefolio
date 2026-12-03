@@ -185,3 +185,7 @@ main:has(#workspace:not([hidden]))>#service-view { overflow: hidden; }
   .panel-splitter { border-color: currentColor; }
   .app-menu nav button.active,.outline-tabs button[aria-selected=true] { border: 1px solid Highlight; }
 }
+.undo-region { min-width: 0; }
+#undo-notice { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+#undo-notice[hidden] { display: none; }
+#undo-notice button { flex: none; min-height: 24px; padding: 2px 10px; }

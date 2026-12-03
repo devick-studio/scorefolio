@@ -325,6 +325,8 @@ try {
   await firstPage.locator('svg defs').waitFor({state:'attached'});
   assert.equal(await firstPage.evaluate(node=>document.activeElement===node),true);
   await btn('취소').click();
+  await win.getByRole('dialog',{name:'변경 사항을 버릴까요?',exact:true}).getByRole('button',{name:'버리기',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
   const result=await state();
   assert.deepEqual(result.draft,draft);
   const versions=result.catalog.songs[0].arrangements[0].versions;

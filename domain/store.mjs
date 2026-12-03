@@ -5,7 +5,7 @@ import { basename, dirname, join, parse } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { assetMime } from './asset-mime.mjs';
 import { normalizeTitle, checkVersionFields, versionKey } from './library-metadata.mjs';
-import { checkDocument, extractPages, validTags } from './store-document.mjs';
+import { checkDocument, documentAssets, extractPages, validTags } from './store-document.mjs';
 
 const APP_ID = 1397116748;
 const SCHEMA_VERSION = 4;
@@ -121,19 +121,6 @@ function checkFolderReference(db, doc, includeFolders=true) {
   if (doc.folderId != null && (!includeFolders || !db.prepare('SELECT 1 FROM book_folders WHERE id=?').get(doc.folderId))) {
     throw new Error('악보집 폴더를 찾을 수 없습니다.');
   }
-}
-
-function documentAssets(doc,extra) {
-  const sources=new Map(doc.entries.map(entry=>[entry.id,entry.assetId]));
-  const ids=new Set(sources.values());
-  for(const page of doc.pages){
-    for(const item of page.items){
-      if(item.kind!=='score')continue;
-      ids.add(item.assetId);
-      if(extra && item.assetId!==sources.get(item.entryId))extra.add(item.assetId);
-    }
-  }
-  return ids;
 }
 
 function checkAssets(db,doc) {

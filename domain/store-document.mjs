@@ -91,6 +91,21 @@ export function validTags(tags) {
   return Array.isArray(tags) && tags.every(tag => typeof tag === 'string');
 }
 
+// 문서가 참조하는 모든 원본 id. extra를 주면 곡 기준 원본이 아닌, 페이지에 따로 놓은 원본을 모은다.
+// 악보집 삭제 되돌리기도 이 목록으로 원본을 보류하므로 렌더러와 저장소가 함께 쓴다.
+export function documentAssets(doc,extra) {
+  const sources=new Map(doc.entries.map(entry=>[entry.id,entry.assetId]));
+  const ids=new Set(sources.values());
+  for(const page of doc.pages){
+    for(const item of page.items){
+      if(item.kind!=='score')continue;
+      ids.add(item.assetId);
+      if(extra && item.assetId!==sources.get(item.entryId))extra.add(item.assetId);
+    }
+  }
+  return ids;
+}
+
 export function extractPages(doc, entryId) {
   const pages = [];
   for (const page of doc.pages) {

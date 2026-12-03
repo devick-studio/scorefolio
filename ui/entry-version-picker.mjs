@@ -26,7 +26,8 @@ export function pickEntryVersion(entry,song,versions,getAsset,onApply){
     if(panel.inert||apply.disabled)return;
     error.textContent='';
     try{
-      await withDialogSave(panel,async()=>{await onApply(selected().headVersionId);closeDialog();});
+      // onApply가 false를 돌려주면(확인에서 취소) 선택 창을 그대로 둔다.
+      await withDialogSave(panel,async()=>{if(await onApply(selected().headVersionId)!==false)closeDialog();});
     }catch(problem){error.textContent=problem.message;}
   },'primary');
   function preview(){

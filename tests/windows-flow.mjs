@@ -40,8 +40,7 @@ let catalogAtBackup,foldersAtBackup;
 const app=await launch();
 try {
   const win=await app.firstWindow();win.setDefaultTimeout(15000);
-  const confirmations=[];
-  win.on('dialog',d=>{confirmations.push(d.message());return d.accept();});
+  win.on('dialog',d=>d.accept());
   win.on('pageerror',e=>console.error('화면 오류',e.message));
   win.on('console',m=>{if(m.type()==='error')console.error('콘솔',m.text());});
   await app.evaluate(({dialog},p)=>{
@@ -304,8 +303,8 @@ try {
   assert.equal(await win.locator('.book-results .book-open').count(),2);
   await btn('표지 보기').click();
   await btn('다음 예배 더보기').click();await btn('악보집 삭제').click();
+  await win.getByRole('dialog',{name:/다음 예배」 악보집을 삭제할까요\?$/}).getByRole('button',{name:'삭제',exact:true}).click();
   await btn('다음 예배 열기').waitFor({state:'hidden'});
-  assert.ok(confirmations.some(message=>message.includes('다음 예배」 악보집을 삭제할까요?')));
   await win.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='주일 통합예배 열기');
   await btn('곡 라이브러리').click();assert.equal(await win.locator('#songs .library-song').count(),1);
   await btn('곡 선택 input').click();

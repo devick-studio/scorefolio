@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
 import { PDFDocument } from 'pdf-lib';
 import { Store, libraryObjects } from '../domain/store.mjs';
+import { documentAssets } from '../domain/store-document.mjs';
 import { createEntry, sourcePages } from '../domain/document.mjs';
 import { normalizeTitle, versionKey } from '../domain/library-metadata.mjs';
 
@@ -1521,4 +1522,57 @@ test('재시작 일괄 회수는 초안 페이지·휴지통·이전 버전 연�
   store.recoverImports();
   for(const id of [draftOnly,trashedVersion,trashedSource,entryOnly])assert.ok(store.asset(id).bytes.length,id);
   assert.throws(()=>store.asset(orphan),/원본을 찾을 수 없습니다/);
+});
+
+test('악보집 삭제 되돌리기는 원본마다 보류 토큰을 두고, 되돌리기·시간 초과·재시작 뒤 토큰을 정리한다',t=>{
+  const {store,file,doc,assetId}=setup(t);
+  const extra=store.putAsset(jpeg,'image/jpeg','insert').id;
+  // 곡에 속하지 않은 장에 놓은 원본은 라이브러리 버전에 들어가지 않아 악보집만 참조한다.
+  const loose={...doc.pages[0].items[0],id:'attached',assetId:extra};
+  delete loose.entryId;
+  doc.pages.push({id:'p-extra',items:[loose]});
+  const saved=store.saveService(doc);
+  store.cancelImport('insert');
+  const pendingTokens=()=>{
+    const reader=new DatabaseSync(file,{readOnly:true});
+    try {return reader.prepare("SELECT token FROM pending_imports WHERE token LIKE 'undo-book:%' ORDER BY token").all().map(row=>row.token);}
+    finally {reader.close();}
+  };
+  const tokens=[...documentAssets(saved)].map(id=>'undo-book:'+saved.id+':'+id);
+  assert.deepEqual([...documentAssets(saved)].sort(),[assetId,extra].sort(),'항목에만 놓은 원본도 보류 대상입니다.');
+  const hold=()=>{for(const id of documentAssets(saved))store.holdAsset(id,'undo-book:'+saved.id+':'+id);};
+
+  // 되돌리기: 저장본을 다시 쓰고 토큰을 푼 뒤에도 악보집이 원본을 참조한다.
+  hold();
+  store.deleteService(saved.id);
+  assert.equal(store.service(saved.id),null);
+  assert.deepEqual(store.asset(extra).bytes,jpeg);
+  store.saveService(saved);
+  for(const token of tokens)store.cancelImport(token);
+  assert.deepEqual(pendingTokens(),[]);
+  assert.deepEqual(store.service(saved.id),saved);
+  assert.deepEqual(store.asset(assetId).bytes,png);
+  assert.deepEqual(store.asset(extra).bytes,jpeg);
+
+  // 시간 초과: 토큰을 풀면 악보집에만 있던 원본을 회수하고 라이브러리 원본은 남긴다.
+  hold();
+  store.deleteService(saved.id);
+  for(const token of tokens)store.cancelImport(token);
+  assert.throws(()=>store.asset(extra),/원본/);
+  assert.deepEqual(store.asset(assetId).bytes,png);
+
+  // 앱이 되돌리기 알림 중에 끝나면 다음 실행의 recoverImports가 남은 토큰과 원본을 정리한다.
+  const again=store.putAsset(jpeg,'image/jpeg','insert-again').id;
+  const book={...saved,id:'w-restart',entries:[],pages:[{id:'page',items:[{...loose,id:'only',assetId:again}]}]};
+  store.saveService(book);
+  store.cancelImport('insert-again');
+  for(const id of documentAssets(book))store.holdAsset(id,'undo-book:'+book.id+':'+id);
+  store.deleteService(book.id);
+  assert.deepEqual(pendingTokens(),['undo-book:w-restart:'+again]);
+  const restarted=new Store(file);
+  try {
+    restarted.recoverImports();
+    assert.deepEqual(pendingTokens(),[]);
+    assert.throws(()=>restarted.asset(again),/원본/);
+  } finally {restarted.close();}
 });

@@ -5,8 +5,18 @@ export function el(tag,text,cls) {
   if(cls)node.className=cls;
   return node;
 }
+// 오류 문구는 다음 사용자 입력(포인터·키)까지 유지해 뒤따르는 일반 상태 문구가 덮지 않게 한다.
+let errorShown=false,errorWatch=false;
 // 진행 표시(busy)는 진행 문구에만 붙이므로 다른 상태 문구를 쓰면 뗀다.
-export function status(text,error=false) { $('status').textContent=text; $('status').classList.toggle('error',error); $('status').classList.remove('busy'); }
+export function status(text,error=false) {
+  if(!error&&errorShown)return;
+  if(error&&!errorWatch){
+    errorWatch=true;
+    for(const type of ['pointerdown','keydown'])document.addEventListener(type,()=>{errorShown=false;},true);
+  }
+  errorShown=error;
+  $('status').textContent=text; $('status').classList.toggle('error',error); $('status').classList.remove('busy');
+}
 // 실행 중인 명령. 같은 data-command를 가진 메뉴·버튼은 이 동안 비활성화한다.
 const busyCommands=new Set();
 export const isCommandBusy=command=>busyCommands.has(command);
@@ -104,6 +114,69 @@ export function confirmDialog({title,message,confirm,cancel='취소',danger=fals
   if(!node.open)node.showModal();
   dismiss.focus();
   return result;
+}
+// 창 닫기처럼 다른 흐름이 앞서야 할 때 열린 확인을 취소로 끝내고, 그 결과 처리가 시작된 뒤 돌아온다.
+export function dismissConfirmDialog(){
+  const node=document.getElementById('confirm-modal');
+  if(!node?.open)return Promise.resolve();
+  const closed=new Promise(resolve=>node.addEventListener('close',resolve,{once:true}));
+  node.close();
+  return closed;
+}
+
+// 되돌리기 알림. #status와 별도 자리에 하나만 두고, 새 알림·시간 초과·되돌리기로만 사라진다.
+// 포인터나 초점이 알림 안에 있으면 남은 시간을 멈춘다. 사라질 때 되돌리지 않았으면 onExpire를 부른다.
+let undoState;
+function undoElement(){
+  const node=$('undo-notice');
+  if(!node.dataset.ready){
+    node.dataset.ready='';
+    const hold=()=>{
+      const state=undoState;
+      if(!state)return;
+      const held=node.matches(':hover')||node.contains(document.activeElement);
+      if(held&&state.timer){clearTimeout(state.timer);state.timer=null;state.left-=Date.now()-state.started;}
+      else if(!held&&!state.timer)startUndoTimer(state);
+    };
+    for(const type of ['pointerenter','pointerleave','focusin','focusout'])node.addEventListener(type,()=>queueMicrotask(hold));
+    node.querySelector('button').onclick=handle(runUndoNotice);
+  }
+  return node;
+}
+function startUndoTimer(state){
+  state.started=Date.now();
+  state.timer=setTimeout(()=>{if(undoState===state)endUndoNotice(true);},Math.max(0,state.left));
+}
+function endUndoNotice(expired){
+  const state=undoState;
+  if(!state)return null;
+  undoState=null;clearTimeout(state.timer);
+  const node=$('undo-notice');
+  if(node.contains(document.activeElement))document.activeElement.blur();
+  node.hidden=true;
+  node.dispatchEvent(new Event('undochange'));
+  if(expired)state.onExpire?.();
+  return state;
+}
+export function undoNotice(message,onUndo,{timeout=10000,onExpire}={}){
+  endUndoNotice(true);
+  const node=undoElement();
+  undoState={onUndo,onExpire,left:timeout};
+  node.querySelector('span').textContent=message;
+  node.hidden=false;
+  node.dispatchEvent(new Event('undochange'));
+  startUndoTimer(undoState);
+}
+export const hasUndoNotice=()=>Boolean(undoState);
+export async function runUndoNotice(){
+  const state=endUndoNotice(false);
+  if(!state)return false;
+  await state.onUndo();
+  return true;
+}
+// onUndo가 주어지면 그 되돌리기의 알림일 때만 지운다.
+export function dismissUndoNotice(onUndo){
+  if(undoState&&(!onUndo||undoState.onUndo===onUndo))endUndoNotice(true);
 }
 
 // 메뉴 안의 화살표·Home·End 이동. 숨김·비활성 항목은 건너뛴다.

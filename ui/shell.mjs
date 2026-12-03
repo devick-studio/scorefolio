@@ -1,4 +1,5 @@
-import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
+import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
+import {documentAssets} from '../domain/store-document.mjs';
 import {bookPageLayout} from '../domain/geometry.mjs';
 import {transpose} from '../domain/chords.mjs';
 import {assetMime} from '../domain/asset-mime.mjs';
@@ -11,7 +12,7 @@ import {mountEntryList} from './entry-list.mjs';
 import {editHeaderStyles} from './header-styles.mjs';
 import {createSongbooks} from './songbooks.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
-import {arrangementsFor,createLibrary} from './library.mjs';
+import {arrangementsFor,createLibrary,versionName} from './library.mjs';
 import {pickEntryVersion} from './entry-version-picker.mjs';
 import {dialogError,openEntrySettings} from './version-settings.mjs';
 import {mountAppUpdate} from './app-update.mjs';
@@ -20,7 +21,8 @@ import {applyStoredTheme,mountCommands,mountWorkspace} from './workspace.mjs';
 import {openSongPicker} from './song-picker.mjs';
 import {openBookPreview} from './book-preview.mjs';
 import {showMissingGlyphs} from './missing-glyphs.mjs';
-import {$,el,button,field,row,dialog,closeDialog,tags,status,handle,isActionPending,isCommandBusy,lockCommand,setCommandBusy} from './controls.mjs';
+import {$,el,button,field,row,dialog,closeDialog,tags,status,handle,isActionPending,isCommandBusy,lockCommand,setCommandBusy,
+  confirmDialog,dismissConfirmDialog,undoNotice,hasUndoNotice,runUndoNotice,dismissUndoNotice} from './controls.mjs';
 
 const api=window.folio;
 applyStoredTheme();
@@ -34,11 +36,11 @@ const currentPage=()=>doc?.pages.find(p=>p.id===pageId);
 const currentEntry=()=>doc?.entries.find(e=>e.id===entryId);
 const sequence=new PageSequence();
 const entryList=mountEntryList($('entries'),{onSelect:selectEntry,onRename:renameEntry,onSettings:entrySettings,
-  onMove:moveEntry,onRemove:removeEntry,onUndo:undoEntryRemoval,onSwitch:chooseVersion,
+  onMove:moveEntry,onRemove:removeEntry,onUndo:undoDocument,onSwitch:chooseVersion,
   canMovePages:()=>songPagesToMove().length>0,onMovePages:movePagesToEntry,
   canSwitch:entry=>arrangementsFor(activeSong(entry)).some(group=>group.headVersionId!==entry.versionId)});
 const focusEntry=id=>entryList.focus(id);
-let entryDeletion,pendingEntryHold;
+let documentUndo,pendingEntryHold;
 const getAsset=id=>api.asset(id);
 const pageList=mountPageList($('pages'),{sequence,getAsset,onError:status,
   onSelect(id,event){
@@ -85,6 +87,12 @@ async function refresh({importedLibrary}={}){
     else library.draw();
   }
 }
+// 편집 메뉴는 악보집을 편집할 때와, 그 밖에서는 되돌리기 알림이 있을 때 연다.
+function syncEditLauncher(){
+  const launcher=document.querySelector('[data-menu=edit-menu]');
+  if(!editingService)launcher.disabled=!hasUndoNotice();
+}
+$('undo-notice').addEventListener('undochange',syncEditLauncher);
 function syncSaveControls(){
   const busy=session.busy;
   $('save').disabled=busy;
@@ -106,6 +114,7 @@ function retainPageAssets(){
   }
 }
 function showDocument(next,{draft,previous}){
+  if(documentUndo&&documentUndo.doc!==next)clearDocumentUndo();
   const held=heldPageAssets;heldPageAssets=new Map();
   session.enqueue(()=>Promise.all([...held.values()].map(token=>api.cancelImport(token))))
     .catch(error=>status('편집용 원본 보관 해제 실패 · '+error.message,true));
@@ -143,6 +152,7 @@ function navigate(name,{edit=false}={}){
   for(const id of ['save','save-state','preview-book','document-info','document-date','page-state','editor-view-controls'])$(id).hidden=!editingService;
   $('create').hidden=name!=='service'||editingService;
   for(const b of document.querySelectorAll('[data-document-command]')){delete b.dataset.busyLock;b.disabled=!editingService;lockCommand(b);}
+  syncEditLauncher();
   syncSaveControls();
   $('service-home').hidden=editingService;
   $('workspace').hidden=!editingService;
@@ -251,7 +261,7 @@ function drawService(){
 }
 function drawOutline(){
   retainPageAssets();
-  if(entryDeletion&&entryDeletion.doc!==doc)clearEntryDeletion();
+  if(documentUndo&&documentUndo.doc!==doc)clearDocumentUndo();
   entryList.draw(doc.entries,entryId);
   drawSelection();
 }
@@ -346,7 +356,8 @@ function drawPage(){
 // 실행 중인 명령별 진행 문구. 작업이 겹쳐도 각자의 문구와 잠금을 따로 유지한다.
 const busyTexts=new Map();
 const progressCommands={exportPdf:'export',backup:'backupRestore'};
-function showBusy(text){status(text);$('status').classList.add('busy');}
+// 유지 중인 오류 문구가 있으면 status가 진행 문구를 쓰지 않으므로 진행 표시도 붙이지 않는다.
+function showBusy(text){status(text);if($('status').textContent===text)$('status').classList.add('busy');}
 // 실행 중인 명령의 메뉴·버튼을 잠그고 상태 영역에 진행 문구를 둔다. 오류는 호출자의 오류 표시로 그대로 전달한다.
 async function withBusy(command,label,action){
   if(isCommandBusy(command))throw new Error('이미 진행 중인 작업이 있습니다.');
@@ -663,16 +674,19 @@ function moveEntry(id,to){
   doc.pages=[...covers,...body.map(({page,rank})=>rank===undefined?page:sorted[next++].page)];
   changed();drawOutline();drawPage();focusEntry(id);
 }
-function clearEntryDeletion({restored=false}={}){
-  const deletion=entryDeletion;
-  entryDeletion=null;
-  if(!deletion)return;
+// 곡 제거·버전 교체의 되돌리기. 한 번에 하나만 두고, 놓을 때 되돌리기용으로 보류한 원본을 푼다.
+// 되돌린 뒤에는 초안에 원본이 다시 쓰였을 때만 보류를 풀고, 아니면 다음 실행의 보류 정리에 맡긴다.
+function clearDocumentUndo({restored=false}={}){
+  const undo=documentUndo;
+  documentUndo=null;
+  if(!undo)return;
+  dismissUndoNotice(undoDocument);
   session.enqueue(async()=>{
     if(restored){
       const draft=await api.loadDraft();
-      if(draft?.id===deletion.doc.id&&!draft.entries.some(entry=>entry.id===deletion.entry.id))return;
+      if(draft?.id===undo.doc.id&&!documentAssets(draft).has(undo.assetId))return;
     }
-    await api.cancelImport(deletion.token);
+    await api.cancelImport(undo.token);
   }).catch(error=>status('복구용 원본 보관 해제 실패 · '+error.message,true));
 }
 async function removeEntry(id){
@@ -686,9 +700,21 @@ async function removeEntry(id){
   if(target!==doc||target===session.discarding){await api.cancelImport(token);return;}
   if(entryId!==id)selectEntry(id);
   editor.flush();
-  clearEntryDeletion();
-  const entryOrder=doc.entries.map(entry=>entry.id),pageOrder=doc.pages.map(page=>page.id),affected=[];
-  entryDeletion={doc,entry,entryOrder,pageOrder,affected,pageId,token};
+  clearDocumentUndo();
+  const entryOrder=doc.entries.map(entry=>entry.id),pageOrder=doc.pages.map(page=>page.id),affected=[],previousPage=pageId;
+  documentUndo={doc,token,assetId:entry.assetId,restore(){
+    restorePosition(doc.entries,entry,entryOrder);
+    for(const {page,removed,detached} of affected){
+      if(!removed){restorePosition(doc.pages,page,pageOrder);continue;}
+      const current=doc.pages.find(item=>item.id===page.id);
+      if(!current)continue;
+      if(detached&&current.entryId==null)current.entryId=page.entryId;
+      const order=page.items.map(item=>item.id);
+      for(const item of removed)restorePosition(current.items,item,order);
+    }
+    entryId=entry.id;
+    if(doc.pages.some(page=>page.id===previousPage))pageId=previousPage;
+  }};
   const index=entryOrder.indexOf(id);
   doc.entries.splice(index,1);
   doc.pages=doc.pages.flatMap(page=>{
@@ -710,6 +736,7 @@ async function removeEntry(id){
     pageId=(doc.pages.find(page=>page.items.some(item=>item.kind==='score'&&item.entryId===entryId))??doc.pages[0])?.id;
   }
   changed();drawOutline();drawPage();focusEntry(entryId);
+  undoNotice('「'+entry.title+'」을(를) 악보집에서 제거했습니다.',undoDocument);
 }
 function restorePosition(list,item,order){
   if(list.some(current=>current.id===item.id))return;
@@ -719,23 +746,18 @@ function restorePosition(list,item,order){
   const following=order.slice(relative+1).find(id=>list.some(current=>current.id===id));
   list.splice(following?list.findIndex(current=>current.id===following):0,0,item);
 }
-async function undoEntryRemoval(){
+async function undoDocument(){
   if(pendingEntryHold)await pendingEntryHold;
-  const deletion=entryDeletion;
-  if(deletion?.doc!==doc)return;
-  editor.flush();
-  restorePosition(doc.entries,deletion.entry,deletion.entryOrder);
-  for(const {page,removed,detached} of deletion.affected){
-    if(!removed){restorePosition(doc.pages,page,deletion.pageOrder);continue;}
-    const current=doc.pages.find(item=>item.id===page.id);
-    if(!current)continue;
-    if(detached&&current.entryId==null)current.entryId=page.entryId;
-    const order=page.items.map(item=>item.id);
-    for(const item of removed)restorePosition(current.items,item,order);
+  const undo=documentUndo;
+  if(undo?.doc!==doc)return;
+  // 버전 교체는 교체 직전 상태로 통째로 되돌리므로 그 뒤에 바뀐 내용이 있으면 되돌리지 않는다.
+  if(undo.generation!==undefined&&undo.generation!==session.generation){
+    clearDocumentUndo();
+    throw new Error('버전을 바꾼 뒤 악보집을 수정해 이전 버전으로 되돌릴 수 없습니다.');
   }
-  entryId=deletion.entry.id;
-  if(doc.pages.some(page=>page.id===deletion.pageId))pageId=deletion.pageId;
-  changed();clearEntryDeletion({restored:true});drawOutline();drawPage();focusEntry(entryId);
+  editor.flush();
+  undo.restore();
+  changed();clearDocumentUndo({restored:true});drawOutline();drawPage();focusEntry(entryId);
 }
 function addCover(){
   editor.flush();
@@ -803,14 +825,35 @@ function chooseVersion(entry){
       throw new Error('곡 또는 버전이 변경됐습니다. 버전 선택을 다시 열어 주세요.');
     }
     if(entry.versionId===versionId)return;
+    // 마킹이나 수정이 있으면 사라지는 내용을 알리고, 취소하면 버전 선택 창을 그대로 둔다.
+    const listed=liveSong.arrangements.flatMap(item=>item.versions).find(version=>version.id===entry.versionId);
+    if((!listed||!entryMatchesVersion(doc,entry.id,listed))&&!await confirmDialog({title:'「'+entry.title+'」 버전을 바꿀까요?',
+      message:'「'+entry.title+'」의 페이지가 「'+versionName(liveSong,group)+'」으로 바뀝니다. 지금 버전에 넣은 마킹과 수정은 새 버전으로 옮겨지지 않습니다. 바꾼 뒤 편집 > 실행 취소(Ctrl+Z)로 되돌릴 수 있습니다.',
+      confirm:'버전 바꾸기'}))return false;
+    const token=crypto.randomUUID(),assetId=entry.assetId;
+    pendingEntryHold=api.holdAsset(assetId,token);
+    try{await pendingEntryHold;}finally{pendingEntryHold=null;}
+    if(doc!==target||target===session.discarding||!doc.entries.includes(entry)){
+      await api.cancelImport(token);
+      throw new Error('곡 또는 버전이 변경됐습니다. 버전 선택을 다시 열어 주세요.');
+    }
     editor.flush();
+    clearDocumentUndo();
+    const entries=structuredClone(doc.entries),pages=structuredClone(doc.pages),previousPage=pageId;
     const nextPage=replaceEntryVersion(doc,entry.id,bookVersion(liveSong,group,group.versions[0]));
     editor.show(null);
-    clearEntryDeletion();
     entryId=entry.id;pageId=nextPage;
     sequence.sync(doc,pageId,entryId,{opening:true});
-    changed();drawOutline();drawPage();
+    changed();
+    documentUndo={doc,token,assetId,generation:session.generation,restore(){
+      editor.show(null);
+      doc.entries=entries;doc.pages=pages;
+      entryId=entry.id;pageId=previousPage;
+      sequence.sync(doc,pageId,entryId,{opening:true});
+    }};
+    drawOutline();drawPage();
     status('악보집의 곡 버전을 변경했습니다.');
+    undoNotice('「'+entry.title+'」 버전을 바꿨습니다.',undoDocument);
   });
 }
 
@@ -832,18 +875,48 @@ async function duplicateBook(id){
   if(!source){await refresh();status('악보집을 찾을 수 없습니다.',true);return;}
   setDoc(duplicateService(source));changed();layout.showProperties('document',{focus:true});
 }
+const releaseHolds=tokens=>Promise.all(tokens.map(token=>api.cancelImport(token)));
+// 악보집 삭제는 저장본 스냅샷과 그 원본 보류로 되돌린다. 보류 토큰은 원본마다 하나이고 다음 실행의 보류 정리가 남은 토큰을 푼다.
 async function deleteBook(id){
   const book=catalog.services.find(item=>item.id===id);
   if(!book)return false;
-  const draftWarning=doc?.id===id&&session.dirty?' 편집 중인 초안도 삭제됩니다.':'';
   const targetName=[book.title?.trim()&&book.date,book.time,serviceDisplayName(book)].filter(Boolean).join(' · ');
-  if(!confirm('「'+targetName+'」 악보집을 삭제할까요?'+draftWarning+' 곡 라이브러리의 악보는 보존됩니다.'))return false;
+  if(!await confirmDialog({title:'「'+targetName+'」 악보집을 삭제할까요?',confirm:'삭제',
+    message:'곡 라이브러리의 악보는 보존됩니다. 삭제한 뒤 화면 아래쪽의 되돌리기 또는 편집 > 실행 취소(Ctrl+Z)로 복구할 수 있습니다.'}))return false;
+  // 되돌리기는 저장본만 복구하므로 편집 중인 변경은 삭제 전에 저장 여부를 정한다.
+  if(doc?.id===id&&session.dirty&&!await canReplace())return false;
   editor.flush();
   await session.flushPending();
-  await api.deleteService(id);
+  const snapshot=await api.service(id);
+  if(!snapshot){await refresh();return false;}
+  const tokens=[];
+  try{
+    for(const assetId of documentAssets(snapshot)){
+      const token='undo-book:'+id+':'+assetId;
+      await api.holdAsset(assetId,token);tokens.push(token);
+    }
+    await api.deleteService(id);
+  }catch(error){
+    await releaseHolds(tokens).catch(()=>{});
+    throw error;
+  }
   if(doc?.id===id)setDoc(null);
   await refresh();
+  undoNotice('「'+targetName+'」 악보집을 삭제했습니다.',()=>restoreBook(snapshot,tokens),{
+    onExpire:()=>releaseHolds(tokens).catch(error=>status('복구용 원본 보관 해제 실패 · '+error.message,true))});
   return true;
+}
+async function restoreBook(snapshot,tokens){
+  try{
+    const folders=await api.listFolders();
+    const missingFolder=snapshot.folderId&&!folders.some(folder=>folder.id===snapshot.folderId);
+    await api.saveService(missingFolder?{...snapshot,folderId:null}:snapshot);
+  }finally{
+    await releaseHolds(tokens).catch(error=>status('복구용 원본 보관 해제 실패 · '+error.message,true));
+  }
+  await refresh();
+  status('악보집을 복구했습니다.');
+  $('songbooks').querySelector('[data-book-id="'+snapshot.id+'"] .book-open')?.focus();
 }
 const books=createSongbooks($('songbooks'),{
   catalog:()=>catalog,openBook:openService,duplicateBook,deleteBook,
@@ -880,7 +953,9 @@ async function withLibraryOperation(action){
   try{return await action();}
   finally{libraryOperationActive=false;}
 }
-const library=createLibrary({api,refresh,catalog:()=>catalog,getBookName:()=>doc?serviceDisplayName(doc):'',addVersion,
+// 라이브러리 악보 편집 창처럼 악보집 밖의 편집 내용도 창을 닫기 전에 확인해야 할 때 등록한다. false를 돌려주면 닫기를 취소한다.
+const closeGuards=[];
+const library=createLibrary({api,refresh,catalog:()=>catalog,getBookName:()=>doc?serviceDisplayName(doc):'',addVersion,closeGuards,
   importSong:song=>withLibraryOperation(()=>pickFiles(song,'library')),exportPages,
   history:showBooks});
 function chords(){
@@ -896,8 +971,12 @@ function settings(){
   async function restoreLibrary(){
     feedback.textContent='';
     try{await withLibraryOperation(async()=>{
+      // 복원하면 열린 악보집이 바뀌므로 저장하지 않은 변경은 먼저 저장 여부를 정한다.
+      if(session.dirty&&!await canReplace())return;
       editor.flush();await session.flushPending();
       if(!await withBusy('backupRestore','백업 확인 중…',()=>api.restore()))return;
+      // 이전 라이브러리의 악보집 삭제는 새 라이브러리로 되돌릴 수 없다.
+      dismissUndoNotice();
       session.invalidate();books.reset();closeDialog();await refresh();
       const restored=await api.loadDraft();setDoc(restored,{draft:!!restored});
       status('검증된 라이브러리로 전환했습니다.');
@@ -917,11 +996,12 @@ async function settleDocument(){
   editor.flush();
   await session.flushPending();
 }
-// 라이브러리 악보 편집 창처럼 악보집 밖의 편집 내용도 창을 닫기 전에 확인해야 할 때 등록한다. false를 돌려주면 닫기를 취소한다.
-const closeGuards=[];
 async function confirmWindowClose(){
   let allow=false;
   try{
+    // 열린 확인은 취소로 끝내고, 등록된 확인을 편집 창이 열려 있는 동안 먼저 거친다.
+    await dismissConfirmDialog();
+    for(const guard of closeGuards)if(!await guard())return;
     const modal=$('modal');
     if(modal.open){
       // 열린 대화상자는 기존 close 이벤트 계약대로 취소로 닫고, 그 결과 처리가 끝난 뒤 저장 여부를 묻는다.
@@ -929,7 +1009,6 @@ async function confirmWindowClose(){
       closeDialog();
       await closed;
     }
-    for(const guard of closeGuards)if(!await guard())return;
     await settleDocument();
     allow=await canReplace();
   }catch(error){status(error.message,true);}
@@ -953,10 +1032,14 @@ const editorTarget=()=>document.querySelector('#editor .score-editor__viewport')
 const editorButton=action=>$('editor').querySelector('[data-act='+action+']');
 const viewButton=action=>$('editor-view-controls').querySelector('[data-act='+action+']');
 const inputTarget=target=>target?.closest('input,textarea,[contenteditable=true]');
+// 편집기·페이지 목록·곡 목록·입력 요소가 맡지 않는 실행 취소는 되돌리기 알림의 동작을 실행한다.
+const noticeUndo=(action,target)=>action==='undo'&&hasUndoNotice()&&!target?.closest('#editor');
 function canEdit(action,target){
   if(inputTarget(target))return true;
   if(target?.closest('#pages'))return ['undo','redo','delete'].includes(action);
   if(target?.closest('#entries'))return ['undo','delete'].includes(action);
+  if(noticeUndo(action,target))return true;
+  if(!editingService)return false;
   const control=editorButton(action);
   return Boolean(control&&!control.disabled);
 }
@@ -973,6 +1056,7 @@ async function runEdit(action,target){
     if(key)target.dispatchEvent(new KeyboardEvent('keydown',{key,ctrlKey:action!=='delete',bubbles:true,cancelable:true}));
     return;
   }
+  if(noticeUndo(action,target)){await runUndoNotice();return;}
   editorButton(action)?.click();
 }
 function shortcuts(){
@@ -1099,8 +1183,11 @@ function enableWorkspace(){
     await importFiles(files,fileDestination(mode));
   }));
   window.addEventListener('keydown',handle(async e=>{
-    if(e.defaultPrevented||e.isComposing||e.keyCode===229||$('modal').open||document.querySelector('[popover]:popover-open'))return;
+    if(e.defaultPrevented||e.isComposing||e.keyCode===229||document.querySelector('dialog[open],[popover]:popover-open'))return;
     const key=e.key.toLowerCase();
+    if(e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&key==='z'&&hasUndoNotice()&&!inputTarget(e.target)&&!e.target.closest?.('#pages,#entries,#editor')){
+      e.preventDefault();await runUndoNotice();return;
+    }
     if(e.ctrlKey&&!e.altKey&&!e.metaKey&&(key==='s'||key==='n')){
       e.preventDefault();
       if(key==='n')await create();

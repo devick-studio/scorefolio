@@ -46,8 +46,10 @@ function factsList(items,api) {
   return facts;
 }
 
-function editPages({api,song,a,source,versionSaved}) {
+function editPages({api,song,a,source,versionSaved,closeGuards}) {
   const work=versionWork(song,a,source);
+  let dirty=false;
+  const touch=()=>{dirty=true;};
   const modal=$('modal'),box=dialog(song.title+' · 악보 편집',{showClose:false});
   modal.classList.add('library-editor-dialog');
   const panel=el('div',null,'library-editor-panel'), controls=el('div',null,'library-editor-controls');
@@ -79,6 +81,7 @@ function editPages({api,song,a,source,versionSaved}) {
     canPasteScore:id=>id===work.entries[0].id,
     onChange:page=>{
       work.pages[index]=page;
+      touch();
       refreshThumbnail();
     },
     onStatus:message=>{hint.textContent=message;}
@@ -188,6 +191,7 @@ function editPages({api,song,a,source,versionSaved}) {
       editor.flush();
       const page=work.pages[index];
       page[property]=control.value;
+      touch();
       fitDefaultScoreBelowHeader(page,pageHeaderBottom(page));
       editor.show(page);
       refreshThumbnail();
@@ -198,11 +202,13 @@ function editPages({api,song,a,source,versionSaved}) {
     const page=duplicate?clonePage(work.pages[index]):emptyPage();
     index=work.pages.length?index+1:0;
     work.pages.splice(index,0,page);
+    touch();
     rebuildThumbnails();
     showPage();
   }
   function move(delta) {
     editor.flush();
+    touch();
     const [page]=work.pages.splice(index,1);
     index+=delta;work.pages.splice(index,0,page);
     rebuildThumbnails();
@@ -211,7 +217,7 @@ function editPages({api,song,a,source,versionSaved}) {
   const copy=button('페이지 복제',()=>insert(true));
   const earlier=button('앞으로 이동',()=>move(-1)),later=button('뒤로 이동',()=>move(1));
   const remove=button('페이지 삭제',()=>{
-    editor.flush();work.pages.splice(index,1);index=Math.max(0,Math.min(index,work.pages.length-1));
+    editor.flush();touch();work.pages.splice(index,1);index=Math.max(0,Math.min(index,work.pages.length-1));
     rebuildThumbnails();
     showPage();
   });
@@ -238,13 +244,29 @@ function editPages({api,song,a,source,versionSaved}) {
     }
     await versionSaved(saved,mode);
   }
+  fields.group.addEventListener('input',touch);
+  // 바꾼 내용이 있으면 취소·Esc·창 닫기 전에 버릴지 묻는다.
+  const discard=async()=>!dirty||await confirmDialog({title:'변경 사항을 버릴까요?',message:'편집한 페이지와 버전 정보가 라이브러리에 저장되지 않습니다.',
+    confirm:'버리기',cancel:'계속 편집',danger:true});
+  const cancel=async()=>{if(await discard())closeDialog();};
+  // 저장 중(panel.inert)에는 withDialogSave가 Esc를 막으므로 여기서는 묻지 않는다.
+  const cancelKey=event=>{if(dirty&&!panel.inert){event.preventDefault();void cancel();}};
+  const guard=async()=>{
+    if(!await discard())return false;
+    dirty=false;
+    return true;
+  };
+  modal.addEventListener('cancel',cancelKey);
+  closeGuards.push(guard);
   controls.append(form.wrap,key.wrap,versionInfo,tools);
-  const actions=row(button('취소',closeDialog),button('새 버전으로 저장',()=>save('new')),
+  const actions=row(button('취소',cancel),button('새 버전으로 저장',()=>save('new')),
     button('현재 버전 업데이트',()=>save('update'),'primary'));
   const footer=row(navigation,hint,actions);
   footer.classList.add('library-editor-footer');
   panel.append(controls,stage,feedback,footer);box.append(panel);
   modal.addEventListener('close',()=>{
+    modal.removeEventListener('cancel',cancelKey);
+    closeGuards.splice(closeGuards.indexOf(guard),1);
     thumbnailObserver.disconnect();
     thumbnailResize.disconnect();
     renderThumbnails.abort();
@@ -255,7 +277,7 @@ function editPages({api,song,a,source,versionSaved}) {
   showPage();
 }
 
-export function createLibrary({api,refresh,catalog,addVersion,importSong,history,exportPages,getBookName=()=>''}) {
+export function createLibrary({api,refresh,catalog,addVersion,importSong,history,exportPages,closeGuards,getBookName=()=>''}) {
   const root=$('songs');
   const toolbar=el('div',null,'library-toolbar'),search=el('input');
   search.type='search';search.id='library-search';search.placeholder='곡명, 버전 이름, 키 검색';search.setAttribute('aria-label','곡 검색');
@@ -450,7 +472,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
   function versionActions(song,a,source) {
     const version=a.versions[0];
     return [
-      ['악보 편집',()=>editPages({api,song,a,source,versionSaved})],
+      ['악보 편집',()=>editPages({api,song,a,source,versionSaved,closeGuards})],
       ['악보 미리보기',()=>preview(version),!version.pages.length],
       ['버전 PDF',()=>exportPages(version.pages,song.title),!version.pages.length,undefined,'export'],
       ['버전 설정',()=>manageVersion(song,a,source)],
@@ -515,7 +537,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     info.append(arrangementBox,el('h3',(a.preferred?'* ':'')+versionName(song,a),'library-arrangement-title'));
     info.append(factsList([...versionFacts(version.entry,source.originalKey),
       ['페이지',version.pages.length+'쪽'],['첫 장 송폼',version.pages[0]?.form]],api),row(addButton(song,a,version,true),
-      button('악보 편집',()=>editPages({api,song,a,source,versionSaved})),
+      button('악보 편집',()=>editPages({api,song,a,source,versionSaved,closeGuards})),
       exportButton(()=>exportPages(version.pages,song.title))));
     body.append(info,thumb);detail.append(body);
     if(version.pages.length){
