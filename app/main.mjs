@@ -163,7 +163,13 @@ async function start() {
   });
   // 화면을 다시 읽거나 렌더러가 중단되면 진행 중이던 닫기 요청에 답할 수 없으므로 새 요청을 받는다.
   for(const name of ['did-start-loading','render-process-gone']) windowRef.webContents.on(name,resetCloseRequest);
-  await windowRef.loadURL(origin+'/ui/index.html');
+  // 첫 로드가 끝나기 전에 다시 읽기 등 새 탐색이 시작되면 첫 로드는 오류 코드(-2, -3 등)와 무관하게 거부되지만 새 탐색이 화면을 띄운다.
+  // 첫 탐색의 시작 이벤트가 loadURL 호출 이후 비동기로 올 수 있어 시각 대신 횟수로 판정하며, 2회 이상이면 대체된 것으로 보고 거부를 무시한다.
+  // 다른 탐색 없이 실패한 로드는 기존처럼 시작 오류로 처리한다.
+  let navigations=0;
+  windowRef.webContents.on('did-start-navigation',details=>{if(details.isMainFrame && !details.isSameDocument) navigations++;});
+  try {await windowRef.loadURL(origin+'/ui/index.html');}
+  catch(err) {if(navigations<2) throw err;}
   if(updater) {
     void updates.checkUpdate();
     setInterval(updates.checkUpdate,6*60*60*1000).unref();
