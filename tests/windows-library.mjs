@@ -334,7 +334,10 @@ try {
     '여러 줄 송폼 아래에 기본 악보를 배치해야 합니다.');
   assert.deepEqual(lock,{inputFocused:false,cancelPrevented:true});
   assert.equal(versions[0].pages[1].items.filter(o=>o.text==='둘째 장 연습').length,1);
-  assert.equal(versions[1].pages[1].items.some(o=>o.text==='둘째 장 연습'),false);
+  assert.ok(versions.slice(1).every(v=>v.summary && !Object.hasOwn(v,'pages')),'이력 버전은 목록에서 본문을 빼고 요약만 둡니다.');
+  const previous=await win.evaluate(id=>window.folio.version(id),versions[1].id);
+  assert.equal(previous.pages.length,versions[1].pageCount);
+  assert.equal(previous.pages[1].items.some(o=>o.text==='둘째 장 연습'),false);
   assert.deepEqual(versions.map(v=>v.entry.key),['Ab','G','D']);
   assert.deepEqual(versions.map(v=>v.entry.label),['라이브 연주','청년부 반주','주일 반주']);
   for (const version of versions.slice(0,2)) {
@@ -346,6 +349,9 @@ try {
   await versionAction('변경 이력');
   await modal.getByText('주일 반주',{exact:true}).waitFor();
   await modal.getByText('116',{exact:true}).first().waitFor();
+  await modal.locator('.library-version').nth(1).getByText(previous.pages.length+'쪽',{exact:true}).waitFor();
+  await modal.locator('.library-version').nth(1).getByRole('button',{name:'미리보기',exact:true}).click();
+  await modal.getByText('1 / '+previous.pages.length+'쪽',{exact:true}).waitFor();
   await btn('닫기').click();
   assert.deepEqual(await win.evaluate(id=>window.folio.service(id),history.id),history);
   await btn('「작업 중인 악보집」에 추가').click();

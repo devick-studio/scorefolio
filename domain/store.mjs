@@ -321,16 +321,28 @@ export class Store {
       bySong.get(row.song_id).arrangements.push(arrangement);
       byArrangement.set(row.id, arrangement);
     }
-    for (const row of this.#db.prepare('SELECT * FROM versions ORDER BY sequence DESC').iterate()) {
+    // 이력 버전은 페이지 본문 없이 요약만 보낸다. 본문은 version(id)로 따로 읽는다.
+    for (const row of this.#db.prepare(`SELECT sequence,id,arrangement_id,head,
+        CASE WHEN head THEN document END AS document,
+        CASE WHEN NOT head THEN document->'$.entry' END AS entry,
+        CASE WHEN NOT head THEN json_array_length(document,'$.pages') END AS pageCount
+      FROM (SELECT *,row_number() OVER (PARTITION BY arrangement_id ORDER BY sequence DESC)=1 AS head FROM versions)
+      ORDER BY sequence DESC`).iterate()) {
       const arrangement = byArrangement.get(row.arrangement_id);
       arrangement.headVersionId ??= row.id;
-      arrangement.versions.push(readVersion(row));
+      arrangement.versions.push(row.head ? readVersion(row) :
+        {id:row.id, sequence:row.sequence, entry:JSON.parse(row.entry), pageCount:row.pageCount, summary:true});
     }
     const services = this.#db.prepare("SELECT document FROM services ORDER BY json_extract(document,'$.date') DESC,rowid DESC").all().map(row => {
       const {pages, status, ...summary} = JSON.parse(row.document);
       return summary;
     });
     return {songs, services};
+  }
+
+  version(id) {
+    const row = this.#db.prepare('SELECT id,document FROM versions WHERE id=?').get(id);
+    return row ? readVersion(row) : null;
   }
 
   listFolders() {

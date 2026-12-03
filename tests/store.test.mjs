@@ -598,7 +598,7 @@ test('명시적 버전·복제·이전 버전 복원이 과거 예배를 바꾸�
   const list=store.list().songs[0].arrangements;
   const original=list.find(a=>a.id==='a1');
   assert.equal(original.headVersionId,restored);
-  assert.deepEqual(original.versions.map(v=>v.pages[0].form),['A×2 → B','B → C','A×2 → B']);
+  assert.deepEqual(original.versions.map(v=>store.version(v.id).pages[0].form),['A×2 → B','B → C','A×2 → B']);
   assert.deepEqual(list.find(a=>a.id===duplicate).versions.map(v=>v.pages[0].form),['B → C']);
   assert.deepEqual(store.service('w1'),doc);
   assert.deepEqual(store.service('w2'),copy);
@@ -1457,4 +1457,18 @@ test('구버전 라이브러리를 열면 이관 전 사본을 남긴다',t=>{
   } finally {saved.close();}
   new Store(legacy).close();
   assert.equal(copies().length,1);
+});
+
+test('list는 이력 버전의 페이지를 포함하지 않고 version(id)로 조회한다',t=>{
+  const {store,doc}=setup(t);
+  store.saveService(doc);
+  const copy=structuredClone(doc);
+  copy.pages[0].form='B → C';
+  const updated=store.saveVersion(copy,'e1');
+  const [head,previous]=store.list().songs[0].arrangements[0].versions;
+  assert.deepEqual(head,store.version(updated.entries[0].versionId));
+  assert.equal(head.pages[0].form,'B → C');
+  assert.deepEqual(previous,{id:'v1',sequence:1,entry:doc.entries[0],pageCount:1,summary:true});
+  assert.deepEqual(store.version('v1'),{id:'v1',entry:doc.entries[0],pages:doc.pages});
+  assert.equal(store.version('없는 버전'),null);
 });

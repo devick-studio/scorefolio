@@ -456,9 +456,16 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     box.append(fields.group,feedback,actions);
     fields.group.querySelector('input').focus();
   }
+  async function versionBody(version) {
+    // 목록의 이력 버전은 페이지 없는 요약이므로 본문이 필요할 때 읽는다.
+    if(!version.summary)return version;
+    const body=await api.version(version.id);
+    if(!body)throw new Error('버전을 찾을 수 없습니다.');
+    return body;
+  }
   function addAction(song,a,version) {
     const bookName=getBookName();
-    return [bookName?'「'+bookName+'」에 추가':'악보집에 추가',()=>addVersion(song,a,version)];
+    return [bookName?'「'+bookName+'」에 추가':'악보집에 추가',async()=>addVersion(song,a,await versionBody(version))];
   }
   function addButton(song,a,version,primary) {
     return button(...addAction(song,a,version),primary?'primary':undefined);
@@ -488,9 +495,9 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     a.versions.forEach((v,i)=>{
       const group=el('div',null,'library-version');
       group.append(el('strong',(a.versions.length-i)+(i===0?'번째 저장 · 현재':'번째 저장')),
-        factsList([['버전 이름',i===0?a.label:v.entry.label],...versionFacts(v.entry,source.originalKey),['페이지',v.pages.length+'쪽']]));
-      const actions=row(button('미리보기',()=>preview(v)),addButton(song,a,v),
-        button('버전 PDF',()=>exportPages(v.pages,song.title)));
+        factsList([['버전 이름',i===0?a.label:v.entry.label],...versionFacts(v.entry,source.originalKey),['페이지',(v.summary?v.pageCount:v.pages.length)+'쪽']]));
+      const actions=row(button('미리보기',async()=>preview(await versionBody(v))),addButton(song,a,v),
+        button('버전 PDF',async()=>exportPages((await versionBody(v)).pages,song.title)));
       if(i>0)actions.append(button('이 상태 복원',()=>update(()=>api.restoreVersion(a.id,v.id))));
       group.append(actions);box.append(group);
     });
