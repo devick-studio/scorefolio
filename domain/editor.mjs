@@ -154,6 +154,8 @@ export function switchParent(item,previous,next) {
   if (item.parentId===(next?.id ?? null)) return item;
   const converted={...item,parentId:next?.id ?? null};
   delete converted.anchor;
+  delete converted.scoreSpace;
+  if (next && (item.kind==='mask' || item.kind==='highlight')) converted.scoreSpace=true;
   if (next) {
     const point=item.points?.length?{x:item.points[0][0],y:item.points[0][1]}:item;
     converted.anchor=localPoint(next,pagePoint(previous,point,item));

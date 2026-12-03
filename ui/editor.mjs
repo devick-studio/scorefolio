@@ -2,7 +2,7 @@ import {
   canChangeParent, cropScore, cropScoreHandle, editorHistory, localPoint, pagePoint, pasteItems, prepareSelectionMove,
   resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent,
 } from '../domain/editor.mjs';
-import { A4, fontName, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, validPartText } from '../domain/geometry.mjs';
+import { A4, fontName, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, toScoreSpace, validPartText } from '../domain/geometry.mjs';
 import { pageAfterEditingItems } from '../domain/document.mjs';
 import { measureMarkText, renderPage } from './scene.mjs';
 import { editorIcon } from './editor-icons.mjs';
@@ -562,7 +562,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   function updateItem(item,message) {
     const before=itemById(item.id);
     if (JSON.stringify(before)===JSON.stringify(item)) return;
-    if (before) applyItems(page.items.map(other=>other.id===item.id?item:other),{message});
+    // 악보의 크기·자르기·회전을 바꾸기 직전에 기존 연결 가림·형광펜을 같은 실행 취소 단계에서 변환한다.
+    const convert=other=>before?.kind==='score' && other.parentId===item.id?toScoreSpace(before,other):other;
+    if (before) applyItems(page.items.map(other=>other.id===item.id?item:convert(other)),{message});
     else applyItems([...page.items,item],{message});
   }
 
@@ -687,6 +689,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const parent=linked?scoreAt(page.items,p,kind==='part'?24:0):undefined;
     const item={id:nextId(),kind,parentId:parent?.id ?? null,color:base.color,opacity:base.opacity};
     if (parent) item.anchor=localPoint(parent,p);
+    if (parent && (kind==='mask' || kind==='highlight')) item.scoreSpace=true;
     if (kind!=='mask') item.size=base.size/markingScale(parent);
     if (kind==='text') Object.assign(item,parent?{x:0,y:0}:p,{font:base.font,text:''});
     if (kind==='part') {

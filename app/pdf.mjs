@@ -367,10 +367,8 @@ export async function exportPdf(pages, getAsset, marginMm=0, {openPdf=openSource
       page.pushOperators(pushGraphicsState());
       if (owner) {
         page.pushOperators(matrix(...itemMatrix(owner, item)));
-        if (item.kind !== 'part') {
-          const crop = itemCrop(owner, item);
-          page.pushOperators(rectangle(crop.x, crop.y, crop.w, crop.h), clip(), endPath());
-        }
+        const crop = itemCrop(owner, item);
+        if (crop) page.pushOperators(rectangle(crop.x, crop.y, crop.w, crop.h), clip(), endPath());
       }
       if (item.kind === 'score') await paintScore(page, item, await openAsset(item.assetId), doc, openPdf);
       else await paintMark(page, item, getFont, fit);

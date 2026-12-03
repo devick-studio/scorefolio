@@ -338,7 +338,9 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
 
     await t.test('악보 한 축을 늘려도 새 도장과 글자의 비율과 펜 점의 원형을 보존한다',async()=>{
       const piece={...initial.items[0],w:200,h:200};
-      await show({...initial,id:'mark-aspect',items:[piece]});
+      // 표시 없이 저장된 기존 연결 가림은 악보 크기 조절 직전에 같은 위치의 원본 좌표로 바뀐다.
+      const legacy={id:'legacy-mask',kind:'mask',parentId:piece.id,anchor:{x:85,y:90},x:0,y:0,w:10,h:5};
+      await show({...initial,id:'mark-aspect',items:[piece,legacy]});
       await score.waitFor();
       await viewport.press('p');
       await click(130,180);
@@ -349,8 +351,15 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       const first=await stampBox();
       await viewport.press('v');
       await click(260,290);
+      const beforeStretch=(await current()).items;
       await drag(300,240,500,240);
       assert.ok((await current()).items[0].w>390);
+      const converted=(await current()).items[1];
+      assert.equal(converted.scoreSpace,true);
+      await button('실행 취소').click();
+      assert.deepEqual((await current()).items,beforeStretch);
+      await button('다시 실행').click();
+      assert.deepEqual((await current()).items[1],converted);
       await afterLayout();
       const stretched=await stampBox();
       assert.ok(Math.abs(first.width/first.height-stretched.width/stretched.height)<0.04);
@@ -390,17 +399,28 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       const arrow=await markNode();
       const arrowBox=()=>arrow.locator('polyline').boundingBox();
       const arrowBefore=await arrowBox();
+      const drawn=(await current()).items.slice(2);
+      assert.deepEqual(drawn.map(item=>item.scoreSpace===true),drawn.map(item=>item.kind==='mask'));
 
       await viewport.press('v');
       await click(395,190);
-      const beforeResize=(await current()).items[0];
-      await drag(beforeResize.x+beforeResize.w/2,beforeResize.y+beforeResize.h,300,530);
-      assert.ok((await current()).items[0].h>360);
+      const beforeResize=(await current()).items;
+      const [scoreBefore]=beforeResize;
+      await drag(scoreBefore.x+scoreBefore.w/2,scoreBefore.y+scoreBefore.h,300,530);
+      const scoreAfter=(await current()).items[0];
+      assert.ok(scoreAfter.h>360);
       await afterLayout();
-      for (const [getBox,previous] of [[maskBox,cover],[arrowBox,arrowBefore]]) {
-        const after=await getBox();
-        assert.ok(Math.abs(after.width/after.height-previous.width/previous.height)<0.05);
-      }
+      const covered=await maskBox();
+      assert.ok(Math.abs(covered.width/cover.width-1)<0.03);
+      assert.ok(Math.abs(covered.height/cover.height-scoreAfter.h/scoreBefore.h)<0.05,'가림 높이는 악보 높이 비율만큼 늘어난다');
+      const arrowAfter=await arrowBox();
+      assert.ok(Math.abs(arrowAfter.width/arrowAfter.height-arrowBefore.width/arrowBefore.height)<0.05);
+      await button('실행 취소').click();
+      assert.deepEqual((await current()).items,beforeResize);
+      await afterLayout();
+      const restored=await maskBox();
+      assert.ok(Math.abs(restored.height/cover.height-1)<0.03);
+      await button('다시 실행').click();
       await newStamp.click();
       const beforeCopy=await newStamp.locator('rect').boundingBox();
       await button('복사').click();

@@ -262,11 +262,11 @@ export async function renderPage(svg, page, getAsset, options = {}) {
     const group = element('g');
     if (item.kind === 'highlight') group.style.mixBlendMode = 'multiply';
     if (owner) group.setAttribute('transform', 'matrix(' + itemMatrix(owner, item).join(' ') + ')');
-    if (owner && item.kind !== 'part') {
+    const crop = owner && itemCrop(owner, item);
+    if (crop) {
       const key = item.anchor ? item : owner;
       if (!clips.has(key)) {
-        const crop = itemCrop(owner, item),
-          id = 'score-clip-' + ++nextClip;
+        const id = 'score-clip-' + ++nextClip;
         const clip = element('clipPath', { id, clipPathUnits: 'userSpaceOnUse' });
         clip.append(element('rect', { x: crop.x, y: crop.y, width: crop.w, height: crop.h }));
         defs.append(clip);

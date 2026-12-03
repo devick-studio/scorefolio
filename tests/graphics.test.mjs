@@ -404,3 +404,26 @@ test('Δ는 ∆로 대체되어 PDF 텍스트에 포함된다', async () => {
     assert.ok(items.some(i => i.str.includes('C∆7')));
   } finally { await doc.loadingTask.destroy(); }
 });
+
+test('PDF에서 늘린 악보의 scoreSpace 가림이 원본 영역을 덮는다', async () => {
+  const raster = createCanvas(100, 100), ink = raster.getContext('2d');
+  ink.fillStyle = 'white';
+  ink.fillRect(0, 0, 100, 100);
+  ink.fillStyle = 'black';
+  ink.fillRect(30, 20, 30, 20);
+  ink.fillRect(70, 70, 10, 10);
+  const source = {...score, x:100, y:100, w:200, h:200, nativeWidth:100, nativeHeight:100, crop:{x:0,y:0,w:100,h:100}};
+  const mask = {id:'cover', kind:'mask', parentId:source.id, scoreSpace:true, anchor:{x:30,y:20}, x:0, y:0, w:30, h:20};
+  // 가림을 그린 뒤 악보를 세로로 2배 늘린다.
+  const items = [{...source, h:400}, mask];
+  const {bytes}=await exportPdf([{items}], async()=>({bytes:raster.toBuffer('image/png'), mime:'image/png'}));
+  const pdf = await getDocument({data:bytes}).promise;
+  try {
+    const page = await pdf.getPage(1), ctx = createCanvas(596,842).getContext('2d');
+    await page.render({canvasContext:ctx,viewport:page.getViewport({scale:1})}).promise;
+    // 원본 (30,20)-(60,40)은 페이지 (160,180)-(220,260)에 놓인다. 경계의 보간 화소는 제외한다.
+    const covered = ctx.getImageData(162, 182, 56, 76).data;
+    assert.ok(!covered.some((value, i) => i % 4 === 0 && value < 128), '가림 아래에 검은 화소가 보인다');
+    assert.deepEqual([...ctx.getImageData(250, 400, 1, 1).data].slice(0, 3), [0, 0, 0]);
+  } finally {await pdf.loadingTask.destroy();}
+});
