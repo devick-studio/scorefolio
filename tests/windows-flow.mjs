@@ -236,20 +236,54 @@ try {
   await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('악보집 저장됨'));
   await btn('악보집 목록으로').click();
   await btn('주일 통합예배 열기').click();
-  // 저장 위치 대화상자에서 멈춰 두고 진행 중 상태와 메뉴 잠금을 확인한다.
+  // 저장 위치 대화상자에서 멈춰 두고 진행 중 상태와 모든 내보내기 진입점의 잠금을 확인한다.
   await app.evaluate(({dialog})=>{
     const choose=dialog.showSaveDialog;
     globalThis.exportGate=new Promise(resolve=>{globalThis.releaseExport=resolve;});
-    dialog.showSaveDialog=async(...args)=>{await globalThis.exportGate;dialog.showSaveDialog=choose;return choose(...args);};
+    dialog.showSaveDialog=async(owner,options)=>{
+      if(options.filters[0].extensions[0]==='pdf'){await globalThis.exportGate;dialog.showSaveDialog=choose;}
+      else if(globalThis.cancelBackup){globalThis.cancelBackup=false;return {canceled:true};}
+      return choose(owner,options);
+    };
   });
+  await win.evaluate(()=>{
+    const node=document.getElementById('status');
+    window.statusLog=[];
+    new MutationObserver(()=>window.statusLog.push(node.textContent)).observe(node,{childList:true,characterData:true,subtree:true});
+  });
+  const exportMenu=win.locator('#file-menu [data-command=export]');
   await command(win,'파일','PDF 내보내기');
   await win.waitForFunction(()=>document.getElementById('status').textContent==='PDF 만드는 중…');
-  assert.equal(await win.locator('#file-menu [data-command=export]').isDisabled(),true,'내보내기 중 파일 메뉴의 PDF 내보내기는 비활성화됩니다.');
+  assert.equal(await exportMenu.isDisabled(),true,'내보내기 중 파일 메뉴의 PDF 내보내기는 비활성화됩니다.');
+  await btn('악보집 미리보기').click();
+  const preview=win.getByRole('dialog');
+  assert.equal(await preview.getByRole('button',{name:'PDF 내보내기',exact:true}).isDisabled(),true,'미리보기의 PDF 내보내기도 잠급니다.');
+  await win.keyboard.press('Escape');await preview.waitFor({state:'hidden'});
+  // 다른 작업(취소한 백업)이 끝나도 진행 중인 내보내기의 문구와 잠금은 그대로다.
+  await app.evaluate(()=>{globalThis.cancelBackup=true;});
+  await command(win,'파일','백업 및 복원');
+  await btn('전체 라이브러리 백업').click();
+  await win.waitForFunction(()=>window.statusLog.includes('백업 중…')&&document.getElementById('status').textContent==='PDF 만드는 중…');
+  assert.equal(await win.locator('#status').evaluate(node=>node.classList.contains('busy')),true);
+  assert.equal(await exportMenu.isDisabled(),true);
+  assert.equal(await btn('전체 라이브러리 백업').isDisabled(),false);
+  await btn('닫기').click();
+  await btn('곡 라이브러리').click();await btn('곡 선택 input').click();
+  const versionPdf=win.locator('#library-view').getByRole('button',{name:'버전 PDF',exact:true});
+  assert.ok(await versionPdf.count()>0);
+  for(const control of await versionPdf.all())assert.equal(await control.isDisabled(),true,'라이브러리의 버전 PDF도 잠급니다.');
+  await btn('버전 작업').click();
+  assert.equal(await win.getByRole('menuitem',{name:'버전 PDF',exact:true}).isDisabled(),true);
+  await win.keyboard.press('Escape');
+  await btn('악보집').click();
   await app.evaluate(()=>globalThis.releaseExport());
   await win.waitForFunction(()=>document.getElementById('status').textContent.includes('PDF 내보내기 완료'));
-  assert.equal(await win.locator('#file-menu [data-command=export]').isDisabled(),false);
+  assert.ok((await win.evaluate(()=>window.statusLog)).some(text=>/^PDF 만드는 중… \d+ \/ 2쪽$/.test(text)),'다른 작업이 끝난 뒤에도 쪽 진행을 표시합니다.');
+  assert.equal(await exportMenu.isDisabled(),false);
   assert.equal((await PDFDocument.load(await fs.readFile(output))).getPageCount(),2);
-  await btn('곡 라이브러리').click();await btn('곡 선택 input').click();await btn('버전 작업').click();
+  await btn('곡 라이브러리').click();await btn('곡 선택 input').click();
+  for(const control of await versionPdf.all())assert.equal(await control.isDisabled(),false);
+  await btn('버전 작업').click();
   await win.getByRole('menuitem',{name:'버전 설정',exact:true}).click();
   await win.getByLabel('버전 이름').fill('첫 예배');await btn('변경 저장').click();
   await btn('버전 작업').click();await win.getByRole('menuitem',{name:'우선 버전 지정',exact:true}).click();

@@ -43,3 +43,13 @@ ui/editor.mjs의 mountEditor(host,{getAsset,onChange,onStatus})는 {show(page),f
 - 28.3 MB 원본 한 개를 사용한 실험에서 SQLite BLOB 가져오기는 128 ms, 외부 파일 스트리밍은 25 ms였다. 추가 최대 RSS는 약 85 MiB와 2 MiB였다. 첫 버전은 다중 파일 사이의 불일치 방지와 한 파일 백업을 우선한다. 매우 큰 악보집의 메모리 사용은 후속 측정 대상으로 남긴다.
 - 자동 코드 교체는 후속으로 둔다. 실제 벡터 악보와 19세기 스캔 악보의 서로 다른 위치에 정답 네 코드를 배치한 뒤 Tesseract 5.4.0 eng, PSM 11을 오프라인에서 실행했다. 원문과 기준 좌표 25 px 이내가 동시에 맞은 결과는 3/4(0.27초), 2/4(0.90초)였다. 가사·기호를 포함한 후보 토큰은 71·326개였다. 표본이 작아 일반 정확도를 추정할 수 없고, 수동 입력 대비 교정 시간 이득도 입증되지 않았다. 첫 버전은 입력한 코드의 계산을 제공한다.
 - 시험용 벡터 원본은 [Mutopia의 Amazing Grace](https://www.mutopiaproject.org/ftp/Traditional/amazing-mutopia/amazing-mutopia-a4.pdf), 스캔 원본은 [The New Jubilee Harp의 악보 53번](https://archive.org/details/harpor00bost/page/n40)이다. 시험 자료와 장치별 기록은 릴리스 산출물로 분리한다.
+
+## 작업 워커와 동시 실행 (2026-12-04)
+
+- PDF 내보내기·백업·복원은 메인 프로세스의 worker_threads 워커에서 실행한다. 200쪽 주석 PDF를 내보내는 동안 렌더러가 잰 `location()` 왕복 시간은 최대 2052 ms에서 0.8–1.6 ms로 줄었다. 앱을 종료하면 워커를 terminate하고, 남은 stage·임시 파일은 메인이 지운다.
+- 백업 워커는 앱의 쓰기 연결과 별도로 `DatabaseSync(dbPath,{readOnly:true,timeout:5000})` 연결을 열어 `VACUUM INTO`를 실행한다. 일반 연결도 검토했다. Node 26.13 실험에서 WAL 모드로 `wal_autocheckpoint=0`을 두고, 체크포인트하지 않은 행이 -wal(12392 B)에 있는 상태에서 읽기 전용 연결의 `VACUUM INTO`가 성공했다. 그 행은 사본에 들어 있었다. 열린 Store에 원본을 넣은 직후 백업하고 복원해 그 원본을 읽는 단위 테스트, 그리고 Electron 45(dev·패키지)의 백업·복원 GUI 검증도 통과했다. 쓰기 권한이 필요 없으므로 읽기 전용 연결을 쓴다.
+- 같은 종류의 작업은 하나만 실행하고, 두 번째 요청은 "이미 진행 중인 작업이 있습니다."로 거절한다. 백업과 복원은 같은 라이브러리 파일을 읽거나, 성공한 뒤 활성 연결을 바꾸므로 서로 거절한다. PDF 내보내기는 시작할 때 원본 바이트를 메인에서 복사해 넘기고 DB를 열지 않으므로 백업이나 복원과 함께 실행할 수 있다. 화면은 같은 규칙으로 메뉴와 버튼을 잠근다. 진행 문구는 작업별로 유지한다.
+- 패키지 빌드(`npm run dist -- --publish never`)의 `app.asar` 안에서 다음을 확인했다. `asarUnpack` 설정은 필요 없었다. 압축이 풀린 항목은 electron-builder가 자동으로 푼 `@napi-rs/canvas` 네이티브 모듈뿐이다.
+  - 워커 ESM(`app/worker.mjs`)을 불러온다.
+  - pdfjs 주석 렌더링이 실행된다.
+  - 글꼴 `readFile`로 출력 PDF에 NanumMyeongjo를 임베드한다.

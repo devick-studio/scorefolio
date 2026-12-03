@@ -1,4 +1,4 @@
-import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status} from './controls.mjs';
+import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status,lockCommand} from './controls.mjs';
 import {mountEditor} from './editor.mjs';
 import {enableArrowInput} from './arrow-input.mjs';
 import {pageHeaderBottom,renderPage} from './scene.mjs';
@@ -306,9 +306,10 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
       }
       menuTrigger=trigger;
       menu.setAttribute('aria-label',label);
-      menu.replaceChildren(...actions().map(([name,action,disabled,style])=>{
+      menu.replaceChildren(...actions().map(([name,action,disabled,style,command])=>{
         const item=button(name,()=>{closeMenu();return action();},style);
         item.setAttribute('role','menuitem');item.tabIndex=-1;item.disabled=Boolean(disabled);
+        if(command){item.dataset.command=command;lockCommand(item);}
         return item;
       }));
       trigger.focus({preventScroll:true});trigger.setAttribute('aria-expanded','true');
@@ -323,6 +324,12 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
       if(!event.defaultPrevented&&(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')))open(event);
     };
     return open;
+  }
+  // 셸의 PDF 내보내기 명령과 같이 잠기도록 data-command를 붙인다.
+  function exportButton(action) {
+    const control=button('버전 PDF',action);
+    control.dataset.command='export';lockCommand(control);
+    return control;
   }
   function workButton(label,menuLabel,actions) {
     const trigger=el('button','⋯','library-work-button');
@@ -482,7 +489,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     return [
       ['악보 편집',()=>editPages({api,song,a,source,versionSaved})],
       ['악보 미리보기',()=>preview(version),!version.pages.length],
-      ['버전 PDF',()=>exportPages(version.pages,song.title),!version.pages.length],
+      ['버전 PDF',()=>exportPages(version.pages,song.title),!version.pages.length,undefined,'export'],
       ['버전 설정',()=>manageVersion(song,a,source)],
       ['변경 이력',()=>versionHistory(song,a,source)],
       addAction(song,a,version),
@@ -504,7 +511,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
       group.append(el('strong',(a.versions.length-i)+(i===0?'번째 저장 · 현재':'번째 저장')),
         factsList([['버전 이름',i===0?a.label:v.entry.label],...versionFacts(v.entry,source.originalKey),['페이지',(v.summary?v.pageCount:v.pages.length)+'쪽']],api));
       const actions=row(button('미리보기',async()=>preview(await versionBody(v))),addButton(song,a,v),
-        button('버전 PDF',async()=>exportPages((await versionBody(v)).pages,song.title)));
+        exportButton(async()=>exportPages((await versionBody(v)).pages,song.title)));
       if(i>0)actions.append(button('이 상태 복원',()=>update(()=>api.restoreVersion(a.id,v.id))));
       group.append(actions);box.append(group);
     });
@@ -546,7 +553,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     info.append(factsList([...versionFacts(version.entry,source.originalKey),
       ['페이지',version.pages.length+'쪽'],['첫 장 송폼',version.pages[0]?.form]],api),row(addButton(song,a,version,true),
       button('악보 편집',()=>editPages({api,song,a,source,versionSaved})),
-      button('버전 PDF',()=>exportPages(version.pages,song.title))));
+      exportButton(()=>exportPages(version.pages,song.title))));
     body.append(info,thumb);detail.append(body);
     if(version.pages.length){
       inlinePreview={sheet,page:version.pages[0]};

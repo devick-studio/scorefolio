@@ -1,4 +1,4 @@
-import {$,button,dialog,el,pagePreviewKeys,row,status,svg} from './controls.mjs';
+import {$,button,dialog,el,pagePreviewKeys,row,status,svg,lockCommand} from './controls.mjs';
 import {dialogError,withDialogSave} from './version-settings.mjs';
 import {renderPage} from './scene.mjs';
 
@@ -31,6 +31,7 @@ export async function openBookPreview({pages,index,marginMm,getAsset,onExport}){
     try {await withDialogSave(box,onExport);}
     catch(error){feedback.textContent=error.message;}
   },'primary');
+  send.dataset.command='export';lockCommand(send);
 
   const thumbnailObserver=new IntersectionObserver(entries=>{
     for(const {target,isIntersecting} of entries){

@@ -5,7 +5,23 @@ export function el(tag,text,cls) {
   if(cls)node.className=cls;
   return node;
 }
-export function status(text,error=false) { $('status').textContent=text; $('status').classList.toggle('error',error); }
+// 진행 표시(busy)는 진행 문구에만 붙이므로 다른 상태 문구를 쓰면 뗀다.
+export function status(text,error=false) { $('status').textContent=text; $('status').classList.toggle('error',error); $('status').classList.remove('busy'); }
+// 실행 중인 명령. 같은 data-command를 가진 메뉴·버튼은 이 동안 비활성화한다.
+const busyCommands=new Set();
+export const isCommandBusy=command=>busyCommands.has(command);
+// 실행 중인 명령 때문에 잠근 버튼에만 표시를 남겨, 끝날 때 다른 이유로 비활성화된 버튼을 열지 않는다.
+export function lockCommand(control) {
+  if(!isCommandBusy(control.dataset.command)||control.disabled)return;
+  control.disabled=true;control.dataset.busyLock='';
+}
+export function setCommandBusy(command,busy) {
+  if(busy)busyCommands.add(command);else busyCommands.delete(command);
+  for(const control of document.querySelectorAll(`[data-command="${command}"]`)){
+    if(busy)lockCommand(control);
+    else if('busyLock' in control.dataset){delete control.dataset.busyLock;control.disabled=false;}
+  }
+}
 let pendingActions=0;
 export function isActionPending(){return pendingActions>0;}
 export function handle(fn) {
