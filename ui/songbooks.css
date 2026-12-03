@@ -52,7 +52,16 @@
 .book-folder-row[aria-pressed=true] { border-inline-start-color: var(--accent); background: var(--accent-surface); color: var(--accent-ink); }
 .book-folder-row[data-drop-target] { background: var(--accent-surface); outline: 2px dashed var(--accent); outline-offset: -3px; }
 .book-folder-row:focus-visible { outline-offset: -3px; }
-#book-folder-menu button:focus-visible { outline-offset: -2px; }
+.context-menu button:focus-visible { outline-offset: -2px; }
+.book-folder-item { position: relative; display: grid; }
+.book-folder-item .book-folder-row { padding-inline-end: 34px; }
+/* 선택한 폴더는 항상, 다른 폴더는 가리키거나 초점이 있을 때만 폴더 작업 단추를 보인다. */
+.book-folder-more {
+  position: absolute; inset-inline-end: 2px; inset-block: 0; margin-block: auto; display: none; place-items: center;
+  width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--muted);
+}
+.book-folder-item:is(:hover,:focus-within) .book-folder-more,.book-folder-row[aria-pressed=true] + .book-folder-more { display: grid; }
+.book-folder-more:hover,.book-folder-more[aria-expanded=true] { background: var(--hover); }
 .book-text-action { min-height: 32px; padding-inline: 6px; color: var(--muted); }
 .book-summary { gap: 12px; flex-wrap: wrap; min-height: 36px; margin: 8px 0 5px; }
 .book-summary h2 { margin: 0; font-size: 15px; }

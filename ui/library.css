@@ -35,10 +35,7 @@
 .library-song small,.library-trash-item small { font-size: 12px; color: var(--muted); font-weight: 400; }
 .library-song[aria-current=true] { background: var(--accent-surface); color: var(--accent-ink); border-inline-start-color: var(--accent); }
 .library-song:focus-visible { outline-offset: -3px; }
-.library-context-menu { max-width: calc(100dvw - 8px); max-height: calc(100dvh - 8px); overflow: auto; }
-.library-context-menu button { min-width: 0; overflow-wrap: anywhere; }
-.library-context-menu button:focus-visible { outline-offset: -2px; }
-.library-work-button { flex: none; min-width: 32px; min-height: 32px; padding: 0; border-color: transparent; background: transparent; font-size: 20px; line-height: 1; }
+.library-work-button { flex: none; display: grid; place-items: center; min-width: 32px; min-height: 32px; padding: 0; border-color: transparent; background: transparent; }
 .library-work-button[aria-expanded=true] { background: var(--hover); }
 .library-detail { display: flex; flex-direction: column; padding: 14px 16px; container: library-detail / inline-size; }
 .library-detail-heading,.library-arrangement-heading,.library-trash-item { display: flex; align-items: center; gap: 8px; }

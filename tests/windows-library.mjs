@@ -410,17 +410,12 @@ try {
   await btn('곡 목록으로').click();
   await btn('곡 선택 기쁨의 노래').click();
   await btn('곡 작업').click();await action('곡 휴지통으로').click();await btn('휴지통').click();
-  let confirmations=0;
-  win.on('dialog',async dialog=>{
-    confirmations++;
-    if(confirmations===1)await dialog.dismiss();
-    else await dialog.accept();
-  });
   await btn('영구 삭제').click();
+  await win.getByRole('dialog',{name:'「기쁨의 노래」을(를) 영구 삭제할까요?',exact:true}).getByRole('button',{name:'취소',exact:true}).click();
   assert.equal(await btn('영구 삭제').count(),1);
   await btn('휴지통 비우기').click();
+  await win.getByRole('dialog',{name:'휴지통을 비울까요?',exact:true}).getByRole('button',{name:'휴지통 비우기',exact:true}).click();
   await win.getByText('휴지통이 비어 있습니다.',{exact:true}).waitFor();
-  assert.equal(confirmations,2);
   assert.deepEqual((await state()).catalog.songs.map(song=>song.title),['쁨의']);
   assert.equal((await state()).draft.title,draft.title);
   assert.deepEqual(await win.evaluate(id=>window.folio.service(id),history.id),history);

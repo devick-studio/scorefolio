@@ -1,4 +1,4 @@
-import {$,button,el,handle} from './controls.mjs';
+import {$,button,el,handle,moveMenuFocus,placeMenu} from './controls.mjs';
 
 export function mountWorkspace() {
   const workspace=$('workspace'),outline=$('workspace-outline'),inspector=$('workspace-inspector');
@@ -196,8 +196,7 @@ export function mountCommands({commands,edit,canEdit,setTheme}) {
     for(const item of menu.querySelectorAll('[data-edit]'))item.disabled=!canEdit(item.dataset.edit,lastTarget);
     menu.showPopover({source:launcher});
     const b=launcher.getBoundingClientRect();
-    menu.style.left=Math.max(4,Math.min(b.left,innerWidth-menu.offsetWidth-4))+'px';
-    menu.style.top=b.bottom+'px';
+    placeMenu(menu,b.left,b.bottom);
     launcher.setAttribute('aria-expanded','true');
     active=menu;
     const focusable=items(menu);
@@ -221,13 +220,11 @@ export function mountCommands({commands,edit,canEdit,setTheme}) {
       launcher.setAttribute('aria-expanded','false');
     });
     menu.onkeydown=e=>{
-      if(e.key==='Escape'){
+      // 공용 컨텍스트 메뉴와 같이 Esc·Tab은 메뉴를 닫고 메뉴를 열기 전 위치로 돌아간다.
+      if(e.key==='Escape'||e.key==='Tab'){
         e.preventDefault();menu.hidePopover();focusBack();return;
       }
-      if(e.key==='Tab'){menu.hidePopover();return;}
-      const all=items(menu),i=all.indexOf(document.activeElement);
-      const next={ArrowDown:(i+1)%all.length,ArrowUp:(i-1+all.length)%all.length,Home:0,End:all.length-1}[e.key];
-      if(next!==undefined){e.preventDefault();all[next]?.focus();}
+      if(moveMenuFocus(menu,e))return;
       if(['ArrowLeft','ArrowRight'].includes(e.key)){
         const available=launchers.filter(n=>!n.disabled);
         const pos=available.indexOf(launcher),dir=e.key==='ArrowRight'?1:-1;

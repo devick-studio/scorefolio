@@ -28,6 +28,8 @@
   --focus: #486a91;
   --primary-ink: #fff;
   --error: #a92d36;
+  --danger: var(--error);
+  --danger-ink: #fff;
   --control-radius: 4px;
   --dialog-radius: 8px;
   color-scheme: light;
@@ -50,6 +52,7 @@
   --focus: #b2c7e0;
   --primary-ink: #182332;
   --error: #f4a7aa;
+  --danger-ink: #24272b;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -72,6 +75,10 @@ input[type=checkbox] { accent-color: var(--accent); }
 button:disabled { opacity: .45; cursor: default; }
 .primary { background: var(--accent); color: var(--primary-ink); border-color: var(--accent); }
 .primary:hover:enabled { background: var(--accent-hover); }
+/* 되돌릴 수 없는 동작에만 쓰는 채운 위험 버튼. */
+button.danger-fill { background: var(--danger); color: var(--danger-ink); border-color: var(--danger); }
+button.danger-fill:hover:enabled { background: color-mix(in srgb, var(--danger) 84%, var(--ink)); border-color: color-mix(in srgb, var(--danger) 84%, var(--ink)); }
+.more-icon { display: block; flex: none; }
 
 main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 header { min-height: 76px; padding: 12px 25px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); background: var(--paper); }
@@ -149,6 +156,9 @@ footer { background: var(--hover); border-top: 1px solid var(--line); padding: 5
 dialog { width: min(660px,90vw); max-height: 85vh; border: 1px solid var(--control-line); border-radius: 12px; padding: 20px; color: inherit; background: var(--paper); }
 dialog::backdrop { background: #161c2580; }
 dialog h2 { margin: 0 0 14px; }
+.confirm-dialog { width: min(440px,90vw); border-radius: var(--dialog-radius); }
+.confirm-dialog p { margin: 0; overflow-wrap: anywhere; }
+.confirm-dialog .confirm-actions { justify-content: flex-end; margin-top: 20px; }
 dialog .field { margin-bottom: 9px; }
 dialog .row { margin-top: 8px; }
 .header-style-group { margin: 8px 0 15px; min-width: 0; padding: 5px 12px; border: 1px solid var(--line); border-radius: 5px; }

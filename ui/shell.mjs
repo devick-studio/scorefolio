@@ -84,7 +84,6 @@ async function refresh({importedLibrary}={}){
     if(importedLibrary)library.imported(importedLibrary);
     else library.draw();
   }
-  if(editingService)entryList.refreshVersions();
 }
 function syncSaveControls(){
   const busy=session.busy;
@@ -800,7 +799,7 @@ function chooseVersion(entry){
     const liveSong=listing.songs.find(item=>item.id===song.id&&!item.deleted);
     const group=liveSong&&arrangementsFor(liveSong).find(item=>item.headVersionId===versionId);
     if(!group||doc!==target||target===session.discarding||!doc.entries.includes(entry)||entry.songId!==song.id){
-      if(doc===target){catalog.songs=listing.songs;entryList.refreshVersions();}
+      if(doc===target)catalog.songs=listing.songs;
       throw new Error('곡 또는 버전이 변경됐습니다. 버전 선택을 다시 열어 주세요.');
     }
     if(entry.versionId===versionId)return;

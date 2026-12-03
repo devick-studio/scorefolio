@@ -67,6 +67,136 @@ export function pagePreviewKeys(box,previous,next){
 export function row(...children){const r=el('div',null,'row');r.append(...children);return r;}
 export function tags(text){return [...new Set(text.split(',').map(x=>x.trim()).filter(Boolean))];}
 export function svg(){return document.createElementNS('http://www.w3.org/2000/svg','svg');}
+// 모든 더보기 버튼이 쓰는 16px 가로 점 세 개 아이콘.
+export function moreIcon(){
+  const node=svg();
+  node.setAttribute('viewBox','0 0 16 16');node.setAttribute('width','16');node.setAttribute('height','16');
+  node.setAttribute('aria-hidden','true');node.classList.add('more-icon');
+  for(const cx of [3,8,13]){
+    const dot=document.createElementNS(node.namespaceURI,'circle');
+    dot.setAttribute('cx',String(cx));dot.setAttribute('cy','8');dot.setAttribute('r','1.5');dot.setAttribute('fill','currentColor');
+    node.append(dot);
+  }
+  return node;
+}
+
+// 위험 동작 확인. #modal 위에도 겹쳐 열 수 있도록 별도 dialog를 쓰고, 새 확인이 오면 이전 확인은 취소로 끝낸다.
+let confirmState;
+function confirmElement(){
+  let node=document.getElementById('confirm-modal');
+  if(node)return node;
+  node=el('dialog',null,'confirm-dialog');
+  node.id='confirm-modal';node.setAttribute('aria-labelledby','confirm-heading');
+  node.addEventListener('close',()=>{const state=confirmState;confirmState=null;state?.resolve(state.accepted);});
+  document.body.append(node);
+  return node;
+}
+export function confirmDialog({title,message,confirm,cancel='취소',danger=false}){
+  const node=confirmElement(),state={accepted:false};
+  const result=new Promise(resolve=>{state.resolve=resolve;});
+  confirmState?.resolve(false);
+  confirmState=state;
+  const heading=el('h2',title);heading.id='confirm-heading';
+  const dismiss=button(cancel,()=>node.close());
+  const accept=button(confirm,()=>{state.accepted=true;node.close();},danger?'danger-fill':'primary');
+  const actions=row(dismiss,accept);actions.classList.add('confirm-actions');
+  node.replaceChildren(heading,el('p',message),actions);
+  if(!node.open)node.showModal();
+  dismiss.focus();
+  return result;
+}
+
+// 메뉴 안의 화살표·Home·End 이동. 숨김·비활성 항목은 건너뛴다.
+export function moveMenuFocus(menu,event){
+  const items=[...menu.querySelectorAll('button')].filter(item=>!item.hidden&&!item.disabled);
+  const index=items.indexOf(document.activeElement);
+  const next={ArrowDown:(index+1)%items.length,ArrowUp:(index+items.length-1)%items.length,Home:0,End:items.length-1}[event.key];
+  if(next===undefined)return false;
+  event.preventDefault();items[next]?.focus();
+  return true;
+}
+export function placeMenu(menu,x,y){
+  menu.style.left=Math.max(4,Math.min(x,innerWidth-menu.offsetWidth-4))+'px';
+  menu.style.top=Math.max(4,Math.min(y,innerHeight-menu.offsetHeight-4))+'px';
+}
+// 공용 컨텍스트 메뉴. 한 번에 하나만 열리고, 항목 실행·Esc·Tab으로 닫으면 returnFocus로 초점을 돌린다.
+// submenu가 있는 항목은 → 또는 클릭으로 하위 목록을 열고, 하위 목록에서 ←·Esc는 상위 목록으로 돌아간다.
+let contextMenu,menuState;
+function contextMenuElement(){
+  if(contextMenu)return contextMenu;
+  contextMenu=el('div',null,'entry-menu context-menu');
+  contextMenu.id='context-menu';contextMenu.popover='auto';contextMenu.setAttribute('role','menu');
+  contextMenu.addEventListener('beforetoggle',event=>{
+    if(event.newState!=='closed'||!menuState)return;
+    if(menuState.anchor.hasAttribute('aria-expanded'))menuState.anchor.setAttribute('aria-expanded','false');
+    menuState=null;
+  });
+  contextMenu.addEventListener('keydown',event=>{
+    const state=menuState;
+    if(!state||event.isComposing||event.keyCode===229||event.ctrlKey||event.altKey||event.metaKey)return;
+    if(state.parent&&(event.key==='Escape'||event.key==='ArrowLeft')){event.preventDefault();showMenuLevel(state.parent);return;}
+    if(event.key==='Escape'||event.key==='Tab'){event.preventDefault();closeContextMenu();return;}
+    if(event.key==='ArrowRight'){
+      const item=state.items[[...contextMenu.children].indexOf(event.target)];
+      if(item?.submenu&&!item.disabled){event.preventDefault();openSubmenu(item);}
+      return;
+    }
+    moveMenuFocus(contextMenu,event);
+  });
+  document.body.append(contextMenu);
+  return contextMenu;
+}
+function closeContextMenu(){
+  const target=menuState?.returnFocus;
+  contextMenu.hidePopover();
+  if(target?.isConnected)target.focus({preventScroll:true});
+}
+// level: {items,label,parent,focusIndex}. parent가 있으면 하위 목록이다.
+function showMenuLevel(level){
+  menuState.items=level.items;menuState.parent=level.parent;
+  contextMenu.setAttribute('aria-label',level.label??'');
+  contextMenu.replaceChildren(...level.items.map(item=>{
+    const node=button(item.label,()=>{
+      if(item.back)return showMenuLevel(menuState.parent);
+      if(item.submenu)return openSubmenu(item);
+      closeContextMenu();
+      return item.action();
+    },item.style);
+    node.setAttribute('role','menuitem');node.tabIndex=-1;
+    node.disabled=Boolean(item.disabled);node.hidden=Boolean(item.hidden);
+    if(item.submenu||item.haspopup)node.setAttribute('aria-haspopup',item.submenu?'menu':item.haspopup);
+    if(item.command){node.dataset.command=item.command;lockCommand(node);}
+    return node;
+  }));
+  placeMenu(contextMenu,menuState.x,menuState.y);
+  const nodes=[...contextMenu.children];
+  (nodes[level.focusIndex]??nodes.find(node=>!node.hidden&&!node.disabled))?.focus();
+}
+// 하위 목록 첫 줄은 '뒤로'이고, 상위 목록으로 돌아가면 하위 목록을 연 항목에 초점을 둔다.
+function openSubmenu(item){
+  const parent={items:menuState.items,label:contextMenu.getAttribute('aria-label'),parent:null,focusIndex:menuState.items.indexOf(item)};
+  const {label,items}=item.submenu();
+  showMenuLevel({items:[{label:'뒤로',back:true},...items],label,parent,focusIndex:1});
+}
+// 목록을 다시 그려 호출 위치가 바뀌면 그 안에서 연 메뉴를 닫는다.
+export function hideContextMenu(container){
+  if(!contextMenu?.matches(':popover-open')||!container.contains(menuState?.anchor))return;
+  contextMenu.hidePopover();
+}
+export function createContextMenu(anchor,items,{returnFocus=anchor,label,event}={}){
+  const menu=contextMenuElement();
+  if(menu.matches(':popover-open')){
+    // 열린 메뉴의 단추를 다시 누르면 메뉴를 닫기만 한다.
+    if(menuState?.anchor===anchor&&event?.type==='click'){closeContextMenu();return;}
+    menu.hidePopover();
+  }
+  const box=anchor.getBoundingClientRect(),point=event?.type==='contextmenu'&&event.button===2;
+  menuState={anchor,returnFocus,x:point?event.clientX:box.left,y:point?event.clientY:box.bottom};
+  returnFocus.focus({preventScroll:true});
+  if(anchor.hasAttribute('aria-haspopup')){anchor.setAttribute('aria-controls',menu.id);anchor.setAttribute('aria-expanded','true');}
+  menu.showPopover({source:anchor});
+  showMenuLevel({items,label,parent:null});
+}
 
 export function finishOutsideAppMenu(event,finish){
   const inMenu=node=>node instanceof Element&&Boolean(node.closest('#app-menu [data-menu],#app-menu .app-commands'));

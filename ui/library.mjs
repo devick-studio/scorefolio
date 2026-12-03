@@ -1,4 +1,4 @@
-import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status,lockCommand} from './controls.mjs';
+import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status,lockCommand,createContextMenu,hideContextMenu,moreIcon,confirmDialog} from './controls.mjs';
 import {mountEditor} from './editor.mjs';
 import {enableArrowInput} from './arrow-input.mjs';
 import {assetReader,pageHeaderBottom,renderPage} from './scene.mjs';
@@ -267,57 +267,20 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
   const importFiles=button('파일 가져오기',()=>importSong(),'primary');
   const back=button('곡 목록으로',()=>{inTrash=false;draw();openTrash.focus();});
   const clear=button('휴지통 비우기',async()=>{
-    if(confirm('휴지통에 있는 모든 항목을 영구 삭제할까요? 저장한 악보집과 초안은 보존됩니다.')) {
+    if(await confirmDialog({title:'휴지통을 비울까요?',confirm:'휴지통 비우기',danger:true,
+      message:'휴지통에 있는 모든 곡과 버전을 영구 삭제합니다. 삭제한 뒤에는 되돌릴 수 없습니다. 저장한 악보집과 초안은 보존됩니다.'})) {
       await api.emptyTrash();await refreshTrash('휴지통을 비웠습니다.');
     }
   },'danger');
   const content=el('div',null,'library-layout');content.append(scope);
-  const menu=el('div',null,'entry-menu library-context-menu');
-  menu.id='library-context-menu';menu.popover='auto';menu.setAttribute('role','menu');
-  root.replaceChildren(toolbar,content,menu);
-  let menuTrigger;
-  function closeMenu(){
-    const trigger=menuTrigger;
-    menu.hidePopover();trigger?.focus({preventScroll:true});
-  }
-  menu.addEventListener('beforetoggle',event=>{
-    if(event.newState!=='closed')return;
-    menuTrigger?.setAttribute('aria-expanded','false');menuTrigger=null;
-  });
-  menu.onkeydown=event=>{
-    if(event.key==='Escape'||event.key==='Tab'){
-      if(event.key==='Escape')event.preventDefault();
-      closeMenu();return;
-    }
-    const items=[...menu.querySelectorAll('button:enabled')],index=items.indexOf(document.activeElement);
-    const next={ArrowDown:(index+1)%items.length,ArrowUp:(index+items.length-1)%items.length,Home:0,End:items.length-1}[event.key];
-    if(next!==undefined){event.preventDefault();items[next]?.focus();}
-  };
+  root.replaceChildren(toolbar,content);
   function contextActions(trigger,label,actions){
     trigger.setAttribute('aria-haspopup','menu');
-    trigger.setAttribute('aria-controls',menu.id);
     trigger.setAttribute('aria-expanded','false');
     trigger.setAttribute('aria-keyshortcuts','Shift+F10');
     function open(event){
       event.preventDefault();
-      if(menu.matches(':popover-open')){
-        if(menuTrigger===trigger&&event.type==='click'){closeMenu();return;}
-        menu.hidePopover();
-      }
-      menuTrigger=trigger;
-      menu.setAttribute('aria-label',label);
-      menu.replaceChildren(...actions().map(([name,action,disabled,style,command])=>{
-        const item=button(name,()=>{closeMenu();return action();},style);
-        item.setAttribute('role','menuitem');item.tabIndex=-1;item.disabled=Boolean(disabled);
-        if(command){item.dataset.command=command;lockCommand(item);}
-        return item;
-      }));
-      trigger.focus({preventScroll:true});trigger.setAttribute('aria-expanded','true');
-      menu.showPopover({source:trigger});
-      const anchor=trigger.getBoundingClientRect(),point=event.type==='contextmenu'&&event.button===2;
-      menu.style.left=Math.max(4,Math.min(point?event.clientX:anchor.left,innerWidth-menu.offsetWidth-4))+'px';
-      menu.style.top=Math.max(4,Math.min(point?event.clientY:anchor.bottom,innerHeight-menu.offsetHeight-4))+'px';
-      menu.querySelector('button:enabled')?.focus();
+      createContextMenu(trigger,actions().map(([name,action,disabled,style,command])=>({label:name,action,disabled,style,command})),{label,event});
     }
     trigger.oncontextmenu=open;
     trigger.onkeydown=event=>{
@@ -332,8 +295,8 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     return control;
   }
   function workButton(label,menuLabel,actions) {
-    const trigger=el('button','⋯','library-work-button');
-    trigger.type='button';trigger.title=label;trigger.setAttribute('aria-label',label);
+    const trigger=el('button',null,'library-work-button');
+    trigger.type='button';trigger.append(moreIcon());trigger.title=label;trigger.setAttribute('aria-label',label);
     trigger.onclick=contextActions(trigger,menuLabel,actions);
     return trigger;
   }
@@ -601,7 +564,8 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
       const line=el('div',null,'library-trash-item'),label=el('div');
       label.append(el('strong',title),el('small',context));
       const purge=button('영구 삭제',async()=>{
-        if(confirm('「'+title+'」을(를) 영구 삭제할까요? 저장한 악보집과 초안은 보존됩니다.')) {
+        if(await confirmDialog({title:'「'+title+'」을(를) 영구 삭제할까요?',confirm:'영구 삭제',danger:true,
+          message:'삭제한 뒤에는 되돌릴 수 없습니다. 저장한 악보집과 초안은 보존됩니다.'})) {
           await api.purgeTrash(target);await refreshTrash('휴지통에서 영구 삭제했습니다.');
         }
       },'danger');
@@ -621,7 +585,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     if(!count)trash.append(el('p','휴지통이 비어 있습니다.','muted'));
   }
   function draw() {
-    if(menu.matches(':popover-open'))menu.hidePopover();
+    hideContextMenu(root);
     if(inlinePreview){
       previewResize.unobserve(inlinePreview.sheet);
       inlinePreview=null;
