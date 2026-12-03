@@ -26,10 +26,15 @@ async function reloadDuringFirstLoad(name,reload) {
     const win=await app.firstWindow();
     win.setDefaultTimeout(15000);
     assert.equal(await isLoading(app),true,name+': 첫 로드가 이미 끝나 시험 조건이 성립하지 않습니다.');
+    await app.evaluate(({BrowserWindow})=>{
+      globalThis.__finished=0;
+      BrowserWindow.getAllWindows()[0].webContents.on('did-finish-load',()=>{globalThis.__finished++;});
+    });
     await reload(win);
     await win.locator('#status').filter({hasText:'준비됨'}).waitFor();
     await new Promise(r=>setTimeout(r,500));
     assert.deepEqual(await recorded(app),[],name+': 시작 오류가 기록되었습니다.');
+    assert.ok(await app.evaluate(()=>globalThis.__finished)>=1,name+': 화면 로드가 완료되지 않았습니다.');
     console.log('통과:',name);
   } finally {await app.close().catch(()=>{});}
 }

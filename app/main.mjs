@@ -163,13 +163,22 @@ async function start() {
   });
   // 화면을 다시 읽거나 렌더러가 중단되면 진행 중이던 닫기 요청에 답할 수 없으므로 새 요청을 받는다.
   for(const name of ['did-start-loading','render-process-gone']) windowRef.webContents.on(name,resetCloseRequest);
-  // 첫 로드가 끝나기 전에 다시 읽기 등 새 탐색이 시작되면 첫 로드는 오류 코드(-2, -3 등)와 무관하게 거부되지만 새 탐색이 화면을 띄운다.
-  // 첫 탐색의 시작 이벤트가 loadURL 호출 이후 비동기로 올 수 있어 시각 대신 횟수로 판정하며, 2회 이상이면 대체된 것으로 보고 거부를 무시한다.
-  // 다른 탐색 없이 실패한 로드는 기존처럼 시작 오류로 처리한다.
-  let navigations=0;
-  windowRef.webContents.on('did-start-navigation',details=>{if(details.isMainFrame && !details.isSameDocument) navigations++;});
+  // 첫 로드의 loadURL 거부는 코드(-2, -3 등)와 발생 순서가 탐색 시점에 좌우되어 그 자체로는 시작 실패를 뜻하지 않는다.
+  // 첫 로드가 끝나기 전에 다시 읽기가 일어나도 새 탐색이 화면을 띄우므로, 주 프레임의 did-fail-load가 중단(-3)이 아닌 실제 오류로
+  // 보고되었고 index.html에 대한 다른 탐색이 시작되지 않은 경우에만 시작 오류로 처리한다. 판정에 필요한 이벤트는 거부보다 먼저 도착한다.
+  let realFailure=false,navigations=0;
+  const onFail=(_event,code,_description,_url,isMainFrame)=>{if(isMainFrame && code!==-3) realFailure=true;};
+  const onStart=details=>{if(details.isMainFrame && !details.isSameDocument && details.url===origin+'/ui/index.html') navigations++;};
+  windowRef.webContents.on('did-fail-load',onFail);
+  windowRef.webContents.on('did-start-navigation',onStart);
   try {await windowRef.loadURL(origin+'/ui/index.html');}
-  catch(err) {if(navigations<2) throw err;}
+  catch(err) {if(realFailure && navigations<2) throw err;}
+  finally {
+    if(!windowRef.isDestroyed()) {
+      windowRef.webContents.off('did-fail-load',onFail);
+      windowRef.webContents.off('did-start-navigation',onStart);
+    }
+  }
   if(updater) {
     void updates.checkUpdate();
     setInterval(updates.checkUpdate,6*60*60*1000).unref();
