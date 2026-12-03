@@ -16,6 +16,7 @@ const moduleUrl = new URL('../domain/store.mjs', import.meta.url);
 const canvas = createCanvas(110,220);
 const png = Uint8Array.from(canvas.toBuffer('image/png'));
 const jpeg = Uint8Array.from(canvas.toBuffer('image/jpeg'));
+const image = width => Uint8Array.from(createCanvas(width,220).toBuffer('image/png'));
 
 function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), 'scorefolio-store-'));
@@ -510,6 +511,9 @@ for(const kind of ['표지','독립 초안']){
     const extra=store.putAsset(jpeg,'image/jpeg','insert').id;
     const score={...doc.pages[0].items[0],assetId:extra};
     delete score.entryId;
+    const control=store.putAsset(image(120),'image/png','control').id;
+    store.saveService({id:'control',entries:[],pages:[{id:'control-page',items:[{...score,assetId:control}]}]});
+    store.cancelImport('control');
     const page={id:'page',items:[score]};
     if(kind==='표지')page.kind='cover';
     const independent={id:'book',entries:[],pages:[page]};
@@ -526,6 +530,7 @@ for(const kind of ['표지','독립 초안']){
     store.saveDraft({...independent,pages:[]});
     assert.throws(()=>store.asset(extra),/원본/);
     assert.throws(()=>store.asset(assetId),/원본/);
+    assert.deepEqual(store.asset(control).bytes,image(120));
     const backup=join(dir,'empty.sqlite');
     store.backup(backup);
     const db=new DatabaseSync(backup,{readOnly:true});
@@ -1471,4 +1476,49 @@ test('list는 이력 버전의 페이지를 포함하지 않고 version(id)로 �
   assert.deepEqual(previous,{id:'v1',sequence:1,entry:doc.entries[0],pageCount:1,summary:true});
   assert.deepEqual(store.version('v1'),{id:'v1',entry:doc.entries[0],pages:doc.pages});
   assert.equal(store.version('없는 버전'),null);
+});
+
+test('악보집 저장으로 만든 현재 버전을 같은 내용으로 업데이트하면 새 버전을 만들지 않는다',t=>{
+  const {store,doc}=setup(t);
+  const saved=store.saveService(doc);
+  const versions=()=>store.list().songs[0].arrangements[0].versions;
+  for(let i=0;i<3;i++){
+    const updated=store.saveVersion(saved,'e1');
+    assert.equal(updated.entries[0].versionId,'v1');
+    assert.equal(updated.entries[0].keyExplicit,true);
+  }
+  assert.equal(versions().length,1);
+  const changed=structuredClone(saved);
+  changed.entries[0].key='E';
+  store.saveVersion(changed,'e1');
+  assert.deepEqual(versions().map(v=>v.entry.key),['E','D']);
+});
+
+test('재시작 일괄 회수는 초안 페이지·휴지통·이전 버전 연결이 참조하는 원본을 남긴다',t=>{
+  const {store,doc}=setup(t);
+  const [draftOnly,trashedVersion,trashedSource,entryOnly,orphan]=[120,130,140,150,160]
+    .map(width=>store.putAsset(image(width),'image/png','hold-'+width).id);
+  const book=(name,assetId)=>{
+    const copy=structuredClone(doc);
+    copy.id='w-'+name;
+    Object.assign(copy.entries[0],{songId:'s-'+name,arrangementId:'a-'+name,versionId:'v-'+name,title:name,assetId});
+    copy.pages[0].items[0].assetId=assetId;
+    return copy;
+  };
+  for(const [name,assetId] of [['version',trashedVersion],['source',trashedSource]]){
+    store.saveService(book(name,assetId));
+    store.deleteService('w-'+name);
+  }
+  store.updateArrangement('a-version',{deleted:true});
+  store.updateSource('s-source',trashedSource,{deleted:true});
+  store.saveService({...book('entry',entryOnly),pages:[]});
+  store.updateSong('s-entry',{deleted:true});
+  store.purgeTrash({kind:'song',songId:'s-entry'});
+  const score={...doc.pages[0].items[0],assetId:draftOnly};
+  delete score.entryId;
+  store.saveDraft({id:'draft',entries:[],pages:[{id:'page',items:[score]}]});
+
+  store.recoverImports();
+  for(const id of [draftOnly,trashedVersion,trashedSource,entryOnly])assert.ok(store.asset(id).bytes.length,id);
+  assert.throws(()=>store.asset(orphan),/원본을 찾을 수 없습니다/);
 });

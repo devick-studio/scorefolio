@@ -82,10 +82,13 @@ function checkSchema(db, version) {
   }
 }
 
-function sameVersion(stored, entry, pages) {
+function sameVersion(stored, entry, pages, originalKey) {
   // 저장할 때마다 새로 정하는 versionId와 버전에 보관하지 않는 transition은 비교하지 않는다.
-  const content = ({versionId, transition, ...rest}, versionPages) => JSON.parse(JSON.stringify([rest, versionPages]));
-  return isDeepStrictEqual(content(stored.entry, stored.pages), content(entry, pages));
+  // 악보집 저장으로 만든 버전에는 keyExplicit이 없으므로 키는 실제로 쓰는 값으로 비교한다.
+  const content = ({versionId, transition, keyExplicit, ...rest}, key, versionPages) =>
+    JSON.parse(JSON.stringify([{...rest, key}, versionPages]));
+  return isDeepStrictEqual(content(stored.entry, versionKey(stored.entry, originalKey), stored.pages),
+    content(entry, versionKey(entry, originalKey), pages));
 }
 
 function checkAssetMime(bytes, mime) {
@@ -413,21 +416,11 @@ export class Store {
       this.#deferredAssets.add(id);
       return;
     }
-    this.#db.prepare(`DELETE FROM assets WHERE id=?
-      AND (EXISTS(SELECT 1 FROM retired_versions WHERE asset_id=assets.id)
-        OR EXISTS(SELECT 1 FROM retired_score_assets WHERE asset_id=assets.id))
-      AND NOT EXISTS(SELECT 1 FROM sources WHERE asset_id=assets.id)
-      AND NOT EXISTS(SELECT 1 FROM pending_imports WHERE asset_id=assets.id)
-      AND NOT EXISTS(SELECT 1 FROM services,json_each(services.document,'$.entries') e WHERE e.value->>'$.assetId'=assets.id)
-      AND NOT EXISTS(SELECT 1 FROM draft,json_each(draft.document,'$.entries') e WHERE e.value->>'$.assetId'=assets.id)
-      AND NOT EXISTS(SELECT 1 FROM
-        (SELECT document FROM versions UNION ALL SELECT document FROM services UNION ALL SELECT document FROM draft) d,
-        json_each(d.document,'$.pages') p, json_each(p.value,'$.items') i
-        WHERE i.value->>'$.kind'='score' AND i.value->>'$.assetId'=assets.id)`).run(id);
+    this.#collectAssets([id]);
   }
 
   #referencedAssets() {
-    // #collectRetiredAsset과 같은 참조 조건을 트랜잭션에서 한 번만 계산한다.
+    // 원본 삭제 여부를 정하는 참조 조건은 referencedAssets 한 곳에만 둔다.
     return new Set(this.#db.prepare(referencedAssets).all().map(row => row.id));
   }
 
@@ -554,9 +547,10 @@ export class Store {
       if (!owner?.active || song?.id!==entry.songId || head?.id!==entry.versionId) {
         throw new Error('현재 연결된 최신 버전만 업데이트할 수 있습니다. 새 버전으로 저장해 주세요.');
       }
-      if (sameVersion(readVersion(head),{...entry,keyExplicit:true},pages)) return;
-      entry.versionId=randomUUID();
       entry.keyExplicit=true;
+      const source=this.#db.prepare('SELECT original_key FROM sources WHERE song_id=? AND asset_id=?').get(entry.songId,entry.assetId);
+      if (sameVersion(readVersion(head),entry,pages,source?.original_key)) return;
+      entry.versionId=randomUUID();
       this.#db.prepare('UPDATE arrangements SET label=? WHERE id=?').run(entry.label??'',entry.arrangementId);
       this.#insertVersion(entry,pages);
       return;
