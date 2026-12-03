@@ -399,6 +399,22 @@ Task 4가 의존하는 세션 분리는 Task 4 안에서 먼저 수행한다.
 - [ ] **Step 4:** `npm test`를 실행하고, 밝은·어두운 테마의 편집기 옵션 막대(형광펜·펜·텍스트)와 열린 색상표를 125% 배율로 캡처해 보고서에 첨부한다.
 - [ ] **Step 5:** 커밋 `style(editor): 색상 팔레트 선택 표시를 색 위 체크와 강조 링으로 개선`
 
+### Task 20: 첫 화면 로드가 대체될 때 시작 오류로 종료하지 않기
+
+2026-12-04 사용자 보고("ScoreFolio 시작 오류: ERR_FAILED (-2) loading 'scorefolio://local/ui/index.html'"이 테스트 중 반복)로 추가했다. 원인: `app/main.mjs`의 `start()`가 마지막에 `await windowRef.loadURL(...)`을 기다리고, 그 거부가 `whenReady().then(start).catch`로 가서 `dialog.showErrorBox`(메인 스레드를 막는 모달)와 `app.quit()`을 실행한다. 첫 로드가 끝나기 전에 다시 읽기(Playwright `reload`, 렌더러 `location.reload()` — 시작 실패 화면의 [다시 시도]·[백업에서 복원]도 같은 경로)가 일어나면 첫 로드가 `ERR_ABORTED (-3)` 또는 `ERR_FAILED (-2)`로 거부되어, 새 탐색이 화면을 정상으로 띄웠는데도 시작 오류를 띄우고 종료한다(컨트롤러 재현 3/3).
+
+**Files:** `app/main.mjs`, 새 `tests/windows-startup-load.mjs`
+
+- [ ] **Step 1: 실패 GUI 테스트** `tests/windows-startup-load.mjs`(env에 `SCOREFOLIO_DATA_DIR` 임시 폴더, `SCOREFOLIO_TEST_ALLOW_QUIT:'1'`).
+  - 시작 직후 `app.evaluate`로 `dialog.showErrorBox`를 기록용 함수로 바꾼다(실제 모달을 띄우지 않음).
+  - (a) `firstWindow()` 직후 `webContents.isLoading()`이 참인 동안 `win.evaluate(()=>location.reload())`를 호출해도 앱이 살아 있고 `#status`가 "준비됨"이 되며 기록된 시작 오류가 없다.
+  - (b) Playwright `win.reload()`로도 같다.
+  - (c) 진짜 로드 실패는 여전히 시작 오류다: 첫 로드의 프로토콜 응답이 실패하고 다른 탐색이 없으면 `showErrorBox`가 "ScoreFolio 시작 오류"로 한 번 호출된다. 실패를 만드는 방법은 구현자가 정하고 보고서에 적는다(예: 시험용 환경 변수 없이 `protocol.handle`을 우회하기 어렵다면 `webContents.loadURL`을 시작 전에 감싸는 방식 대신 실제로 존재하지 않는 문서를 요청하게 만드는 방법을 찾는다). 앱 코드에 시험 전용 분기를 넣지 않는다.
+- [ ] **Step 2:** `node tests/windows-startup-load.mjs`로 (a)가 실패하는지 확인한다.
+- [ ] **Step 3:** `start()`에서 첫 로드 결과를 시작 성공 조건에서 분리한다. 첫 로드가 거부되었을 때 그 뒤에 주 프레임의 새 탐색(`did-start-navigation`, 주 프레임, 같은 문서 탐색 아님)이 시작되었으면 무시하고, 그렇지 않으면 기존처럼 시작 오류로 처리한다. 판정 이유를 한국어 주석으로 남긴다.
+- [ ] **Step 4:** 새 스크립트, `windows-gui.mjs`(시작 실패 재현과 [다시 시도] 포함), `windows-flow.mjs`, `npm test`를 실행한다.
+- [ ] **Step 5:** 커밋 `fix(app): 첫 화면 로드가 다시 읽기로 대체되면 시작 오류로 종료하지 않음`
+
 ### Task 18: 독립 QA·최종 리뷰·통합
 
 - [ ] **Step 1:** QA 서브 에이전트(`scorefolio-windows-qa` 역할 지침)가 모든 `tests/windows-*.mjs`와 `npm test`를 실행한다. `npm run dist -- --publish never`로 만든 설치 파일로 설치·실행·제거를 확인하고, 수용 기준 1–8을 GUI로 확인해 관찰 결과를 기록한다.
