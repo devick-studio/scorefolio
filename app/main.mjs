@@ -116,8 +116,8 @@ async function start() {
     const result=await pick('save',{defaultPath:safeFileName(name)+'.pdf',filters:[{name:'PDF',extensions:['pdf']}]});
     if(result.canceled) return false;
     ensureDifferent(result.filePath);
-    await exportPdfFile(result.filePath,pages,id=>store.asset(id),marginMm,progress('exportPdf'));
-    return true;
+    const {file,missingGlyphs}=await exportPdfFile(result.filePath,pages,id=>store.asset(id),marginMm,progress('exportPdf'));
+    return {saved:true,file:path.basename(file),missingGlyphs};
   }));
   protect('backup',exclusive('backup',async()=>{
     const result=await pick('save',{defaultPath:'ScoreFolio-'+localDate()+'.sqlite',filters:[{name:'ScoreFolio 백업',extensions:['sqlite']}]});

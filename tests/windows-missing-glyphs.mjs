@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import {mkdtemp} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {PDFDocument} from 'pdf-lib';
+import {_electron as electron} from 'playwright-core';
+import {createEntry,newService,sourcePages} from '../domain/document.mjs';
+import {command} from './windows-redesign-helpers.mjs';
+
+// 글꼴에 없는 글자(✓)가 든 악보집을 내보내면 알림 대화상자가 글자·코드·위치를 보여 주고, 위치를 누르면 그 페이지를 연다.
+const source=await PDFDocument.create();
+for(let i=0;i<2;i++)source.addPage([420,610]);
+const bytes=await source.save();
+const dir=await mkdtemp(join(tmpdir(),'scorefolio-glyph-'));
+const outputDir=await mkdtemp(join(tmpdir(),'scorefolio-glyph-out-'));
+const output=join(outputDir,'누락 글자.pdf');
+const env={...process.env,SCOREFOLIO_DATA_DIR:dir,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
+delete env.ELECTRON_RUN_AS_NODE;
+const executablePath=process.env.SCOREFOLIO_TEST_EXE;
+const app=await electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env,timeout:30000});
+try {
+  const win=await app.firstWindow();
+  win.setDefaultTimeout(15000);
+  win.on('pageerror',e=>console.error('화면 오류',e.message));
+  await app.evaluate(({dialog},file)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath:file});},output);
+  await win.getByRole('status').filter({hasText:'준비됨'}).waitFor();
+  const asset=await win.evaluate(async data=>window.folio.putAsset(Uint8Array.from(atob(data),c=>c.charCodeAt(0)),'application/pdf'),Buffer.from(bytes).toString('base64'));
+  const doc=newService();
+  doc.title='누락 글자';
+  const entry=createEntry('테스트 곡',asset.id);
+  doc.entries.push(entry);
+  doc.pages.push(...sourcePages(entry,[{width:420,height:610},{width:420,height:610}]));
+  doc.pages[1].items.push({id:'glyph-text',kind:'text',text:'C✓7',size:18,x:40,y:60});
+  await win.evaluate(document=>window.folio.saveService(document),doc);
+  await win.reload();
+  await win.getByRole('status').filter({hasText:'준비됨'}).waitFor();
+  await win.getByRole('button',{name:'누락 글자 열기',exact:true}).click();
+
+  await command(win,'파일','PDF 내보내기');
+  const modal=win.locator('#modal');
+  await modal.getByRole('heading',{name:'일부 글자가 PDF에 표시되지 않습니다'}).waitFor();
+  const text=await modal.innerText();
+  assert.match(text,/「누락 글자\.pdf」를 저장했습니다\. 아래 글자는 PDF 글꼴에 없어 빈칸으로 나타납니다\./);
+  assert.match(text,/텍스트 상자에서 이 글자를 다른 글자로 바꾼 뒤 다시 내보내세요\./);
+  assert.equal(await modal.locator('.missing-glyph-chip').innerText(),'✓');
+  assert.equal(await modal.locator('.missing-glyph-row code').innerText(),'U+2713');
+  assert.equal(await modal.locator('.missing-glyph-row').count(),1,'Δ 대체와 한글·ASCII는 누락으로 보고하지 않습니다.');
+  await win.waitForFunction(()=>document.activeElement?.textContent==='확인');
+
+  const link=modal.getByRole('button',{name:'2페이지 · 테스트 곡',exact:true});
+  await link.click();
+  await win.waitForFunction(()=>!document.getElementById('modal').open);
+  await win.waitForFunction(()=>document.getElementById('page-state').textContent.startsWith('2 / 2쪽'));
+  console.log('누락 글자 대화상자 · 글자 칩 · U+2713 · 위치 링크로 2페이지 열기 확인');
+} finally {await app.close();}

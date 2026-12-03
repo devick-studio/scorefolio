@@ -45,7 +45,7 @@ test('PDF 내보내기 워커는 같은 원본 PDF를 한 번만 연다', async 
   };
   const progress = [];
   const pages = [0, 1, 2, 3, 4].map(n => scene('pdf', n));
-  const out = await exportPdf(pages, async () => ({ bytes, mime: 'application/pdf' }), 0, { openPdf, onProgress: p => progress.push(p) });
+  const { bytes: out } = await exportPdf(pages, async () => ({ bytes, mime: 'application/pdf' }), 0, { openPdf, onProgress: p => progress.push(p) });
   assert.equal(opened, 1);
   assert.equal(destroyed, 1, '끝나면 캐시한 문서를 닫는다');
   assert.equal((await PDFDocument.load(out)).getPageCount(), 5);

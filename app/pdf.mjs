@@ -226,7 +226,10 @@ async function paintScore(page, item, asset, doc, openPdf) {
   }
 }
 
-async function paintMark(page, item, getFont) {
+// 나눔 글꼴 세 종류 모두 그리스 대문자 Δ(U+0394)는 없고 증분 기호 ∆(U+2206)는 있어 코드 표기용으로 대체한다.
+const GLYPH_SUBSTITUTES = { 'Δ': '∆' };
+
+async function paintMark(page, item, getFont, fit) {
   const { color, opacity, size } = markStyle(item);
   const pigment = ink(color);
   if (item.kind === 'mask') {
@@ -235,9 +238,10 @@ async function paintMark(page, item, getFont) {
   }
   if (item.kind === 'text' || item.kind === 'part') {
     const font = await getFont(item.kind === 'part' ? HEADER_FONT : fontName(item));
+    const text = fit(font, String(item.text ?? ''), true);
     let x = item.x, baseline = item.y + size, textColor = pigment;
     if (item.kind === 'part') {
-      const stamp = partStampLayout(item, font.widthOfTextAtSize(item.text, size));
+      const stamp = partStampLayout(item, font.widthOfTextAtSize(text, size));
       if (stamp.fill || stamp.stroke) page.drawRectangle({
         x: stamp.x, y: stamp.y, width: stamp.width, height: stamp.height,
         color: stamp.fill && pigment, borderColor: stamp.stroke && pigment, borderWidth: stamp.strokeWidth,
@@ -248,7 +252,7 @@ async function paintMark(page, item, getFont) {
       textColor = ink(stamp.textColor);
     }
     page.pushOperators(matrix(1, 0, 0, -1, x, baseline));
-    page.drawText(String(item.text ?? ''), {
+    page.drawText(text, {
       x: 0,
       y: 0,
       font,
@@ -283,7 +287,9 @@ export async function exportPdf(pages, getAsset, marginMm=0, {openPdf=openSource
   if (!pages.length) throw new Error('내보낼 페이지가 없습니다.');
   const doc = await PDFDocument.create(),
     assets = new Map(),
-    fonts = new Map();
+    fonts = new Map(),
+    faces = new Map(),
+    missing = new Map();
   doc.registerFontkit(fontkit);
   async function openAsset(id) {
     if (assets.has(id)) return assets.get(id);
@@ -314,25 +320,49 @@ export async function exportPdf(pages, getAsset, marginMm=0, {openPdf=openSource
       const bytes = await readFile(new URL('../assets/' + FONTS[name], import.meta.url));
       // 한글 복합 글리프가 부분 임베딩에서 누락되어 글꼴 전체를 문서당 한 번 보관한다.
       fonts.set(name, await doc.embedFont(bytes, { subset: false }));
+      faces.set(fonts.get(name), fontkit.create(bytes));
     }
     return fonts.get(name);
   }
+  // 글꼴에 없는 글자는 대체 표를 적용한 뒤에도 없을 때만 기록한다. 측정 호출은 기록하지 않아 중복되지 않는다.
+  function fit(font, text, record = false) {
+    const face = faces.get(font);
+    let result = '';
+    for (const char of text) {
+      const next = GLYPH_SUBSTITUTES[char] ?? char;
+      const code = next.codePointAt(0);
+      if (record && !/[\r\n\t]/.test(next) && !face.hasGlyphForCodePoint(code)) {
+        const key = 'U+' + code.toString(16).toUpperCase().padStart(4, '0');
+        if (!missing.has(next)) missing.set(next, { char: next, code: key, pages: new Map() });
+        missing.get(next).pages.set(current.index, current.entryId);
+      }
+      result += next;
+    }
+    return result;
+  }
+  const current = { index: 0, entryId: undefined };
   try {
     for (const [done, scene] of pages.entries()) {
+      current.index = done;
+      current.entryId = scene.entryId ?? scene.items.find(item => item.kind === 'score' && item.entryId)?.entryId;
       await paintPage(doc.addPage([A4.width, A4.height]), scene);
       onProgress?.({ done: done + 1, total: pages.length });
     }
   } finally {
     for (const asset of assets.values()) if (asset.source) await asset.source.then(source => source.loadingTask.destroy(), () => {});
   }
-  return doc.save();
+  const bytes = await doc.save();
+  const missingGlyphs = [...missing.values()].map(({ char, code, pages }) => ({
+    char, code, pages: [...pages].map(([index, entryId]) => ({ index, entryId }))
+  }));
+  return { bytes, missingGlyphs };
   async function paintPage(page, scene) {
     page.pushOperators(matrix(scale, 0, 0, -scale, x, A4.height-y));
     if(scale!==1)page.pushOperators(rectangle(0,0,A4.width,A4.height),clip(),endPath());
     for (const part of ['form', 'key']) {
       if (scene[part]) await getFont(headerStyle(scene, part).font);
     }
-    const labels = pageLabels(scene, (text, size, name) => fonts.get(name).widthOfTextAtSize(text, size));
+    const labels = pageLabels(scene, (text, size, name) => fonts.get(name).widthOfTextAtSize(fit(fonts.get(name), text), size));
     for (const { item, owner } of pageLayers(scene, labels)) {
       page.pushOperators(pushGraphicsState());
       if (owner) {
@@ -343,7 +373,7 @@ export async function exportPdf(pages, getAsset, marginMm=0, {openPdf=openSource
         }
       }
       if (item.kind === 'score') await paintScore(page, item, await openAsset(item.assetId), doc, openPdf);
-      else await paintMark(page, item, getFont);
+      else await paintMark(page, item, getFont, fit);
       page.pushOperators(popGraphicsState());
     }
   }

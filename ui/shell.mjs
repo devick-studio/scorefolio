@@ -19,6 +19,7 @@ import {createDocumentSession} from './document-session.mjs';
 import {applyStoredTheme,mountCommands,mountWorkspace} from './workspace.mjs';
 import {openSongPicker} from './song-picker.mjs';
 import {openBookPreview} from './book-preview.mjs';
+import {showMissingGlyphs} from './missing-glyphs.mjs';
 import {$,el,button,field,row,dialog,closeDialog,tags,status,handle,isActionPending,isCommandBusy,lockCommand,setCommandBusy} from './controls.mjs';
 
 const api=window.folio;
@@ -370,14 +371,29 @@ api.onProgress(({task,done,total})=>{
   // 다른 작업의 오류 문구는 진행 문구로 덮지 않는다.
   if(!$('status').classList.contains('error'))showBusy(text);
 });
-async function exportPages(pages,name,marginMm=0){editor.flush();if(await withBusy('export','PDF 만드는 중…',()=>api.exportPdf(pages,name,marginMm)))status('PDF 내보내기 완료');}
-function exportService(){return exportPages(doc.pages,servicePdfName(doc),doc.marginMm);}
+// fromSongbook은 내보낸 페이지가 열려 있는 악보집의 페이지일 때만 참이다. 그때만 누락 글자 위치에서 해당 페이지를 열 수 있다.
+async function exportPages(pages,name,marginMm=0,fromSongbook=false){
+  editor.flush();
+  const result=await withBusy('export','PDF 만드는 중…',()=>api.exportPdf(pages,name,marginMm));
+  if(!result)return;
+  if(!result.missingGlyphs.length)return status('PDF 내보내기 완료');
+  status('PDF를 저장했습니다. 일부 글자는 표시되지 않습니다.');
+  const ids=pages.map(page=>page.id);
+  showMissingGlyphs({file:result.file,missingGlyphs:result.missingGlyphs,
+    songName:fromSongbook?id=>doc.entries.find(entry=>entry.id===id)?.title??'표지':()=>name,
+    openPage:fromSongbook?index=>{
+      if(!doc.pages.some(page=>page.id===ids[index]))return;
+      editor.flush();layout.showProperties('page',{open:false});sequence.select(ids[index]);
+      pageId=sequence.pageId;entryId=sequence.entryId;drawOutline();pageList.revealCurrent();drawPage();
+    }:undefined});
+}
+function exportService(){return exportPages(doc.pages,servicePdfName(doc),doc.marginMm,true);}
 async function bookPreview(){
   editor.flush();
   if(!doc.pages.length)return status('먼저 악보를 추가하세요.');
   const pages=structuredClone(doc.pages),marginMm=doc.marginMm,name=servicePdfName(doc);
   const index=Math.max(0,pages.findIndex(page=>page.id===pageId));
-  await openBookPreview({pages,index,marginMm,getAsset,onExport:()=>exportPages(pages,name,marginMm)});
+  await openBookPreview({pages,index,marginMm,getAsset,onExport:()=>exportPages(pages,name,marginMm,true)});
 }
 function chooseSong(){
   editor.flush();

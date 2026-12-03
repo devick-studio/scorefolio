@@ -16,10 +16,10 @@ const tasks = {
       if (!Object.hasOwn(assets, id)) throw new Error('악보 원본을 찾을 수 없습니다.');
       return assets[id];
     };
-    const bytes = await exportPdf(pages, getAsset, marginMm, {
+    const { bytes, missingGlyphs } = await exportPdf(pages, getAsset, marginMm, {
       onProgress: progress => parentPort.postMessage({ type: 'progress', ...progress })
     });
-    return { result: { bytes }, transfer: [bytes.buffer] };
+    return { result: { bytes, missingGlyphs }, transfer: [bytes.buffer] };
   },
   backup({ dbPath, stage }) {
     // 앱의 쓰기 연결과 별개인 읽기 연결이다. WAL에 남은 최신 변경도 VACUUM INTO 결과에 포함된다.
@@ -113,13 +113,13 @@ export async function exportPdfFile(file, pages, getAsset, marginMm, onProgress)
       assets[item.assetId] = { bytes: own, mime };
       transferList.push(own.buffer);
     }
-    const { bytes } = await runWorker('exportPdf', { pages, assets, marginMm }, { transferList, onProgress });
+    const { bytes, missingGlyphs } = await runWorker('exportPdf', { pages, assets, marginMm }, { transferList, onProgress });
     const temp = file + '.' + randomUUID() + '.tmp';
     try {
       await writeFile(temp, bytes, { flag: 'wx' });
       await rename(temp, file);
     } finally { await rm(temp, { force: true }); }
-    return file;
+    return { file, missingGlyphs };
   } catch (error) { throw failure(file, 'PDF 내보내기', error); }
 }
 
