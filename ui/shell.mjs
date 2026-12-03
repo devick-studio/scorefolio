@@ -515,7 +515,7 @@ async function importFiles(files,target){
   const pending=new Set();
   try{
     for(const file of prepared){
-      const asset=await api.putAsset(file.bytes,file.mime,file.token,toLibrary?{discardOnCancel:true}:undefined);
+      const asset=await api.putAsset(file.bytes,file.mime,file.token);
       file.assetId=asset.id;file.duplicate=asset.duplicate;pending.add(file.token);
     }
     checkDestination(target);

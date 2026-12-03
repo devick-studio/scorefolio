@@ -1,5 +1,6 @@
 export function normalizeTitle(title) {
-  return title.normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase();
+  // 눈에 보이지 않는 제로폭 문자와 전각·호환 문자 차이로 같은 곡이 둘로 나뉘지 않게 한다.
+  return title.replace(/[\u200B-\u200D\uFEFF]/g,'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
 }
 
 export function versionKey(entry, originalKey) {
@@ -8,7 +9,7 @@ export function versionKey(entry, originalKey) {
 }
 
 export function checkVersionFields(entry) {
-  for (const field of ['key','label','memo','referenceUrl']) {
+  for (const field of ['key','label','memo','referenceUrl','title','originalKey','endKey','modulations','transition']) {
     if (entry[field] != null && typeof entry[field] !== 'string') throw new Error('버전 정보를 확인해 주세요.');
   }
   if (entry.keyExplicit != null && typeof entry.keyExplicit !== 'boolean') throw new Error('버전 키를 확인해 주세요.');

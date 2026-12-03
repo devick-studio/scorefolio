@@ -28,7 +28,7 @@ function validMark(item) {
   const positioned = Number.isFinite(item.x) && Number.isFinite(item.y);
   if (item.kind === 'part') return positioned && item.points == null && validPartText(item.text) &&
     ['outline','filled','plain'].includes(item.stampStyle) && ['letters','sections'].includes(item.notation);
-  if (item.kind === 'text') return positioned;
+  if (item.kind === 'text') return positioned && (item.text == null || typeof item.text === 'string');
   if (item.kind === 'mask') return positioned && positive(item.w) && positive(item.h);
   if (!['line', 'pen', 'highlight'].includes(item.kind)) return false;
   if (item.points == null) return positioned;
@@ -47,6 +47,11 @@ function requireValue(condition) {
 export function checkDocument(doc, {libraryVersion=false,legacy=false}={}) {
   requireValue(doc && idPresent(doc.id) && Array.isArray(doc.entries) && Array.isArray(doc.pages));
   if (doc.marginMm !== undefined) bookPageLayout(doc.marginMm);
+  // 날짜 입력을 비우면 빈 문자열이 저장된다.
+  if (['title','date','time','type','status'].some(field => doc[field] != null && typeof doc[field] !== 'string') ||
+      (doc.date && !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(doc.date))) {
+    throw new Error('악보집 정보를 확인해 주세요.');
+  }
   if (doc.folderId != null && !idPresent(doc.folderId)) throw new Error('악보집 폴더를 확인해 주세요.');
   if (doc.labels !== undefined && !validTags(doc.labels)) throw new Error('악보집 라벨은 문자열 목록이어야 합니다.');
   const entries = new Map();

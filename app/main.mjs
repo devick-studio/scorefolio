@@ -44,7 +44,7 @@ async function start() {
     return net.fetch(pathToFileURL(path.join(root,rel)).href);
   });
   for(const name of ['list','service','firstPage','saveLibrary','importLibrary','saveService','deleteService','moveServiceToFolder','saveDraft','discardDraft','loadDraft','listFolders','createFolder','renameFolder','deleteFolder','asset','saveArrangement','saveVersion','updateSong','updateArrangement','holdAsset','cancelImport','purgeTrash','emptyTrash','duplicateArrangement','restoreVersion']) protect(name,(...args)=>store[name](...args));
-  protect('putAsset',(bytes,mime,versionId,options)=>store.putAsset(bytes,mime,versionId,options));
+  protect('putAsset',(bytes,mime,versionId)=>store.putAsset(bytes,mime,versionId));
   protect('pickFiles',async()=>{
     const result=await pick('open',{filters:types,properties:['openFile','multiSelections']});
     return Promise.all(result.filePaths.map(async p=>({name:path.basename(p),bytes:await fs.promises.readFile(p)})));

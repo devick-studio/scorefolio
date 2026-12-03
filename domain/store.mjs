@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, copyFileSync, existsSync, fsyncSync, openSync, renameSync, rmSync, statSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, parse } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { assetMime } from './asset-mime.mjs';
 import { normalizeTitle, checkVersionFields, versionKey } from './library-metadata.mjs';
 import { checkDocument, extractPages, validTags } from './store-document.mjs';
@@ -32,6 +33,23 @@ const schema = `
   CREATE TABLE services (id TEXT PRIMARY KEY, document TEXT NOT NULL, digest TEXT NOT NULL) STRICT;
   CREATE TABLE draft (slot INTEGER PRIMARY KEY CHECK(slot=1), document TEXT NOT NULL, digest TEXT NOT NULL) STRICT;
 `;
+const baseObjects = ['table:assets','index:sqlite_autoindex_assets_1','table:songs','index:sqlite_autoindex_songs_1',
+  'table:sources','index:sqlite_autoindex_sources_1','table:arrangements','index:sqlite_autoindex_arrangements_1',
+  'index:preferred_per_song','table:versions','index:sqlite_autoindex_versions_1','index:versions_by_arrangement',
+  'table:services','index:sqlite_autoindex_services_1','table:draft'];
+const addedObjects = {
+  2:['table:retired_versions','index:sqlite_autoindex_retired_versions_1'],
+  3:['table:book_folders','index:sqlite_autoindex_book_folders_1','index:sqlite_autoindex_book_folders_2'],
+  4:['table:retired_score_assets','index:sqlite_autoindex_retired_score_assets_1']
+};
+// importSchema는 열 때마다 IF NOT EXISTS로 붙이므로 그 이전에 만든 백업에는 없을 수 있다.
+const importObjects = ['table:pending_imports','index:sqlite_autoindex_pending_imports_1','index:pending_imports_by_asset','index:retired_versions_by_asset'];
+const referencedAssets = `SELECT asset_id AS id FROM sources UNION SELECT asset_id FROM pending_imports
+  UNION SELECT e.value->>'$.assetId' FROM (SELECT document FROM services UNION ALL SELECT document FROM draft) d,
+    json_each(d.document,'$.entries') e
+  UNION SELECT i.value->>'$.assetId' FROM
+    (SELECT document FROM versions UNION ALL SELECT document FROM services UNION ALL SELECT document FROM draft) d,
+    json_each(d.document,'$.pages') p, json_each(p.value,'$.items') i WHERE i.value->>'$.kind'='score'`;
 const versionOwner = `SELECT a.song_id, a.asset_id, a.id AS arrangement_id,
     NOT (a.deleted OR s.deleted OR src.deleted) AS active
   FROM versions v JOIN arrangements a ON a.id=v.arrangement_id JOIN songs s ON s.id=a.song_id
@@ -46,6 +64,28 @@ function availableTitle(title, reserved) {
     candidate=title.trim()+' ('+number+')';
   }
   return candidate;
+}
+
+/** 형식별로 sqlite_schema에 있어야 하는 객체(type:name)와 있어도 되는 객체를 돌려준다. */
+export function libraryObjects(version) {
+  const required = [...baseObjects];
+  for (let next = 2; next <= version; next++) required.push(...addedObjects[next]);
+  return {required, optional:importObjects};
+}
+
+function checkSchema(db, version) {
+  const {required, optional} = libraryObjects(version);
+  const actual = new Set(db.prepare('SELECT type,name FROM sqlite_schema').all().map(row => row.type + ':' + row.name));
+  // 복원한 백업의 트리거·뷰는 이후 저장 동작을 바꿀 수 있으므로 목록에 없는 객체를 모두 거절한다.
+  if (required.some(name => !actual.has(name)) || [...actual].some(name => !required.includes(name) && !optional.includes(name))) {
+    throw new Error('라이브러리 구조가 예상과 다릅니다.');
+  }
+}
+
+function sameVersion(stored, entry, pages) {
+  // 저장할 때마다 새로 정하는 versionId와 버전에 보관하지 않는 transition은 비교하지 않는다.
+  const content = ({versionId, transition, ...rest}, versionPages) => JSON.parse(JSON.stringify([rest, versionPages]));
+  return isDeepStrictEqual(content(stored.entry, stored.pages), content(entry, pages));
 }
 
 function checkAssetMime(bytes, mime) {
@@ -113,6 +153,7 @@ function validateFile(path) {
   const db = new DatabaseSync(path, { readOnly:true });
   try {
     const version = checkHeader(db);
+    checkSchema(db, version);
     const includeRetired = version >= 2, includeFolders = version >= 3, legacy=version<4;
     if (includeRetired) db.prepare(retiredOwner);
     if (version>=4) db.prepare('SELECT asset_id FROM retired_score_assets');
@@ -169,6 +210,11 @@ function sameFile(left, right) {
   return a.dev === b.dev && a.ino === b.ino;
 }
 
+function migrationCopy(dbPath) {
+  const stamp = new Date().toISOString().replace(/[-:.]/g, '');
+  return join(dirname(dbPath), parse(dbPath).name + '.pre-v' + SCHEMA_VERSION + '-' + stamp + '.sqlite');
+}
+
 function readVersion(row) {
   return {id:row.id, ...JSON.parse(row.document)};
 }
@@ -176,6 +222,7 @@ function readVersion(row) {
 export class Store {
   #db;
   #path;
+  #deferredAssets = null;
 
   constructor(dbPath) {
     this.#path = dbPath;
@@ -189,6 +236,8 @@ export class Store {
         db.exec(schema);
         db.exec('PRAGMA application_id=' + APP_ID + '; PRAGMA user_version=' + SCHEMA_VERSION);
       });
+      // 이관이 실패하거나 이전 앱으로 돌아갈 때 쓸 수 있게 바꾸기 전 형식의 사본을 같은 폴더에 남긴다.
+      if (checkHeader(db) < SCHEMA_VERSION) db.prepare('VACUUM INTO ?').run(migrationCopy(dbPath));
       if (checkHeader(db) < SCHEMA_VERSION) this.#write(() => {
         const version = checkHeader(db);
         if (version === 1) db.exec(retiredSchema);
@@ -237,15 +286,15 @@ export class Store {
 
   close() { this.#db.close(); }
 
-  putAsset(bytes, mime, versionId, {discardOnCancel=false}={}) {
+  putAsset(bytes, mime, versionId) {
     const data = ArrayBuffer.isView(bytes) ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : Buffer.from(bytes);
     checkAssetMime(data,mime);
     const id = sha(data);
     return this.#write(() => {
       const result = this.#db.prepare('INSERT INTO assets VALUES(?,?,?) ON CONFLICT(id) DO NOTHING').run(id,mime,data);
       this.#db.prepare('INSERT INTO pending_imports VALUES(?,?) ON CONFLICT(token) DO NOTHING').run(versionId ?? 'asset:'+id,id);
-      // 일괄 가져오기에 실패하면 기존 참조가 없는 새 원본을 회수한다.
-      if (discardOnCancel && result.changes) this.#db.prepare('INSERT OR IGNORE INTO retired_score_assets VALUES(?)').run(id);
+      // 가져오기를 취소하거나 사용하던 문서에서 빠지면 다른 참조가 없는 새 원본을 회수한다.
+      if (result.changes) this.#db.prepare('INSERT OR IGNORE INTO retired_score_assets VALUES(?)').run(id);
       return {id,duplicate:result.changes===0};
     });
   }
@@ -288,24 +337,31 @@ export class Store {
     return this.#db.prepare('SELECT id,name FROM book_folders ORDER BY rowid').all().map(({id,name})=>({id,name}));
   }
 
+  #checkFolderName(name, id=null) {
+    const key = normalizeTitle(name);
+    if (this.listFolders().some(folder => folder.id !== id && normalizeTitle(folder.name) === key)) {
+      throw new Error('같은 이름의 폴더가 있습니다.');
+    }
+  }
+
   createFolder(name) {
     const trimmed = typeof name === 'string' ? name.trim() : '';
     if (!trimmed) throw new Error('폴더 이름을 입력해 주세요.');
     const id = randomUUID();
-    const result = this.#db.prepare('INSERT INTO book_folders VALUES(?,?) ON CONFLICT(name) DO NOTHING').run(id,trimmed);
-    if (!result.changes) throw new Error('같은 이름의 폴더가 있습니다.');
-    return {id,name:trimmed};
+    return this.#write(() => {
+      this.#checkFolderName(trimmed);
+      this.#db.prepare('INSERT INTO book_folders VALUES(?,?)').run(id,trimmed);
+      return {id,name:trimmed};
+    });
   }
 
   renameFolder(id, name) {
     const trimmed = typeof name === 'string' ? name.trim() : '';
     if (!trimmed) throw new Error('폴더 이름을 입력해 주세요.');
     return this.#write(() => {
-      const result = this.#db.prepare('UPDATE OR IGNORE book_folders SET name=? WHERE id=?').run(trimmed,id);
-      if (!result.changes) {
-        if (!this.#db.prepare('SELECT 1 FROM book_folders WHERE id=?').get(id)) throw new Error('폴더를 찾을 수 없습니다.');
-        throw new Error('같은 이름의 폴더가 있습니다.');
-      }
+      if (!this.#db.prepare('SELECT 1 FROM book_folders WHERE id=?').get(id)) throw new Error('폴더를 찾을 수 없습니다.');
+      this.#checkFolderName(trimmed,id);
+      this.#db.prepare('UPDATE book_folders SET name=? WHERE id=?').run(trimmed,id);
       return {id,name:trimmed};
     });
   }
@@ -341,6 +397,10 @@ export class Store {
   }
 
   #collectRetiredAsset(id) {
+    if (this.#deferredAssets) {
+      this.#deferredAssets.add(id);
+      return;
+    }
     this.#db.prepare(`DELETE FROM assets WHERE id=?
       AND (EXISTS(SELECT 1 FROM retired_versions WHERE asset_id=assets.id)
         OR EXISTS(SELECT 1 FROM retired_score_assets WHERE asset_id=assets.id))
@@ -352,6 +412,21 @@ export class Store {
         (SELECT document FROM versions UNION ALL SELECT document FROM services UNION ALL SELECT document FROM draft) d,
         json_each(d.document,'$.pages') p, json_each(p.value,'$.items') i
         WHERE i.value->>'$.kind'='score' AND i.value->>'$.assetId'=assets.id)`).run(id);
+  }
+
+  #referencedAssets() {
+    // #collectRetiredAsset과 같은 참조 조건을 트랜잭션에서 한 번만 계산한다.
+    return new Set(this.#db.prepare(referencedAssets).all().map(row => row.id));
+  }
+
+  #collectAssets(ids, includeUnmarked=false) {
+    const referenced = this.#referencedAssets();
+    const marked = this.#db.prepare(`SELECT EXISTS(SELECT 1 FROM retired_versions WHERE asset_id=?)
+      OR EXISTS(SELECT 1 FROM retired_score_assets WHERE asset_id=?) AS marked`);
+    const remove = this.#db.prepare('DELETE FROM assets WHERE id=?');
+    for (const id of ids) {
+      if (!referenced.has(id) && (includeUnmarked || marked.get(id,id).marked)) remove.run(id);
+    }
   }
 
   #consumeImport(entry) {
@@ -394,9 +469,10 @@ export class Store {
 
   recoverImports() {
     // 앱이 단일 인스턴스 잠금을 획득한 뒤에만 이전 실행의 미완료 가져오기를 정리한다.
+    // 보류를 모두 해제한 뒤에는 회수 후보 표시가 없는 0.1.0의 고아 원본도 참조가 없으면 회수한다.
     this.#write(()=>{
-      const rows=this.#db.prepare('DELETE FROM pending_imports RETURNING asset_id').all();
-      for(const id of new Set(rows.map(row=>row.asset_id)))this.#collectRetiredAsset(id);
+      this.#db.exec('DELETE FROM pending_imports');
+      this.#collectAssets(this.#db.prepare('SELECT id FROM assets').all().map(row=>row.id),true);
     });
   }
 
@@ -462,9 +538,11 @@ export class Store {
     }
     const pages=extractPages(doc,entry.id);
     if (mode==='update') {
-      if (!owner?.active || song?.id!==entry.songId || this.#head(entry.arrangementId)?.id!==entry.versionId) {
+      const head=this.#head(entry.arrangementId);
+      if (!owner?.active || song?.id!==entry.songId || head?.id!==entry.versionId) {
         throw new Error('현재 연결된 최신 버전만 업데이트할 수 있습니다. 새 버전으로 저장해 주세요.');
       }
+      if (sameVersion(readVersion(head),{...entry,keyExplicit:true},pages)) return;
       entry.versionId=randomUUID();
       entry.keyExplicit=true;
       this.#db.prepare('UPDATE arrangements SET label=? WHERE id=?').run(entry.label??'',entry.arrangementId);
@@ -718,15 +796,20 @@ export class Store {
 
   emptyTrash() {
     this.#write(() => {
-      for (const {id} of this.#db.prepare('SELECT id FROM songs WHERE deleted=1').all()) {
-        this.#removeTrashed({kind:'song',songId:id});
-      }
-      for (const row of this.#db.prepare('SELECT song_id,asset_id FROM sources WHERE deleted=1').all()) {
-        this.#removeSource(row.song_id,row.asset_id);
-      }
-      for (const {id} of this.#db.prepare('SELECT id FROM arrangements WHERE deleted=1').all()) {
-        this.#removeTrashed({kind:'arrangement',arrangementId:id});
-      }
+      // 원본마다 모든 문서를 다시 훑지 않도록 회수 판정을 마지막에 한 번 한다.
+      const candidates = this.#deferredAssets = new Set();
+      try {
+        for (const {id} of this.#db.prepare('SELECT id FROM songs WHERE deleted=1').all()) {
+          this.#removeTrashed({kind:'song',songId:id});
+        }
+        for (const row of this.#db.prepare('SELECT song_id,asset_id FROM sources WHERE deleted=1').all()) {
+          this.#removeSource(row.song_id,row.asset_id);
+        }
+        for (const {id} of this.#db.prepare('SELECT id FROM arrangements WHERE deleted=1').all()) {
+          this.#removeTrashed({kind:'arrangement',arrangementId:id});
+        }
+      } finally { this.#deferredAssets = null; }
+      this.#collectAssets(candidates);
     });
   }
 
