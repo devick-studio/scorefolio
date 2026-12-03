@@ -490,6 +490,22 @@ test('악보집 복구 저장이 실패하면 보류를 유지하고 되돌리�
   assert.deepEqual(undoTokens(folder),[]);
 }));
 
+// Esc로 버릴지 묻는 창을 열고 Esc로 닫기를 거듭해도 편집 창이 남는지 본다.
+// 초점이 입력란에 있을 때와, 초점을 가진 요소가 사라져 body로 빠졌을 때를 모두 본다.
+async function holdOnRepeatedEscape(win,modal,ask,check){
+  for(const place of ['입력란','body']){
+    for(let round=0;round<5;round++){
+      if(place==='body')await win.evaluate(()=>document.activeElement.blur());
+      await win.keyboard.press('Escape');
+      await ask.waitFor();
+      await win.keyboard.press('Escape');
+      await ask.waitFor({state:'hidden'});
+      assert.equal(await modal.isVisible(),true,place+' 초점에서 '+round+'번째 Esc 뒤에도 창을 유지합니다.');
+      await check();
+    }
+  }
+}
+
 test('라이브러리 악보 편집 창은 Esc를 거듭 눌러도 명시적으로 버리기 전에는 편집 내용을 지킨다',()=>withApp(async ({win,button})=>{
   const modal=win.locator('#modal');
   const discard=win.getByRole('dialog',{name:'변경 사항을 버릴까요?',exact:true});
@@ -498,15 +514,42 @@ test('라이브러리 악보 편집 창은 Esc를 거듭 눌러도 명시적으�
   await button('곡 선택 저녁 찬양').click();
   await button('악보 편집').click();
   await form.fill('바꾼 송폼');
-  for(let round=0;round<3;round++){
-    await win.keyboard.press('Escape');
-    await discard.waitFor();
-    await win.keyboard.press('Escape');
-    await discard.waitFor({state:'hidden'});
-    assert.equal(await modal.isVisible(),true,round+'번째 Esc 뒤에도 편집 창을 유지합니다.');
-    assert.equal(await form.inputValue(),'바꾼 송폼');
-  }
+  await holdOnRepeatedEscape(win,modal,discard,async()=>assert.equal(await form.inputValue(),'바꾼 송폼'));
   await win.keyboard.press('Escape');
+  await discard.getByRole('button',{name:'버리기',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+}));
+
+test('곡 설정 창도 초점이 body로 빠진 뒤 Esc를 거듭 눌러도 버리기 전에는 입력을 지킨다',()=>withApp(async ({win,button,menuItem,book})=>{
+  const modal=win.locator('#modal');
+  const discard=win.getByRole('dialog',{name:'곡 설정 변경을 버릴까요?',exact:true});
+  const title=modal.getByLabel('곡명',{exact:true});
+  await button(book.title+' 열기').click();
+  await outline(win,'곡 순서');
+  await button('1. 저녁 찬양').press('Shift+F10');
+  await menuItem('곡 설정').click();
+  await title.fill('바꾼 곡명');
+  await holdOnRepeatedEscape(win,modal,discard,async()=>assert.equal(await title.inputValue(),'바꾼 곡명'));
+  await win.keyboard.press('Escape');
+  await discard.getByRole('button',{name:'버리기',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+}));
+
+test('버릴지 묻는 창을 닫은 직후 다시 열어도 새 확인의 [버리기]가 편집 창을 닫는다',()=>withApp(async ({win,button})=>{
+  const modal=win.locator('#modal');
+  const discard=win.getByRole('dialog',{name:'변경 사항을 버릴까요?',exact:true});
+  const form=modal.getByRole('textbox',{name:'페이지 송폼',exact:true});
+  await button('곡 라이브러리').click();
+  await button('곡 선택 저녁 찬양').click();
+  await button('악보 편집').click();
+  await form.fill('바꾼 송폼');
+  await win.keyboard.press('Escape');
+  await discard.waitFor();
+  // 확인 창의 close 이벤트는 비동기로 오므로, 한 작업 안에서 닫고 다시 열어 이전 close 이벤트가 새 확인보다 늦게 도착하게 한다.
+  await form.evaluate(input=>{
+    [...document.querySelectorAll('#confirm-modal button')].find(node=>node.textContent==='계속 편집').click();
+    input.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  });
   await discard.getByRole('button',{name:'버리기',exact:true}).click();
   await modal.waitFor({state:'hidden'});
 }));

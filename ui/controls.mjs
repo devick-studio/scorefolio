@@ -63,6 +63,17 @@ export function dialog(title,{showClose=true}={}) {
   if(!$('modal').open)$('modal').showModal();
   return box;
 }
+// #modal이 열린 동안 Esc를 문서 단계에서 받아 handler에 넘기고, 해제 함수를 돌려준다.
+// Chromium은 사용자 활성화 없이 거듭된 Esc에서 취소할 수 없는 cancel을 보내고 바로 닫는데, 초점이 body나 방금 닫힌 확인 창에 남으면
+// #modal의 keydown으로는 그 Esc를 받지 못한다. 확인 창처럼 위에 열린 다른 대화상자의 Esc와 창 안에서 이미 처리한 Esc(페이지 번호 입력 등)는 둔다.
+export function onModalEscape(handler){
+  const keydown=event=>{
+    if(event.key!=='Escape'||event.defaultPrevented||event.isComposing||document.querySelector('dialog[open]:not(#modal)'))return;
+    handler(event);
+  };
+  document.addEventListener('keydown',keydown);
+  return ()=>document.removeEventListener('keydown',keydown);
+}
 // 대화상자의 저장 동작 동안 창 내용을 잠그고 Esc 닫기를 막는다. 끝나면 창이 열려 있을 때 이전 초점으로 돌린다.
 export async function withDialogSave(panel,action) {
   const modal=$('modal'),focused=document.activeElement;
@@ -111,14 +122,16 @@ function confirmElement(){
   if(node)return node;
   node=el('dialog',null,'confirm-dialog');
   node.id='confirm-modal';node.setAttribute('aria-labelledby','confirm-heading');
-  node.addEventListener('close',()=>{const state=confirmState;confirmState=null;state?.resolve(state.accepted);});
+  // close 이벤트는 닫은 뒤 비동기로 오므로, 그사이 새 확인이 열렸으면 이전 확인의 늦은 이벤트로 보고 새 확인을 건드리지 않는다.
+  node.addEventListener('close',()=>{if(node.open)return;const state=confirmState;confirmState=null;state?.resolve(state.accepted);});
   document.body.append(node);
   return node;
 }
 export function confirmDialog({title,message,confirm,cancel='취소',danger=false}){
   const node=confirmElement(),state={accepted:false};
   const result=new Promise(resolve=>{state.resolve=resolve;});
-  confirmState?.resolve(false);
+  // 이전 확인이 이미 [확인]으로 닫혔지만 close 이벤트가 아직 오지 않았으면 그 선택을 지킨다.
+  confirmState?.resolve(confirmState.accepted);
   confirmState=state;
   const heading=el('h2',title);heading.id='confirm-heading';
   const dismiss=button(cancel,()=>node.close());

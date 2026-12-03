@@ -1,4 +1,4 @@
-import {$,button,closeDialog,confirmDialog,dialog,el,field,row,svg,withDialogSave} from './controls.mjs';
+import {$,button,closeDialog,confirmDialog,dialog,el,field,onModalEscape,row,svg,withDialogSave} from './controls.mjs';
 import {versionName} from './library.mjs';
 import {checkVersionFields,normalizeTitle,versionKey} from '../domain/library-metadata.mjs';
 
@@ -167,14 +167,13 @@ export function openEntrySettings({entry,songs,onApply,onSave,closeGuards=[]}) {
   const cancel=async()=>{if(await discard())closeDialog();};
   // 저장 중(panel.inert)에는 withDialogSave가 Esc를 막으므로 여기서는 묻지 않는다.
   const cancelKey=event=>{if(values()!==initial&&!panel.inert){event.preventDefault();void cancel();}};
-  // Chromium은 거듭된 Esc에서 cancel 이벤트 없이 닫을 수 있으므로 Esc 키를 먼저 막고 묻는다. 후보 목록 닫기 등 이미 처리한 Esc는 둔다.
-  const escapeKey=event=>{if(event.key==='Escape'&&!event.defaultPrevented&&!event.isComposing)cancelKey(event);};
+  // Chromium은 거듭된 Esc에서 cancel을 막을 수 없게 보내고 바로 닫으므로 Esc 키를 먼저 막고 묻는다. 후보 목록 닫기 등 이미 처리한 Esc는 둔다.
+  const stopEscape=onModalEscape(cancelKey);
   modal.addEventListener('cancel',cancelKey);
-  modal.addEventListener('keydown',escapeKey);
   closeGuards.push(discard);
   modal.addEventListener('close',()=>{
     modal.removeEventListener('cancel',cancelKey);
-    modal.removeEventListener('keydown',escapeKey);
+    stopEscape();
     closeGuards.splice(closeGuards.indexOf(discard),1);
   },{once:true});
   input.oninput=()=>{

@@ -1,4 +1,4 @@
-import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status,lockCommand,createContextMenu,hideContextMenu,moreIcon,confirmDialog,withDialogSave} from './controls.mjs';
+import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status,lockCommand,createContextMenu,hideContextMenu,moreIcon,confirmDialog,onModalEscape,withDialogSave} from './controls.mjs';
 import {mountEditor} from './editor.mjs';
 import {enableArrowInput} from './arrow-input.mjs';
 import {assetReader,pageHeaderBottom,renderPage} from './scene.mjs';
@@ -256,13 +256,9 @@ function editPages({api,song,a,source,versionSaved,closeGuards}) {
     dirty=false;
     return true;
   };
-  // Chromium은 사용자 활성화 없이 거듭된 Esc에서 cancel 이벤트를 건너뛰고 바로 닫으므로, Esc 키 자체를 먼저 막고 묻는다.
-  // 창 안의 다른 Esc 처리(페이지 번호 입력 등)가 이미 처리했으면 그대로 둔다.
-  const escapeKey=event=>{
-    if(event.key==='Escape'&&!event.defaultPrevented&&!event.isComposing)cancelKey(event);
-  };
+  // Chromium은 거듭된 Esc에서 cancel을 막을 수 없게 보내고 바로 닫으므로, Esc 키 자체를 먼저 막고 묻는다.
+  const stopEscape=onModalEscape(cancelKey);
   modal.addEventListener('cancel',cancelKey);
-  modal.addEventListener('keydown',escapeKey);
   closeGuards.push(guard);
   controls.append(form.wrap,key.wrap,versionInfo,tools);
   const actions=row(button('취소',cancel),button('새 버전으로 저장',()=>save('new')),
@@ -272,7 +268,7 @@ function editPages({api,song,a,source,versionSaved,closeGuards}) {
   panel.append(controls,stage,feedback,footer);box.append(panel);
   modal.addEventListener('close',()=>{
     modal.removeEventListener('cancel',cancelKey);
-    modal.removeEventListener('keydown',escapeKey);
+    stopEscape();
     closeGuards.splice(closeGuards.indexOf(guard),1);
     thumbnailObserver.disconnect();
     thumbnailResize.disconnect();
