@@ -84,6 +84,19 @@ try {
   await cdp.detach();
   assert.equal(await form.inputValue(),'->','IME로 조합한 부등호를 보존한다');
 
+  await form.fill('후');
+  const ime=await win.context().newCDPSession(win);
+  await ime.send('Input.imeSetComposition',{text:'렴',selectionStart:1,selectionEnd:1});
+  // 조합 중 '-' 키: 조합을 확정하는 input이 하이픈 input보다 먼저 온다.
+  await ime.send('Input.dispatchKeyEvent',{type:'rawKeyDown',windowsVirtualKeyCode:229,key:'Process',code:'Minus'});
+  await ime.send('Input.insertText',{text:'렴'});
+  await ime.send('Input.insertText',{text:'-'});
+  await ime.send('Input.dispatchKeyEvent',{type:'keyUp',windowsVirtualKeyCode:189,key:'-',code:'Minus'});
+  await ime.detach();
+  assert.equal(await form.inputValue(),'후렴-');
+  await greater();
+  assert.equal(await form.inputValue(),'후렴→','조합을 확정한 직후의 하이픈 뒤 부등호도 화살표로 바꾼다');
+
   await form.fill('AXB');
   await form.evaluate(input=>input.setSelectionRange(1,2));
   await arrow();

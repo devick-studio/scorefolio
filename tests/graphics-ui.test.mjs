@@ -153,6 +153,25 @@ async function checkWindow() {
     return {first:first.startsWith('blob:'),sameHref,sharedCalls,revoked:revoked.includes(first)};
   })()`);
   assert.deepEqual(images, { first: true, sameHref: true, sharedCalls: 1, revoked: true });
+  const reopened = await win.webContents.executeJavaScript(`(async()=>{
+    const {renderPage,assetReader}=await import(${JSON.stringify(moduleUrl)});
+    const svg=document.querySelector('svg');
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=10;
+    const bytes=new Uint8Array(await (await (await fetch(canvas.toDataURL())).blob()).arrayBuffer());
+    const live=new Set(),create=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL=blob=>{const href=create(blob);live.add(href);return href;};
+    URL.revokeObjectURL=href=>{live.delete(href);revoke(href);};
+    let calls=0;
+    const api={asset:async()=>{calls++;return {bytes,mime:'image/png'};}};
+    const score={id:'reopen',kind:'score',assetId:'reopen-asset',sourcePage:0,nativeWidth:10,nativeHeight:10,
+      x:0,y:0,w:100,h:100,angle:0,crop:{x:0,y:0,w:10,h:10}};
+    // 편집 대화상자를 열 때마다 같은 api에서 getAsset을 다시 얻어도 캐시와 URL이 늘지 않아야 한다.
+    for (let i=0;i<4;i++) await renderPage(svg,{items:[score]},assetReader(api),{scale:1});
+    URL.createObjectURL=create;URL.revokeObjectURL=revoke;
+    return {calls,live:live.size,same:assetReader(api)===assetReader(api)};
+  })()`);
+  assert.deepEqual(reopened, { calls: 1, live: 1, same: true });
   await writeFile(join(process.env.GRAPHICS_TEST_DIR, 'ok'), 'ok');
   win.destroy();
   app.quit();

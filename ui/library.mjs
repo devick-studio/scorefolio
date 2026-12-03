@@ -1,7 +1,7 @@
 import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status,lockCommand} from './controls.mjs';
 import {mountEditor} from './editor.mjs';
 import {enableArrowInput} from './arrow-input.mjs';
-import {pageHeaderBottom,renderPage} from './scene.mjs';
+import {assetReader,pageHeaderBottom,renderPage} from './scene.mjs';
 import {clonePage,emptyPage,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
 import {dialogError,versionFields,withDialogSave} from './version-settings.mjs';
@@ -73,7 +73,7 @@ function editPages({api,song,a,source,versionSaved}) {
   const editorHost=el('div',null,'library-editor-host'), hint=el('span',null,'muted'), feedback=dialogError();
   const stage=el('div',null,'library-editor-stage');
   stage.append(thumbs,editorHost);
-  const getAsset=id=>api.asset(id);
+  const getAsset=assetReader(api);
   let index=0, selectedThumb, thumbnails=[], renderThumbnails=new AbortController();
   const editor=mountEditor(editorHost,{getAsset,
     canPasteScore:id=>id===work.entries[0].id,
@@ -352,7 +352,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     (content.querySelector('.library-trash-item button')??back).focus();
     status(message);
   }
-  const getAsset=id=>api.asset(id);
+  const getAsset=assetReader(api);
   function paint(sheet,page) {
     if(page)renderPage(sheet,page,getAsset).catch(error=>status(error.message,true));
   }

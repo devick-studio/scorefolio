@@ -167,6 +167,14 @@ function releasePreview(entry) {
   }, () => {});
 }
 
+// 미리보기 캐시는 getAsset 함수가 키이므로, 대화상자를 열 때마다 새 함수를 만들면 캐시와 blob URL이 누적된다.
+// 같은 api에는 항상 같은 함수를 돌려준다.
+const assetReaders = new WeakMap();
+export function assetReader(api) {
+  if (!assetReaders.has(api)) assetReaders.set(api, id => api.asset(id));
+  return assetReaders.get(api);
+}
+
 function preview(score, getAsset, scale) {
   let cache = previewCaches.get(getAsset);
   if (!cache) previewCaches.set(getAsset, (cache = { entries: new Map(), images: new Set() }));

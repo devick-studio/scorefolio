@@ -32,11 +32,13 @@ export function enableArrowInput(field) {
     else field.setSelectionRange(end,end);
   });
   field.addEventListener('input',event=>{
+    // 조합 중 '-' 키는 조합 확정 input이 먼저 오므로, 그 뒤의 하이픈 input까지 IME 표시를 유지한다.
+    const composing=event.isComposing || event.inputType==='insertCompositionText' || event.inputType==='deleteCompositionText';
     const end=field.selectionEnd;
     const inserted=event.isTrusted && event.inputType==='insertText' && event.data==='-';
     dash=inserted && (key==='-' || composingKey) && field.selectionStart===end && field.value[end-1]==='-'
       ?{value:field.value,end}:null;
     key=null;
-    composingKey=false;
+    if (!composing) composingKey=false;
   });
 }
