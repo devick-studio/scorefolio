@@ -11,6 +11,7 @@ const paths={
   arrow:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
   down:'<path d="m6 9 6 6 6-6"/>',
   check:'<path d="m5 12 4.5 4.5L19 7"/>',
+  'swatch-check':'<path d="M6.5 12.5l3.5 3.5 7.5-8"/>',
   undo:'<path d="M8 4 4 8l4 4M4 8h9.5a5.5 5.5 0 0 1 0 11H10"/>',
   redo:'<path d="m16 4 4 4-4 4m4-4h-9.5a5.5 5.5 0 0 0 0 11H14"/>',
   copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/>',

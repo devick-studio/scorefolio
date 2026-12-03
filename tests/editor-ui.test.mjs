@@ -771,6 +771,27 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
         assert.equal(await swatch(name).getAttribute('title'),name==='노랑'?'노랑 · 다시 누르면 색상 바꾸기':name);
       }
       assert.equal(await swatch('노랑').getAttribute('aria-pressed'),'true');
+      const markOf=target=>target.evaluate(node=>{
+        const check=node.querySelector('.color-palette__check'),chip=node.querySelector('.color-palette__chip');
+        const a=check.getBoundingClientRect(),b=chip.getBoundingClientRect();
+        return {ink:getComputedStyle(check).color,checkBackground:getComputedStyle(check).backgroundColor,
+          dx:Math.abs(a.x+a.width/2-b.x-b.width/2),dy:Math.abs(a.y+a.height/2-b.y-b.height/2),
+          ring:getComputedStyle(node.querySelector('.color-palette__chip')).boxShadow};
+      });
+      const yellow=await markOf(swatch('노랑'));
+      assert.equal(yellow.ink,'rgb(17, 17, 17)');
+      assert.equal(yellow.checkBackground,'rgba(0, 0, 0, 0)');
+      assert.ok(yellow.dx<=0.5 && yellow.dy<=0.5,`체크는 칩 중심에 놓입니다. ${JSON.stringify(yellow)}`);
+      const ringColor=await swatch('노랑').evaluate(node=>{
+        const probe=document.createElement('i');
+        probe.style.color='var(--accent, #5066a4)';
+        node.append(probe);
+        const color=getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      });
+      assert.ok(yellow.ring.includes(ringColor),`선택한 칩은 강조 링을 가집니다. ${yellow.ring}`);
+      assert.equal((await markOf(swatch('주황'))).ring.includes(ringColor),false);
       await win.emulateMedia({forcedColors:'active'});
       try {
         const chip=swatch('주황').locator('.color-palette__chip');
@@ -790,6 +811,16 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await drag(220,220,280,242);
       assert.deepEqual([(await current()).items.at(-1).color,(await current()).items.at(-1).opacity],['#ff90bc',0.4]);
       await viewport.press('t');
+      if (await swatch('검정').getAttribute('aria-pressed')!=='true') await swatch('검정').click();
+      const black=await markOf(swatch('검정'));
+      assert.equal(black.ink,'rgb(255, 255, 255)');
+      assert.ok(black.dx<=0.5 && black.dy<=0.5);
+      await swatch('검정').press('Enter');
+      const gridBlack=await markOf(catalog.getByRole('button',{name:'검정',exact:true}));
+      assert.equal(gridBlack.ink,'rgb(255, 255, 255)');
+      assert.ok(gridBlack.ring.includes(ringColor),`색상표의 선택 칸도 강조 링을 가집니다. ${gridBlack.ring}`);
+      assert.equal((await markOf(catalog.getByRole('button',{name:'흰색',exact:true}))).ring.includes(ringColor),false);
+      await win.keyboard.press('Escape');
       const darkBlueChip=swatch('진한 파랑');
       await darkBlueChip.click();
       assert.match(await darkBlueChip.getAttribute('title'),/다시 누르면 색상 바꾸기/);
@@ -847,7 +878,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await viewport.press('t');
       await plumChip.click();
       await picker.getByRole('button',{name:'이 칸 초기화',exact:true}).click();
-      await swatch('검정').click();
+      if (await swatch('검정').getAttribute('aria-pressed')!=='true') await swatch('검정').click();
       await viewport.press('m');
       await swatch('흰색').click();
       await viewport.press('s');
@@ -927,12 +958,12 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await swatch('베이지').click();
       await swatch('베이지').click();
       await reset.click();
-      await swatch('검정').click();
+      if (await swatch('검정').getAttribute('aria-pressed')!=='true') await swatch('검정').click();
       await viewport.press('s');
       assert.equal(await swatch('진한 청록').isVisible(),true);
       await swatch('진한 청록').click();
       await reset.click();
-      await swatch('검정').click();
+      if (await swatch('검정').getAttribute('aria-pressed')!=='true') await swatch('검정').click();
       await win.locator('#palette-mirror').evaluate(node=>node.remove());
     });
 
