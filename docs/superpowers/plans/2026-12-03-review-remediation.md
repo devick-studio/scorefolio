@@ -83,7 +83,7 @@ Task 4가 의존하는 세션 분리는 Task 4 안에서 먼저 수행한다.
   - 내보내기 기본 이름에 `safeFileName`을 적용하고, 백업 이름에는 `localDate`를 쓴다(`domain/document.mjs`의 `today()`를 재사용할 수 있으면 재사용한다).
   - 쓰기 실패는 `friendlyFsError`로 감싼다.
   - `app.on('second-instance')`에서 창을 `restore()`·`focus()`한다.
-  - `session.defaultSession.setPermissionRequestHandler((_wc,_perm,cb)=>cb(false))`를 설정한다.
+  - `session.defaultSession.setPermissionRequestHandler`와 `setPermissionCheckHandler`를 설정한다. 앱 origin(`scorefolio://local`)의 클립보드 권한(`clipboard-read`, `clipboard-sanitized-write`)만 허용하고 나머지는 거부한다. `shell.mjs`의 붙여넣기(`clipboard.readText`)가 계속 동작하는지 GUI로 확인한다.
   - `pickFiles`는 파일당 300MB를 넘으면 `'300MB보다 큰 파일은 가져올 수 없습니다: 파일명'` 오류를 낸다.
   - `openExternal`은 `isWebUrl`을 통과한 URL만 `shell.openExternal`로 연다.
   - 라이브러리 위치를 읽지 못하면 `dialog.showMessageBox`로 [다시 시도] [기본 라이브러리로 열기] [종료]를 제시한다. 기본 라이브러리를 고르면 포인터 파일을 `library-location.json.broken-<시각>`으로 옮기고 기본 경로로 연다.
@@ -111,7 +111,10 @@ Task 4가 의존하는 세션 분리는 Task 4 안에서 먼저 수행한다.
   - (f) 변경이 없으면 바로 종료한다.
 - [ ] **Step 4:** 테스트가 (a)에서 실패하는지 확인한다.
 - [ ] **Step 5:** 메인과 렌더러에 닫기 흐름을 구현한다.
-  - 메인: `windowRef.on('close')`에서 허용 플래그가 없으면 `preventDefault`하고 `folio:closeRequested`를 보낸다. 10초 안에 응답이 없으면 `destroy()`한다. `answerClose(true)`를 받으면 플래그를 세우고 `close()`한다.
+  - 메인: `windowRef.on('close')`에서 허용 플래그가 없으면 `preventDefault`하고 `folio:closeRequested`를 보낸다. 렌더러는 받자마자 `folio.ackClose()`로 수신을 확인한다. 10초 제한은 수신 확인까지만 적용하고, 사용자 선택은 제한 없이 기다린다(설계 리뷰 B3). 수신 확인이 없으면 `destroy()`한다. 닫기 요청이 이미 진행 중이면 추가 요청은 무시한다. `answerClose(true)`를 받으면 플래그를 세우고 `close()`한다.
+  - 업데이트 설치: `installUpdate`가 `quitAndInstall`을 호출하기 직전에 메인의 종료 허용 플래그를 세운다(B4). `prepareUpdateInstall`은 기존처럼 초안을 기록한다.
+  - 다른 모달이 열려 있을 때 닫기 요청을 받으면, 그 모달을 닫고(취소로 처리) 저장 확인을 띄운다. 모달 결과는 기존 `close` 이벤트 계약을 따른다.
+  - 테스트 종료 경로: 기존 GUI 스크립트는 `app.close()`로 끝난다. 환경 변수 `SCOREFOLIO_TEST_ALLOW_QUIT=1`이면 저장 확인 없이 종료한다. 모든 windows-* 스크립트의 실행 환경에 이 변수를 추가하고, 새 close-guard 스크립트에서만 빼고 실행한다.
   - 렌더러: `editor.flush()` → 대기 중인 초안 저장 완료 → `canReplace()` 결과를 응답한다. 라이브러리 악보 편집 창이 열려 있고 변경이 있으면 그 창의 확인을 먼저 거친다(Task 13의 dirty 플래그 사용).
   - 업데이트 설치 경로(`prepareUpdateInstall`)는 같은 함수를 재사용한다.
 - [ ] **Step 6:** 새 스크립트와 Step 1의 스크립트, `windows-app-update.mjs`를 실행한다.
@@ -140,7 +143,11 @@ Task 4가 의존하는 세션 분리는 Task 4 안에서 먼저 수행한다.
   - 원본 회수: `putAsset`이 새로 만든 원본을 항상 `retired_score_assets`에 넣는다. `recoverImports`에서 보류가 없고 참조도 없는 원본을 일괄 회수한다.
   - 회수 성능: 트랜잭션마다 참조 집합을 한 번 계산하는 헬퍼(`#referencedAssets()`)를 만들어 `emptyTrash`와 일괄 회수에서 재사용한다.
   - 스키마 대조: 버전별 기대 `sqlite_schema` 목록(type, name)을 정의하고 정확히 일치하는지 확인한다. 기대 목록은 새 DB를 만들어 얻은 값과 대조하는 테스트로 고정한다.
-  - 버전 업데이트: head 문서의 digest가 새 문서와 같으면 head를 그대로 반환한다.
+  - 버전 업데이트: head 문서와 새 문서에서 `versionId`(및 저장 시마다 바뀌는 식별 필드)를 뺀 정규화 비교가 같으면 head를 그대로 반환한다. digest 직접 비교는 `versionId`가 달라 항상 다르므로 쓰지 않는다.
+  - 스키마 대조 범위: 기대 목록의 테이블은 정확히 일치해야 한다. `IF NOT EXISTS`로 붙는 `pending_imports`와 그 인덱스는 있어도 되고 없어도 된다. 트리거·뷰와 목록에 없는 객체는 거절한다.
+  - `version` IPC는 `app/preload.cjs`의 `names`와 `app/main.mjs:46`의 protect 목록 양쪽에 추가한다. 요약 버전에는 `pageCount`를 포함한다(`library.mjs:488-494` 이력의 쪽수 표시가 사용한다).
+  - NFKC 정규화를 적용하면 시작 시 `#distinguishSongTitles`가 기존 곡명 일부에 `(2)`를 붙일 수 있다. 이 동작을 테스트로 고정하고 README의 같은 이름 규칙 문단에 전각·제로폭 문자도 같은 이름으로 본다고 적는다.
+  - 0.1.0 데이터의 기존 고아 원본: `recoverImports`의 일괄 회수는 회수 후보 표시가 없는 원본도 참조가 없으면 회수한다(참조 검사는 `#collectRetiredAsset`과 같은 조건). 테스트로 고정한다.
   - 이관 사본: 이관 직전에 `VACUUM INTO`로 사본을 만든다.
   - `list()`는 위 Interfaces의 형태로 반환한다. UI 소비처(`ui/library.mjs`의 이력·복원 화면 등)에서 `summary:true`인 버전의 본문이 필요하면 `api.version(id)`로 조회하도록 바꾼다.
 - [ ] **Step 4:** `npm test`, `node tests/windows-library.mjs`, `node tests/windows-version-switch.mjs`를 실행한다.
@@ -165,7 +172,10 @@ Task 4가 의존하는 세션 분리는 Task 4 안에서 먼저 수행한다.
 - [ ] **Step 3:** 구현한다.
   - `pdf.mjs`는 asset id별로 pdfjs 문서를 캐시하고 끝날 때 `destroy`한다.
   - `main.mjs`의 `exportPdf`·`backup`·`restore` 핸들러는 워커를 사용한다. 진행 중인 작업이 있으면 같은 작업을 `'이미 진행 중인 작업이 있습니다.'`로 거절한다.
-  - 앱 종료 시 워커를 `terminate`한다.
+  - 앱 종료 시 워커를 `terminate`한다. `terminate`하면 워커의 finally가 실행되지 않으므로 stage·임시 파일은 메인이 지운다.
+  - 원본 버퍼는 `transferList`로 넘긴다. 백업 워커의 `DatabaseSync`에는 `timeout`(5000ms)을 지정한다. 읽기 전용 연결에서 WAL 상태로 `VACUUM INTO`가 되는지 테스트로 확인한다. 안 되면 일반 연결을 쓴다.
+  - 패키지 확인: 구현 직후 `npm run dist -- --publish never`로 빌드하고, 압축을 푼 앱에서 asar 안의 워커 ESM 로드, pdfjs, 글꼴 `readFile`이 되는지 내보내기 한 번으로 확인한다. 필요하면 `asarUnpack`을 설정한다.
+  - 응답성 측정: 200쪽 PDF를 내보내는 동안 렌더러에서 `api.location()` 왕복 시간을 측정하고, 200ms 미만인지 GUI 스크립트에 단언한다.
   - 셸의 내보내기·백업·복원은 `withBusy`를 사용한다.
 - [ ] **Step 4:** `npm test`, `node tests/windows-flow.mjs`(내보내기·백업·복원 포함)를 실행한다. GUI 스크립트에 "내보내기 중 `#status`가 'PDF 만드는 중…'이고 파일 메뉴의 PDF 내보내기가 disabled" 단언을 추가한다.
 - [ ] **Step 5:** 커밋 `perf(pdf): PDF 내보내기와 백업을 워커로 옮기고 진행 상태 표시`
@@ -178,7 +188,7 @@ Task 4가 의존하는 세션 분리는 Task 4 안에서 먼저 수행한다.
   - `PDF 출력은 글꼴에 없는 글자를 보고한다`: 텍스트 `'CΔ7 ✓'`를 내보내면 `missingGlyphs`가 `['✓']`이다(Δ는 ∆로 대체되므로 빠진다).
   - `Δ는 ∆로 대체되어 PDF 텍스트에 포함된다`: 출력을 pdfjs로 텍스트 추출하면 `'C∆7'`이 있다.
 - [ ] **Step 2:** 실패를 확인한다.
-- [ ] **Step 3:** 구현한다. 그리기 직전에 `font.hasGlyphForCodePoint`로 확인하고, 대체 표 `{'Δ':'∆'}`를 적용한다. 대체 후에도 없는 글자는 중복 없이 모아 반환한다. 셸은 `missingGlyphs`가 있으면 대화상자를 띄운다. 제목 "일부 글자가 PDF에 표시되지 않습니다", 본문은 누락 글자 목록과 "다른 글자로 바꾼 뒤 다시 내보내세요."이며 [확인] 버튼을 둔다(Task 12 디자인).
+- [ ] **Step 3:** 구현한다. 먼저 세 Nanum 글꼴에 U+2206이 있는지 확인하고, 없으면 대체 표에서 뺀다. 대체는 `widthOfTextAtSize` 측정 전에 적용한다. 그리기 직전에 `font.hasGlyphForCodePoint`로 확인하고, 대체 표 `{'Δ':'∆'}`를 적용한다. 대체 후에도 없는 글자는 중복 없이 모아 반환한다. 셸은 `missingGlyphs`가 있으면 대화상자를 띄운다. 제목 "일부 글자가 PDF에 표시되지 않습니다", 본문은 누락 글자 목록과 "다른 글자로 바꾼 뒤 다시 내보내세요."이며 [확인] 버튼을 둔다(Task 12 디자인).
 - [ ] **Step 4:** `npm test`를 실행한다.
 - [ ] **Step 5:** 커밋 `fix(pdf): 글꼴에 없는 글자를 대체하거나 내보내기 후 알림`
 
@@ -186,17 +196,26 @@ Task 4가 의존하는 세션 분리는 Task 4 안에서 먼저 수행한다.
 
 **Files:** `domain/geometry.mjs:48-56`, `ui/scene.mjs:265`, `app/pdf.mjs:325-327`, `tests/editor.test.mjs`, `tests/graphics.test.mjs`, `tests/editor-ui.test.mjs:384-398`
 
+**호환 설계(설계 리뷰 B1 반영):** 연결 마킹의 x·y는 anchor 기준 상대 좌표다. 저장된 마킹의 해석을 바꾸면 기존 문서가 어긋나므로 표시 플래그를 쓴다.
+- 새로 그리는 연결 가림(`mask`)·형광펜(`highlight`, 실제 이름은 `geometry.mjs:92` 확인)에는 `scoreSpace:true`를 저장한다.
+- 플래그가 없는 기존 항목은 기존 균일 행렬을 유지해 화면과 PDF가 바뀌지 않는다.
+- 악보의 크기·자르기·회전을 바꾸는 편집을 적용하기 직전에, 그 악보에 연결된 플래그 없는 가림·형광펜을 현재 페이지 위치가 같도록 scoreSpace 좌표로 변환한다. 같은 실행 취소 단계에 포함한다. 두 행렬 모두 악보 축에 정렬된 아핀 변환이므로 사각형과 점의 변환은 정확하다.
+
 **Interfaces:**
-- Produces: `itemMatrix(score, item)`. `item.kind`가 `'mask'` 또는 `'highlighter'`(실제 종류 이름은 `domain/editor.mjs`에서 확인)이면 anchor가 있어도 `scoreMatrix(score)`를 반환한다.
-- Produces: `itemCrop(score, item)`. `kind`가 `'text'`이면 `null`을 반환한다(현재 `part` 예외와 같은 방식).
+- Produces: `itemMatrix(score, item)`. `item.scoreSpace`이면 `m=scoreMatrix(score)`에서 `[m0,m1,m2,m3,…transformPoint(m,anchor)]`를 반환하고, 아니면 기존 동작을 유지한다.
+- Produces: `itemCrop(score, item)`. `scoreSpace` 항목은 `{x:crop.x-anchor.x, y:crop.y-anchor.y, w:crop.w, h:crop.h}`를 원본 단위로 반환한다. `kind==='text'`는 `null`을 반환한다(`part` 예외와 같다).
+- Produces: `toScoreSpace(score, item): item`(geometry). 기존 항목을 같은 페이지 위치의 scoreSpace 좌표로 변환한다.
 
 - [ ] **Step 1: 실패 테스트** (`tests/editor.test.mjs`)
-  - `연결된 가림은 악보의 비균등 확대를 따라 원본 영역을 덮는다`: 악보 h를 2배로 하면 가림 네 모서리의 원본 좌표 역변환이 변형 전과 같다(오차 1e-6).
-  - `90도 회전한 악보에서도 가림이 원본 영역을 덮는다`
+  - `scoreSpace 가림은 악보의 비균등 확대를 따라 원본 영역을 덮는다`: 악보 h를 2배로 하면 가림 네 모서리의 원본 좌표 역변환이 변형 전과 같다(오차 1e-6).
+  - `90도 회전한 악보에서도 scoreSpace 가림이 원본 영역을 덮는다`
+  - `플래그 없는 기존 연결 가림의 페이지 좌표는 바뀌지 않는다`: 균일·비균등 악보 모두에서 변경 전후 페이지 좌표가 같다.
+  - `toScoreSpace는 페이지 위치를 보존한다`: 비균등 악보의 기존 가림·형광펜 점의 페이지 좌표가 변환 전후 같다.
   - `연결된 텍스트는 자르기 경계로 잘리지 않는다`: `itemCrop(score,{kind:'text',anchor})`가 `null`이다.
   - `글자·도장은 비균등 확대에도 균일 배율을 유지한다`(기존 동작 고정)
-- [ ] **Step 2:** `tests/editor-ui.test.mjs:384-398`의 가림 비율 단언을 "악보를 세로로 늘린 뒤 가림 높이가 악보 높이 비율만큼 늘어난다"로 바꾼다. 화살표 기호는 계속 비율을 유지하는지 확인한다.
-- [ ] **Step 3:** 실패를 확인한 뒤 구현한다. PDF 출력은 같은 도메인 함수를 사용하는지 확인한다.
+  - (`tests/graphics.test.mjs`) `PDF에서 늘린 악보의 scoreSpace 가림이 원본 영역을 덮는다`: 원본의 검은 사각형 위에 가림을 그린 뒤 악보를 세로로 2배 늘리고 PDF를 만든다. 렌더링한 영역에 검은 화소가 없다.
+- [ ] **Step 2:** `tests/editor-ui.test.mjs:384-398`의 가림 비율 단언을 바꾼다. 새 내용은 "새로 그린 가림은 악보를 세로로 늘리면 높이가 악보 높이 비율만큼 늘어난다"이다. 화살표 기호는 계속 비율을 유지하는지 확인한다. 악보 크기 조절을 실행 취소하면 변환 전 상태로 돌아오는지도 확인한다.
+- [ ] **Step 3:** 실패를 확인한 뒤 구현한다. PDF 출력은 같은 도메인 함수를 사용하는지 확인한다. 형광펜 선 굵기는 비등방 배율에서 굵기가 달라질 수 있음을 수용한다(결정 기록).
 - [ ] **Step 4:** `npm test`와 `node tests/windows-viewport.mjs`를 실행한다.
 - [ ] **Step 5:** 커밋 `fix(editor): 연결 가림이 악보 변형을 따라 원본 영역을 덮도록 수정`
 
@@ -298,7 +317,7 @@ Task 4가 의존하는 세션 분리는 Task 4 안에서 먼저 수행한다.
   - 컨텍스트 메뉴: 5곳 모두 Shift+F10으로 열리고 Esc로 닫히면 초점이 돌아온다.
 - [ ] **Step 2:** 실패를 확인한다.
 - [ ] **Step 3:** 구현한다.
-  - 악보집 삭제 되돌리기: 삭제 전에 문서 스냅샷과 원본 id를 확보하고, 각 원본을 `holdAsset(id, 'undo-book:'+bookId)`로 보류한다. 되돌리기는 `saveService(snapshot)` 뒤 `cancelImport` 토큰을 정리하고, 시간 초과 시 `cancelImport`로 보류를 푼다. 앱이 종료되면 다음 실행의 `recoverImports`가 정리하는지 `tests/store.test.mjs`에 단위 테스트를 추가한다.
+  - 악보집 삭제 되돌리기(설계 리뷰 B2): `pending_imports.token`은 기본 키다. 보류 토큰은 원본마다 `'undo-book:'+bookId+':'+assetId`로 쓰고 해제도 원본마다 한다. 보류 대상은 `entries[].assetId`뿐 아니라 페이지의 모든 score 항목 원본이다(`documentAssets` 재사용). 삭제 대상이 열린 문서이고 dirty면, 삭제 전에 저장 여부를 먼저 묻는다(`canReplace`). 따라서 되돌리기는 저장본만 복구한다. 되돌리기 시점에 폴더가 사라졌으면 `folderId`를 null로 바꿔 저장한다. 위 방식으로 삭제 전에 문서 스냅샷과 원본 id를 확보하고 각 원본을 보류한다. 되돌리기는 `saveService(snapshot)` 뒤 `cancelImport` 토큰을 정리하고, 시간 초과 시 `cancelImport`로 보류를 푼다. 앱이 종료되면 다음 실행의 `recoverImports`가 정리하는지 `tests/store.test.mjs`에 단위 테스트를 추가한다.
   - 버전 교체 되돌리기: 기존 `entryDeletion` 패턴처럼 교체 전 doc 스냅샷을 문서 수준 되돌리기에 넣는다.
   - 복원 전에 `canReplace()`를 호출한다.
   - Figma 프레임 1·2·5를 따른다.
