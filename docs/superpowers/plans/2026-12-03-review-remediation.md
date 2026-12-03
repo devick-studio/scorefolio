@@ -378,6 +378,27 @@ Task 4가 의존하는 세션 분리는 Task 4 안에서 먼저 수행한다.
 - [ ] **Step 4:** `npm run lint`와 `npm test`를 실행한다.
 - [ ] **Step 5:** 커밋 `chore: ESLint 권장 규칙 도입과 발견된 결함 수정`
 
+### Task 19: 색상 팔레트 선택 표시
+
+설계 문서 "화면 설계" 9번을 구현한다(2026-12-04 사용자 요청으로 추가, Task 6 다음에 실행).
+
+**Files:** `ui/color-palette.mjs`, `ui/editor-icons.mjs`, `ui/editor.css`, `tests/editor-ui.test.mjs`
+
+**Interfaces:**
+- Produces: `ui/color-palette.mjs`의 export `swatchInk(hex: string): '#111111'|'#ffffff'`(상대 휘도 > 0.4이면 `'#111111'`). `paintSwatch`가 `--swatch-ink`를 함께 설정한다.
+- Produces: `editorIcon('swatch-check')`(경로 `M6.5 12.5l3.5 3.5 7.5-8`). 편집기 기호 메뉴의 `'check'`는 바꾸지 않는다.
+
+- [ ] **Step 1: 실패 테스트** `tests/editor-ui.test.mjs`의 빠른 색상 시나리오에 추가한다.
+  - 선택된 "노랑" 칩의 체크 색은 `rgb(17, 17, 17)`, "검정"을 선택하면 `rgb(255, 255, 255)`이다.
+  - 체크의 배경은 투명(`rgba(0, 0, 0, 0)`)이다.
+  - 체크 상자의 중심과 칩 상자의 중심 차이가 가로·세로 0.5px 이하다(장치 배율 1.25).
+  - 선택된 칩의 `box-shadow`에 `--accent` 색이 들어 있고, 선택되지 않은 칩에는 없다.
+  - 색상표에서도 선택 칸에 같은 규칙이 적용된다.
+- [ ] **Step 2:** `node --test tests/editor-ui.test.mjs`로 실패를 확인한다.
+- [ ] **Step 3:** 구현한다. 값은 설계 문서 9번을 그대로 쓴다. 강제 색 모드에서 칩 색이 유지되는 기존 단언은 계속 통과해야 한다.
+- [ ] **Step 4:** `npm test`를 실행하고, 밝은·어두운 테마의 편집기 옵션 막대(형광펜·펜·텍스트)와 열린 색상표를 125% 배율로 캡처해 보고서에 첨부한다.
+- [ ] **Step 5:** 커밋 `style(editor): 색상 팔레트 선택 표시를 색 위 체크와 강조 링으로 개선`
+
 ### Task 18: 독립 QA·최종 리뷰·통합
 
 - [ ] **Step 1:** QA 서브 에이전트(`scorefolio-windows-qa` 역할 지침)가 모든 `tests/windows-*.mjs`와 `npm test`를 실행한다. `npm run dist -- --publish never`로 만든 설치 파일로 설치·실행·제거를 확인하고, 수용 기준 1–8을 GUI로 확인해 관찰 결과를 기록한다.
