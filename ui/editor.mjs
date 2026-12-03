@@ -1,5 +1,5 @@
 import {
-  canChangeParent, cropScore, cropScoreHandle, editorHistory, localPoint, pagePoint, pasteItems, prepareSelectionMove,
+  canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, localPoint, pagePoint, pasteItems, prepareSelectionMove,
   resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent,
 } from '../domain/editor.mjs';
 import { A4, fontName, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, toScoreSpace, validPartText } from '../domain/geometry.mjs';
@@ -26,7 +26,7 @@ const toolShortcuts={select:'V',text:'T',part:'P',mask:'M',pen:'B',highlight:'H'
   slash:'S',cross:'X',arrow:'A',symbol:'U',crop:'C'};
 const toolsByKey=new Map(Object.entries(toolShortcuts).map(([tool,key])=>[key.toLowerCase(),tool]));
 const shortcuts={undo:['Ctrl+Z','Control+Z'],redo:['Ctrl+Shift+Z / Ctrl+Y','Control+Shift+Z Control+Y'],
-  copy:['Ctrl+C','Control+C'],paste:['Ctrl+V','Control+V'],delete:['Delete','Delete'],
+  copy:['Ctrl+C','Control+C'],paste:['Ctrl+V','Control+V'],delete:['Delete / Backspace','Delete Backspace'],
   pan:['Space + 드래그 / 가운데 버튼 드래그']};
 const isStroke=mode=>mode==='pen' || mode==='highlight';
 const isTextMark=kind=>kind==='text' || kind==='part';
@@ -209,6 +209,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   let spaceHeld=false;
   let typing=null;
   let movingNodes=[];
+  let nudge=null;
   let partTextComposing=false;
   let partTextDraft=null;
   let linked=true;
@@ -223,11 +224,19 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   }
   function owner(item) { return item?.kind==='score'?item:itemById(item?.parentId); }
   function hit(target) { return itemById(target?.closest?.('[data-id]')?.dataset.id); }
-  function modelMark() {
-    if (mode==='select' && selected()?.kind!=='score') return selected();
-    return undefined;
+  // 악보를 포함하지 않은 선택만 마킹 속성 편집 대상으로 본다.
+  function modelMarks() {
+    const items=mode==='select'?[...selectedIds].map(itemById).filter(Boolean):[];
+    return items.every(item=>item.kind!=='score')?items:[];
   }
-  function currentStyle() { return modelMark() ?? defaults[mode]; }
+  function modelMark() {
+    const marks=modelMarks();
+    return marks.length===1?marks[0]:undefined;
+  }
+  function currentStyle() {
+    const marks=modelMarks();
+    return marks.length>1?marks[0]:modelMark() ?? defaults[mode];
+  }
   function report(message) { onStatus(message); }
   function getPoint(event,plane=content) {
     const box=plane.getBoundingClientRect();
@@ -237,9 +246,12 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   function syncControls() {
     const item=selected();
     const mark=modelMark();
+    const marks=modelMarks();
+    // 여러 마킹은 종류가 달라도 공통인 색과 불투명도만 편집한다.
+    const multi=marks.length>1;
     const editingScore=item?.kind==='score' && (mode==='select' || mode==='crop');
     const style=currentStyle();
-    const kind=mark?.kind ?? mode;
+    const kind=mark?.kind ?? (multi?marks[0].kind:mode);
     for (const key of [...directTools,'pan']) {
       const button=tools[key];
       button.disabled=!page;
@@ -256,13 +268,13 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     actions.paste.disabled=!page || !clipboard;
     actions.crop.setAttribute('aria-pressed',String(mode==='crop'));
     scoreOptions.hidden=!editingScore;
-    partOptions.hidden=kind!=='part';
+    partOptions.hidden=kind!=='part' || multi;
     markOptions.hidden=!style;
     if (optionsHost) {
       const target=editingScore?'악보':mark?labels[stampKind(mark) ?? mark.kind]:null;
       optionsHost.hidden=!page || !(editingScore || style || selectedIds.size>1);
       optionTitle.textContent=target?`선택 객체 · ${target}`
-        :style?`도구 · ${labels[mode]}`:`선택 객체 · ${selectedIds.size}개`;
+        :style && !multi?`도구 · ${labels[mode]}`:`선택 객체 · ${selectedIds.size}개`;
     }
     note.hidden=!page || Boolean(style && !isStroke(mode));
     note.textContent=mode==='crop'?'남길 범위를 드래그하세요.'
@@ -282,11 +294,15 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     }
     const visual=markStyle({kind,...style});
     options.linked.checked=mark?Boolean(style.parentId):linked;
-    palette.update(paletteKinds[kind] ?? kind,visual.color);
-    options.size.parentElement.hidden=kind==='mask';
+    options.linked.parentElement.hidden=multi;
+    const paletteKind=name=>paletteKinds[name] ?? name;
+    const sharedKind=multi && marks.every(other=>paletteKind(other.kind)===paletteKind(kind));
+    const sharedColor=multi && marks.every(other=>markStyle(other).color===visual.color);
+    palette.update(multi && !sharedKind?'symbol':paletteKind(kind),multi && !sharedColor?'':visual.color);
+    options.size.parentElement.hidden=kind==='mask' || multi;
     options.size.value=Math.round(visual.size*markingScale(owner(mark))*100)/100;
     options.opacity.value=Math.round(visual.opacity*100);
-    options.font.parentElement.hidden=kind!=='text';
+    options.font.parentElement.hidden=kind!=='text' || multi;
     options.font.value=fontName(style);
     if (kind==='part') {
       options.partText.value=style.text;
@@ -317,7 +333,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (handles) {
       for (const [key,point] of resizeHandles(item)) {
         const p=pagePoint(parent,point,item);
-        rootNode.append(svg('circle',{class:'score-editor__handle',
+        rootNode.append(svg('circle',{class:'score-editor__handle score-editor__handle--'+handleCursor(key,parent?.angle ?? 0),
           cx:p.x,cy:p.y,r:4.8/zoom,'data-handle':key}));
       }
     }
@@ -405,7 +421,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     }
     const task=new AbortController();
     rendering=task;
-    renderPage(art,page,getAsset,{signal:task.signal,scale:zoom}).then(()=>{
+    renderPage(art,page,getAsset,{signal:task.signal,scale:zoom,hitArea:true}).then(()=>{
       if (task.signal.aborted) return;
       redrawOverlay();
     }).catch(error=>{
@@ -673,16 +689,44 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       report('가림이나 텍스트의 모양을 유지하려면 연결된 악보와 함께 복사하세요.');
       return;
     }
-    const copies=pasteItems(clipboard,page.items);
+    clipboard.pastes=(clipboard.pastes ?? 0)+1;
+    const copies=pasteItems(clipboard,page.items,undefined,clipboard.pastes);
     selectedIds=new Set(copies.filter((_,i)=>clipboard.selection.has(clipboard.items[i].id)).map(item=>item.id));
     mode='select';
     applyItems([...page.items,...copies],{message:'복사한 객체를 붙여넣었습니다.'});
   }
 
+  function selectAll() {
+    if (!page.items.length) return;
+    if (mode!=='select') changeMode('select');
+    selectedIds=new Set(page.items.map(item=>item.id));
+    activateOptions?.();
+    syncControls();
+    redrawOverlay();
+  }
+
+  // 방향키를 누르고 있는 동안의 이동은 첫 입력의 기록 한 단계에 묶는다.
+  function nudgeSelection(event) {
+    const step=event.shiftKey?10:1;
+    const dx=event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0;
+    const dy=event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0;
+    const items=prepareSelectionMove(page.items,selectedIds,{x:0,y:0},measureMarkText)?.apply({x:dx,y:dy});
+    if (!items || items===page.items) return;
+    applyItems(items,{record:!nudge});
+    nudge=true;
+  }
+
+  function endNudge(event) {
+    if (event.key.startsWith('Arrow')) nudge=null;
+  }
+
   function goHistory(direction) {
     finishText();
     cancelDrag();
+    nudge=null;
     applyItems(history[direction](page.items),{record:false,message:direction==='undo'?'작업을 취소했습니다.':'작업을 다시 실행했습니다.'});
+    // 다시 실행이 실패해 목록이 그대로여도 기록 상태에 맞춰 버튼을 갱신한다.
+    syncControls();
   }
 
   function newMark(kind,p,base=defaults[kind]) {
@@ -773,6 +817,13 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (!page || event.button!==0 || mode==='pan' || pan || event.target.closest('.score-editor__input')) return;
     if (typing) {
       finishText();
+      // 입력을 확정한 뒤 클릭한 다른 객체가 있으면 그 객체를 선택한다.
+      const other=hit(event.target);
+      if (other) {
+        mode='select';
+        paper.dataset.mode=mode;
+        select(other);
+      }
       event.preventDefault();
       return;
     }
@@ -849,7 +900,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         drag.moveTo=drag.movePlan?.constrain(p) ?? from;
       } else drag.moveTo=undefined;
     } else if (type==='place') {
-      if (distance<3) preview={...item};
+      // 클릭 중 손이 조금 움직여도 도장을 찍고, 크게 끌면 취소한다.
+      if (distance<=6) preview={...item};
     } else if (type==='draw') {
       if (item.kind==='mask') {
         let target=p;
@@ -927,6 +979,16 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
 
   function editStyle(property,value) {
     if (property==='color' || property==='font' || Number.isFinite(value)) {
+      const marks=modelMarks();
+      if (marks.length>1) {
+        // 여러 마킹에는 모든 종류에 공통인 색과 불투명도만 적용하고 한 번의 실행 취소 단계로 묶는다.
+        if (property==='color' || property==='opacity') {
+          const ids=new Set(marks.map(mark=>mark.id));
+          applyItems(page.items.map(other=>ids.has(other.id) && other[property]!==value?{...other,[property]:value}:other));
+        }
+        syncControls();
+        return;
+      }
       const item=modelMark();
       if (item) {
         if (property==='size') value/=markingScale(owner(item));
@@ -1116,6 +1178,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   viewport.addEventListener('blur',releaseSpace);
   window.addEventListener('blur',cancelPan);
   window.addEventListener('keyup',releasePanKey);
+  window.addEventListener('keyup',endNudge);
   function releasePanKey(event) {
     if (event.code==='Space') releaseSpace();
   }
@@ -1179,7 +1242,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     } else if (event.ctrlKey && key==='z') goHistory(event.shiftKey?'redo':'undo');
     else if (event.ctrlKey && key==='y') goHistory('redo');
     else if (tool && (tool!=='crop' || selected()?.kind==='score')) changeMode(tool==='symbol'?symbolTool:tool);
-    else if (key==='delete' && selectedIds.size) deleteItems(selectedIds);
+    else if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && toolKey==='a') selectAll();
+    else if ((key==='delete' || key==='backspace') && selectedIds.size) deleteItems(selectedIds);
+    else if (key.startsWith('arrow') && mode==='select' && selectedIds.size && !drag &&
+        !event.ctrlKey && !event.altKey && !event.metaKey) nudgeSelection(event);
     else if (key==='escape' && pan) endPan();
     else if (key==='escape' && (drag || selectedIds.size || mode!=='select')) {
       changeMode('select');
@@ -1279,6 +1345,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     document.removeEventListener('keydown',dismissTooltip,true);
     window.removeEventListener('blur',cancelPan);
     window.removeEventListener('keyup',releasePanKey);
+    window.removeEventListener('keyup',endNudge);
     rendering?.abort();
     for (const region of detachedRegions) region.remove();
     if (optionsHost) optionsHost.hidden=true;

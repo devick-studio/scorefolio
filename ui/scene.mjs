@@ -275,7 +275,20 @@ export async function renderPage(svg, page, getAsset, options = {}) {
       group.setAttribute('clip-path', 'url(#' + clips.get(key) + ')');
     }
     if (item.id) group.dataset.id = item.id;
-    group.append(await paintItem(item, getAsset, screenScale));
+    const painted = await paintItem(item, getAsset, screenScale);
+    group.append(painted);
+    // 얇은 선도 화면 기준 10px 폭으로 선택·삭제할 수 있도록 편집기에서만 투명 복제본을 둔다.
+    if (options.hitArea && painted.tagName === 'polyline') {
+      const [a, b, c, d] = owner ? itemMatrix(owner, item) : [1, 0, 0, 1];
+      const unit = Math.sqrt(Math.abs(a * d - b * c)) || 1;
+      const width = 10 / ((options.scale ?? viewScale) * unit);
+      const area = painted.cloneNode();
+      area.setAttribute('stroke', 'transparent');
+      area.setAttribute('stroke-width', Math.max(width, Number(painted.getAttribute('stroke-width'))));
+      area.setAttribute('pointer-events', 'stroke');
+      area.removeAttribute('opacity');
+      group.append(area);
+    }
     fragment.append(group);
   }
   if (options.signal?.aborted || pendingRender.get(svg) !== revision) return;

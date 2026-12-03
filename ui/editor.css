@@ -303,10 +303,10 @@
   stroke-width: 1.5px;
   vector-effect: non-scaling-stroke;
 }
-.score-editor__handle[data-handle=nw], .score-editor__handle[data-handle=se] { cursor: nwse-resize; }
-.score-editor__handle[data-handle=ne], .score-editor__handle[data-handle=sw] { cursor: nesw-resize; }
-.score-editor__handle[data-handle=n], .score-editor__handle[data-handle=s] { cursor: ns-resize; }
-.score-editor__handle[data-handle=e], .score-editor__handle[data-handle=w] { cursor: ew-resize; }
+.score-editor__handle--nwse { cursor: nwse-resize; }
+.score-editor__handle--nesw { cursor: nesw-resize; }
+.score-editor__handle--ns { cursor: ns-resize; }
+.score-editor__handle--ew { cursor: ew-resize; }
 .score-editor__viewport:is([data-pan-ready],[data-panning]) { --pan-cursor: grab; cursor: var(--pan-cursor); }
 .score-editor__viewport[data-panning] { --pan-cursor: grabbing; }
 .score-editor__viewport:is([data-pan-ready],[data-panning]) :is(.score-editor__paper,.score-editor__art [data-id],.score-editor__handle) {

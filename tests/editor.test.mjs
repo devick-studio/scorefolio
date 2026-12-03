@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canChangeParent, cropScore, cropScoreHandle, editorHistory, moveItem, pagePoint, pasteItems, prepareSelectionMove, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, stampPoints, switchParent } from '../domain/editor.mjs';
+import { canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, moveItem, pagePoint, pasteItems, prepareSelectionMove, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, stampPoints, switchParent } from '../domain/editor.mjs';
 import { inversePoint, itemCrop, itemMatrix, markingScale, scoreMatrix, strokePoints, toScoreSpace, transformPoint } from '../domain/geometry.mjs';
 
 const score={id:'score',kind:'score',nativeWidth:120,nativeHeight:100,x:30,y:20,w:100,h:80,angle:90,crop:{x:10,y:20,w:100,h:80}};
@@ -446,4 +446,22 @@ test('악보에 연결하는 가림·형광펜은 scoreSpace로 저장하고 해
   const highlight={id:'highlight',kind:'highlight',parentId:null,points:[[60,50],[90,55]],size:8};
   assert.equal(switchParent(highlight,null,stretched).scoreSpace,true);
   assert.equal('scoreSpace' in switchParent(text,null,{...score,angle:0}),false);
+});
+
+test('붙여넣기 횟수만큼 오프셋이 누적된다',()=>{
+  const free={id:'free',kind:'mask',parentId:null,x:10,y:20,w:5,h:5};
+  const offsets=[1,2,3].map(count=>pasteItems({items:[free]},[],()=>'copy',count)[0]);
+  assert.deepEqual(offsets.map(item=>[item.x,item.y]),[[19,29],[28,38],[37,47]]);
+});
+
+test('악보 각도에 맞춰 45도 단위로 회전한 크기 조절 커서를 고른다',()=>{
+  const cursors=angle=>['e','se','s','sw'].map(handle=>handleCursor(handle,angle));
+  assert.deepEqual(cursors(0),['ew','nwse','ns','nesw']);
+  assert.deepEqual(cursors(45),['nwse','ns','nesw','ew']);
+  assert.deepEqual(cursors(90),['ns','nesw','ew','nwse']);
+  assert.deepEqual(cursors(-45),['nesw','ew','nwse','ns']);
+  assert.deepEqual(cursors(20),cursors(0));
+  assert.deepEqual(cursors(30),cursors(45));
+  assert.equal(handleCursor('w',180),'ew');
+  assert.equal(handleCursor('nw',0),'nwse');
 });
