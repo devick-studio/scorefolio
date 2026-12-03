@@ -61,6 +61,8 @@ try {
   const nameField=win.getByLabel('악보집 이름',{exact:true});
   await nameField.fill('임시');await nameField.press('Control+A');
   await command(win,'편집',/^붙여넣기/);
+  // 붙여넣기는 클립보드를 비동기로 읽은 뒤 입력하므로 반영될 때까지 기다린다.
+  await win.waitForFunction(node=>node.value==='주일 통합예배',await nameField.elementHandle()).catch(()=>{});
   assert.equal(await nameField.inputValue(),'주일 통합예배');
   await command(win,'파일','PDF 내보내기');
   await win.getByRole('status').getByText('내보낼 페이지를 추가하세요.').waitFor();
