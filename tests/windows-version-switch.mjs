@@ -52,7 +52,7 @@ async function fixture(folder){
 }
 
 const folder=await mkdtemp(join(tmpdir(),'scorefolio-version-switch-'));
-const env={...process.env,SCOREFOLIO_DATA_DIR:folder};
+const env={...process.env,SCOREFOLIO_DATA_DIR:folder,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 const launch=()=>electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env,timeout:30000});

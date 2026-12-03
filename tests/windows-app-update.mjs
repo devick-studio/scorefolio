@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {_electron as electron} from 'playwright-core';
 
 const folder=await mkdtemp(join(tmpdir(),'scorefolio-update-'));
-const env={...process.env,SCOREFOLIO_DATA_DIR:folder};
+const env={...process.env,SCOREFOLIO_DATA_DIR:folder,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 let app;
 try {

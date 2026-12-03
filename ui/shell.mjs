@@ -867,10 +867,36 @@ function settings(){
   box.append(loc,row(button('전체 라이브러리 백업',async()=>{editor.flush();await session.flushPending();if(await api.backup())status('백업 및 무결성 검사 완료');}),
     button('다른 폴더로 복원',restoreLibrary)),feedback);
 }
-async function prepareUpdateInstall(){
-  if(isActionPending()||pendingEntryHold)throw new Error('진행 중인 작업이 끝난 뒤 다시 시도하세요.');
+// 창 닫기와 업데이트 설치가 함께 쓴다. 편집기 입력을 확정하고 대기 중인 초안 저장이 끝나길 기다린다.
+async function settleDocument(){
   editor.flush();
   await session.flushPending();
+}
+// 라이브러리 악보 편집 창처럼 악보집 밖의 편집 내용도 창을 닫기 전에 확인해야 할 때 등록한다. false를 돌려주면 닫기를 취소한다.
+const closeGuards=[];
+async function confirmWindowClose(){
+  let allow=false;
+  try{
+    const modal=$('modal');
+    if(modal.open){
+      // 열린 대화상자는 기존 close 이벤트 계약대로 취소로 닫고, 그 결과 처리가 끝난 뒤 저장 여부를 묻는다.
+      const closed=new Promise(resolve=>modal.addEventListener('close',resolve,{once:true}));
+      closeDialog();
+      await closed;
+    }
+    for(const guard of closeGuards)if(!await guard())return;
+    await settleDocument();
+    allow=await canReplace();
+  }catch(error){status(error.message,true);}
+  finally{api.answerClose(allow).catch(()=>{});}
+}
+api.onCloseRequested(()=>{
+  api.ackClose().catch(()=>{});
+  void confirmWindowClose();
+});
+async function prepareUpdateInstall(){
+  if(isActionPending()||pendingEntryHold)throw new Error('진행 중인 작업이 끝난 뒤 다시 시도하세요.');
+  await settleDocument();
   if(!doc||!session.dirty)return;
   try {
     await api.saveDraft(structuredClone(doc));

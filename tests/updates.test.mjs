@@ -166,6 +166,30 @@ test('다운로드 실패 후에는 다시 다운로드하고 설치에 실패�
   assert.equal(updates[reloaded.retryAction]().phase, 'installing');
 });
 
+test('설치를 시작하기 직전에 앱 종료를 허용하고 설치를 시작하지 못하면 되돌린다', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'scorefolio-updates-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const installer = join(home, 'installer.exe');
+  const order = [];
+  const updater = Object.assign(new EventEmitter(), {
+    async checkForUpdates() { return release(); },
+    async downloadUpdate() { writeFileSync(installer, 'installer'); return [installer]; },
+  });
+  const updates = createUpdates({ currentVersion, updater, home, allowQuit: allowed => order.push(allowed) });
+  await updates.checkUpdate();
+  await updates.downloadUpdate();
+  assert.deepEqual(order, []);
+  updater.quitAndInstall = () => { order.push('install'); updater.emit('error', new Error('spawn')); };
+  assert.equal(updates.installUpdate().phase, 'error');
+  assert.deepEqual(order.splice(0), [true, 'install', false]);
+  updater.quitAndInstall = () => { throw new Error('spawn'); };
+  assert.equal(updates.installUpdate().phase, 'error');
+  assert.deepEqual(order.splice(0), [true, false]);
+  updater.quitAndInstall = () => order.push('install');
+  assert.equal(updates.installUpdate().phase, 'installing');
+  assert.deepEqual(order, [true, 'install']);
+});
+
 test('다운로드한 설치 파일이 사라지면 종료하지 않고 다시 내려받을 수 있다', async t => {
   const { updates, calls, installer } = setup(t);
   await updates.checkUpdate();

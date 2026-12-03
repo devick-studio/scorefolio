@@ -8,7 +8,7 @@ import {Store} from '../domain/store.mjs';
 import {createEntry,newService,sourcePages} from '../domain/document.mjs';
 
 const folder=await mkdtemp(join(tmpdir(),'scorefolio-arrow-input-'));
-const env={...process.env,SCOREFOLIO_DATA_DIR:folder};
+const env={...process.env,SCOREFOLIO_DATA_DIR:folder,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 const store=new Store(join(folder,'library.sqlite'));
 const asset=store.putAsset(createCanvas(100,100).toBuffer('image/png'),'image/png');

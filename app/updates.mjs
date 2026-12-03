@@ -18,7 +18,8 @@ function newerStableVersion(value, currentVersion) {
   return version && !semver.prerelease(version) && semver.gt(version, currentVersion) ? version : null;
 }
 
-export function createUpdates({ currentVersion, updater, home, publish = () => {} }) {
+// allowQuit(true|false): 설치 프로그램이 앱을 종료하는 동안에만 창 닫기 확인을 건너뛰도록 메인 프로세스에 알린다.
+export function createUpdates({ currentVersion, updater, home, publish = () => {}, allowQuit = () => {} }) {
   const record = updater ? join(home, 'last-update-version') : null;
   let remembered = null;
   if (record) {
@@ -73,7 +74,9 @@ export function createUpdates({ currentVersion, updater, home, publish = () => {
       }
     });
     updater.on('error', () => {
-      if (state.phase === 'installing') fail('installUpdate', '설치를 시작하지 못했습니다. 다시 시도하세요.');
+      if (state.phase !== 'installing') return;
+      allowQuit(false);
+      fail('installUpdate', '설치를 시작하지 못했습니다. 다시 시도하세요.');
     });
   }
 
@@ -124,8 +127,12 @@ export function createUpdates({ currentVersion, updater, home, publish = () => {
       return fail('downloadUpdate', '설치 파일을 찾을 수 없습니다. 업데이트를 다시 다운로드하세요.');
     }
     setState('installing');
+    allowQuit(true);
     try { updater.quitAndInstall(); }
-    catch { return fail('installUpdate', '설치를 시작하지 못했습니다. 다시 시도하세요.'); }
+    catch {
+      allowQuit(false);
+      return fail('installUpdate', '설치를 시작하지 못했습니다. 다시 시도하세요.');
+    }
     return state;
   }
 

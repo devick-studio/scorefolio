@@ -74,7 +74,7 @@ async function verifyPdf(file,score) {
 
 const folder=await mkdtemp(join(tmpdir(),'scorefolio-medley-'));
 const file=join(folder,'medley.pdf');
-const env={...process.env,SCOREFOLIO_DATA_DIR:join(folder,'data')};
+const env={...process.env,SCOREFOLIO_DATA_DIR:join(folder,'data'),SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 let app;

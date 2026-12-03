@@ -6,7 +6,7 @@ import path from 'node:path';
 import {_electron as electron} from 'playwright-core';
 await access('app/main.mjs');
 const temp=await mkdtemp(path.join(tmpdir(),'scorefolio-gui-'));
-const env={...process.env,SCOREFOLIO_DATA_DIR:temp};
+const env={...process.env,SCOREFOLIO_DATA_DIR:temp,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 const app=await electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env,timeout:30000});

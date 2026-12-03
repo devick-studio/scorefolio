@@ -20,6 +20,13 @@ app.on('second-instance',()=>{
   windowRef.focus();
 });
 let store, windowRef, dbPath;
+// 자동화 스크립트의 app.close()가 저장 확인에 막히지 않도록 시작할 때 한 번만 읽는다.
+const quitWithoutPrompt=process.env.SCOREFOLIO_TEST_ALLOW_QUIT==='1';
+let quitAllowed=false,closeRequested=false,closeAckTimer;
+function resetCloseRequest() {
+  clearTimeout(closeAckTimer);
+  closeRequested=false;
+}
 const maxImportBytes=300*1024*1024;
 const themeModes=['system','light','dark'];
 function readTheme(file) {
@@ -72,7 +79,7 @@ async function start() {
   const updater=app.isPackaged && process.platform==='win32' ? (await import('electron-updater')).default.autoUpdater : null;
   const updates=createUpdates({currentVersion:app.getVersion(),updater,home,publish:snapshot=>{
     if(windowRef && !windowRef.isDestroyed()) windowRef.webContents.send('folio:updateChanged',snapshot);
-  }});
+  },allowQuit:allowed=>{quitAllowed=allowed;}});
   for(const [name,handler] of Object.entries(updates)) protect(name,handler);
   protocol.handle('scorefolio',req=>{
     const url=new URL(req.url);
@@ -133,10 +140,30 @@ async function start() {
     const old=store;store=replacement;dbPath=next;old.close();return true;
   });
   protect('location',()=>dbPath);
+  protect('ackClose',()=>clearTimeout(closeAckTimer));
+  protect('answerClose',allow=>{
+    if(!closeRequested) return;
+    resetCloseRequest();
+    if(allow!==true) return;
+    quitAllowed=true;
+    windowRef.close();
+  });
   Menu.setApplicationMenu(null);
   windowRef=new BrowserWindow({icon:path.join(root,'assets/scorefolio.ico'),width:1360,height:900,minWidth:920,minHeight:640,backgroundColor:nativeTheme.shouldUseDarkColors?'#15181C':'#ECEFF2',title:'ScoreFolio',autoHideMenuBar:true,webPreferences:{preload:path.join(root,'app/preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
   windowRef.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   windowRef.webContents.on('will-navigate',(e,u)=>{if(u!==origin+'/ui/index.html')e.preventDefault();});
+  // 렌더러가 편집 내용을 확정하고 저장 여부를 확인한 뒤에만 창을 닫는다.
+  windowRef.on('close',event=>{
+    if(quitWithoutPrompt || quitAllowed) return;
+    event.preventDefault();
+    if(closeRequested) return;
+    closeRequested=true;
+    // 렌더러가 멈춰 응답하지 못하면 창을 닫을 수 없게 되므로 수신 확인까지만 제한 시간을 둔다. 사용자의 선택은 제한 없이 기다린다.
+    closeAckTimer=setTimeout(()=>{quitAllowed=true;if(!windowRef.isDestroyed()) windowRef.destroy();},10000);
+    windowRef.webContents.send('folio:closeRequested');
+  });
+  // 화면을 다시 읽거나 렌더러가 중단되면 진행 중이던 닫기 요청에 답할 수 없으므로 새 요청을 받는다.
+  for(const name of ['did-start-loading','render-process-gone']) windowRef.webContents.on(name,resetCloseRequest);
   await windowRef.loadURL(origin+'/ui/index.html');
   if(updater) {
     void updates.checkUpdate();

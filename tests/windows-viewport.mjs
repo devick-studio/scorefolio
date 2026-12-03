@@ -69,7 +69,7 @@ test('Windows 악보집과 라이브러리에서 페이지 맞춤과 화면 이�
   let app;
   try {
     const doc=await fixture(folder);
-    const env={...process.env,SCOREFOLIO_DATA_DIR:folder};
+    const env={...process.env,SCOREFOLIO_DATA_DIR:folder,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
     delete env.ELECTRON_RUN_AS_NODE;
     const executablePath=process.env.SCOREFOLIO_TEST_EXE;
     app=await electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env});

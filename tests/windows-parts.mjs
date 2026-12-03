@@ -15,7 +15,7 @@ const exported=join(dir,'악보집.pdf');
 const title='주일 2부';
 const form='V → P → C → B → C';
 const output=process.env.SCOREFOLIO_QA_OUTPUT;
-const env={...process.env,SCOREFOLIO_DATA_DIR:join(dir,'profile')};
+const env={...process.env,SCOREFOLIO_DATA_DIR:join(dir,'profile'),SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 
 async function makeScore(){

@@ -1,5 +1,5 @@
 const { contextBridge, ipcRenderer } = require('electron');
-const names = ['list','service','firstPage','saveLibrary','importLibrary','saveService','deleteService','moveServiceToFolder','saveDraft','discardDraft','loadDraft','listFolders','createFolder','renameFolder','deleteFolder','putAsset','asset','saveArrangement','saveVersion','updateSong','updateArrangement','holdAsset','cancelImport','purgeTrash','emptyTrash','duplicateArrangement','restoreVersion','version','pickFiles','exportPdf','backup','restore','location','openExternal','setTheme'];
+const names = ['list','service','firstPage','saveLibrary','importLibrary','saveService','deleteService','moveServiceToFolder','saveDraft','discardDraft','loadDraft','listFolders','createFolder','renameFolder','deleteFolder','putAsset','asset','saveArrangement','saveVersion','updateSong','updateArrangement','holdAsset','cancelImport','purgeTrash','emptyTrash','duplicateArrangement','restoreVersion','version','pickFiles','exportPdf','backup','restore','location','openExternal','setTheme','ackClose','answerClose'];
 const updates = ['updateState','checkUpdate','downloadUpdate','installUpdate'];
 // Electron이 붙이는 "Error invoking remote method '…': Error: " 접두어를 한 곳에서 제거한다.
 const invoke = (name,...args) => ipcRenderer.invoke('folio:'+name,...args).catch(error => {
@@ -13,5 +13,10 @@ contextBridge.exposeInMainWorld('folio', {
     const listener = (_event,state) => callback(state);
     ipcRenderer.on('folio:updateChanged',listener);
     return () => ipcRenderer.removeListener('folio:updateChanged',listener);
+  },
+  onCloseRequested(callback) {
+    const listener = () => callback();
+    ipcRenderer.on('folio:closeRequested',listener);
+    return () => ipcRenderer.removeListener('folio:closeRequested',listener);
   }
 });

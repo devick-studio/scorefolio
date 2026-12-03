@@ -9,7 +9,7 @@ import {outline} from './windows-redesign-helpers.mjs';
 
 async function withBook(run,configure=()=>{}){
   const dir=await mkdtemp(join(tmpdir(),'scorefolio-page-actions-'));
-  const env={...process.env,SCOREFOLIO_DATA_DIR:dir};
+  const env={...process.env,SCOREFOLIO_DATA_DIR:dir,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
   delete env.ELECTRON_RUN_AS_NODE;
   let app;
   try {

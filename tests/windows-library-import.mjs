@@ -7,7 +7,7 @@ import {PDFDocument} from 'pdf-lib';
 import {createEntry,emptyPage,newService,sourcePages} from '../domain/document.mjs';
 
 const dir=await mkdtemp(join(tmpdir(),'scorefolio-library-import-'));
-const env={...process.env,SCOREFOLIO_DATA_DIR:dir};
+const env={...process.env,SCOREFOLIO_DATA_DIR:dir,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 let app;

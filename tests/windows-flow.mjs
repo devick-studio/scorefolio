@@ -33,7 +33,7 @@ const data=path.join(folder,'data'), pdfPath=path.join(folder,'input.pdf'), outp
 const input=await PDFDocument.create(), font=await input.embedFont(StandardFonts.Helvetica);
 for(const text of ['Verse 1 C G/B Am F','Chorus Gsus4'])input.addPage([420,610]).drawText(text,{font,x:40,y:450});
 await fs.writeFile(pdfPath,await input.save());
-const env={...process.env,SCOREFOLIO_DATA_DIR:data};delete env.ELECTRON_RUN_AS_NODE;
+const env={...process.env,SCOREFOLIO_DATA_DIR:data,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 const launch=(profile=data)=>electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env:{...env,SCOREFOLIO_DATA_DIR:profile},timeout:30000});
 let catalogAtBackup,foldersAtBackup;

@@ -10,7 +10,7 @@ import {A4} from '../domain/geometry.mjs';
 import {command,importSong,inspector,outline} from './windows-redesign-helpers.mjs';
 
 const dir=await mkdtemp(join(tmpdir(),'scorefolio-page-import-'));
-const env={...process.env,SCOREFOLIO_DATA_DIR:join(dir,'data')};
+const env={...process.env,SCOREFOLIO_DATA_DIR:join(dir,'data'),SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 const launch=()=>electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env});

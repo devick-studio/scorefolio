@@ -9,7 +9,7 @@ import {createEntry,newService,sourcePages} from '../domain/document.mjs';
 import {command,inspector,outline} from './windows-redesign-helpers.mjs';
 
 const dir=await mkdtemp(join(tmpdir(),'scorefolio-pages-'));
-const env={...process.env,SCOREFOLIO_DATA_DIR:dir};
+const env={...process.env,SCOREFOLIO_DATA_DIR:dir,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 let app;
 try {
