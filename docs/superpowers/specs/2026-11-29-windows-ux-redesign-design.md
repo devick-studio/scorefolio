@@ -10,7 +10,7 @@
 
 ## 기존 제품 확인
 
-기준은 `ec68bfe`의 ScoreFolio 1.9.0 개발본 및 [승인 PRD](../../PRD.md)다. 실제 창은 Windows 11 Pro x64 빌드 26300, 배율 100%, Electron 45.5.0에서 임시 라이브러리로 열었다. `npm run test:gui`와 `node tests/windows-viewport.mjs`, `node tests/windows-version-switch.mjs`, `node tests/windows-page-import.mjs`, `node tests/windows-medley.mjs`가 종료 코드 0으로 통과했다. 화면 배율 125·150·200%, 내레이터, 고대비, 패키지 설치는 이 기준 조사에서 실행 범위 밖이다.
+기준은 `ec68bfe`의 ScoreFolio 0.0.22 개발본 및 [승인 PRD](../../PRD.md)다. 실제 창은 Windows 11 Pro x64 빌드 26300, 배율 100%, Electron 45.5.0에서 임시 라이브러리로 열었다. `npm run test:gui`와 `node tests/windows-viewport.mjs`, `node tests/windows-version-switch.mjs`, `node tests/windows-page-import.mjs`, `node tests/windows-medley.mjs`가 종료 코드 0으로 통과했다. 화면 배율 125·150·200%, 내레이터, 고대비, 패키지 설치는 이 기준 조사에서 실행 범위 밖이다.
 
 | 관찰 | 사용자의 작업에 미치는 영향 | 설계 대응 |
 | --- | --- | --- |

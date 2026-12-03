@@ -6,7 +6,7 @@ import {load} from 'js-yaml';
 
 export function versionFromTag(tag) {
   const match = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/u.exec(tag);
-  if (!match || match[0] !== tag) throw new Error('배포 태그는 v1.7.0 형식이어야 합니다.');
+  if (!match || match[0] !== tag) throw new Error('배포 태그는 v0.2.0 형식이어야 합니다.');
   return match[1];
 }
 

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {prepareDraft} from '../scripts/release-draft.mjs';
 
-const tag='v1.7.0';
-const files=['ScoreFolio-Setup-1.7.0.exe','ScoreFolio-Setup-1.7.0.exe.blockmap','latest.yml'];
+const tag='v0.2.0';
+const files=['ScoreFolio-Setup-0.2.0.exe','ScoreFolio-Setup-0.2.0.exe.blockmap','latest.yml'];
 const digest=async name=>'sha256:'+name;
 const complete=await Promise.all(files.map(async name=>({name,state:'uploaded',digest:await digest(name)})));
 
