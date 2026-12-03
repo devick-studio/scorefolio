@@ -535,6 +535,35 @@ test('곡 설정 창도 초점이 body로 빠진 뒤 Esc를 거듭 눌러도 버
   await modal.waitFor({state:'hidden'});
 }));
 
+test('저장 중에 Esc를 거듭 눌러도 편집 창을 지키고, 저장이 실패하면 오류와 편집 내용을 그대로 보인다',()=>withApp(async ({app,win,button})=>{
+  const modal=win.locator('#modal');
+  const form=modal.getByRole('textbox',{name:'페이지 송폼',exact:true});
+  await button('곡 라이브러리').click();
+  await button('곡 선택 저녁 찬양').click();
+  await button('악보 편집').click();
+  await form.fill('바꾼 송폼');
+  // 첫 저장을 테스트가 풀어 줄 때까지 붙잡았다가 실패시킨다.
+  await app.evaluate(({ipcMain})=>{
+    const save=ipcMain._invokeHandlers.get('folio:saveLibrary');
+    ipcMain.removeHandler('folio:saveLibrary');
+    ipcMain.handle('folio:saveLibrary',async()=>{
+      ipcMain.removeHandler('folio:saveLibrary');
+      ipcMain.handle('folio:saveLibrary',save);
+      await new Promise(resolve=>{globalThis.releaseLibrarySave=resolve;});
+      throw new Error('저장 공간이 부족합니다.');
+    });
+  });
+  await button('현재 버전 업데이트').click();
+  await modal.locator('[aria-busy="true"]').waitFor();
+  for(let round=0;round<5;round++){
+    await win.keyboard.press('Escape');
+    assert.equal(await modal.isVisible(),true,'저장 중 '+round+'번째 Esc 뒤에도 편집 창을 유지합니다.');
+  }
+  await app.evaluate(()=>globalThis.releaseLibrarySave());
+  await modal.getByText('저장 공간이 부족합니다.').waitFor();
+  assert.equal(await form.inputValue(),'바꾼 송폼');
+}));
+
 test('버릴지 묻는 창을 닫은 직후 다시 열어도 새 확인의 [버리기]가 편집 창을 닫는다',()=>withApp(async ({win,button})=>{
   const modal=win.locator('#modal');
   const discard=win.getByRole('dialog',{name:'변경 사항을 버릴까요?',exact:true});

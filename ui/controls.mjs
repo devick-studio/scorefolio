@@ -75,16 +75,19 @@ export function onModalEscape(handler){
   return ()=>document.removeEventListener('keydown',keydown);
 }
 // 대화상자의 저장 동작 동안 창 내용을 잠그고 Esc 닫기를 막는다. 끝나면 창이 열려 있을 때 이전 초점으로 돌린다.
+// 거듭된 Esc의 cancel은 취소할 수 없으므로 Esc 키 자체도 막아, 저장 실패 오류와 편집 내용이 닫힌 창과 함께 사라지지 않게 한다.
 export async function withDialogSave(panel,action) {
   const modal=$('modal'),focused=document.activeElement;
   const preventCancel=event=>event.preventDefault();
   panel.inert=true;panel.setAttribute('aria-busy','true');
   modal.addEventListener('cancel',preventCancel);
+  const stopEscape=onModalEscape(preventCancel);
   try {
     return await action();
   } finally {
     panel.inert=false;panel.removeAttribute('aria-busy');
     modal.removeEventListener('cancel',preventCancel);
+    stopEscape();
     if(modal.open)focused?.focus();
   }
 }
