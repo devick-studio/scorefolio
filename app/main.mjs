@@ -1,4 +1,4 @@
-import {app,BrowserWindow,Menu,dialog,ipcMain,protocol,net} from 'electron';
+import {app,BrowserWindow,Menu,dialog,ipcMain,protocol,net,session,shell,nativeTheme} from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import {randomUUID} from 'node:crypto';
@@ -6,6 +6,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {Store} from '../domain/store.mjs';
 import {exportPdf} from './pdf.mjs';
 import {createUpdates} from './updates.mjs';
+import {safeFileName,localDate,readLibraryPointer,friendlyFsError,isWebUrl} from './main-helpers.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const origin='scorefolio://local';
@@ -13,7 +14,39 @@ protocol.registerSchemesAsPrivileged([{scheme:'scorefolio',privileges:{standard:
 if (process.env.SCOREFOLIO_DATA_DIR) app.setPath('userData',path.resolve(process.env.SCOREFOLIO_DATA_DIR));
 if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(start).catch(err=>{dialog.showErrorBox('ScoreFolio 시작 오류',err.message);app.quit();});
+app.on('second-instance',()=>{
+  if(!windowRef || windowRef.isDestroyed()) return;
+  if(windowRef.isMinimized()) windowRef.restore();
+  windowRef.focus();
+});
 let store, windowRef, dbPath;
+const maxImportBytes=300*1024*1024;
+const themeModes=['system','light','dark'];
+function readTheme(file) {
+  try {const {theme}=JSON.parse(fs.readFileSync(file,'utf8'));return themeModes.includes(theme)?theme:'system';}
+  catch {return 'system';}
+}
+// 위치 파일이 손상되었거나 대상 라이브러리가 없을 때 사용자가 복구 방법을 고르게 한다. null이면 종료.
+async function locateLibrary(home,pointer) {
+  const fallback=path.join(home,'library.sqlite');
+  for(;;) {
+    let problem;
+    try {
+      const saved=readLibraryPointer(pointer);
+      if(!saved) return fallback;
+      if(fs.existsSync(saved.path)) return saved.path;
+      problem='지정한 라이브러리를 찾을 수 없습니다. 데이터 드라이브를 연결한 뒤 다시 시도하세요.';
+    } catch(e) {problem=e.message;}
+    const {response}=await dialog.showMessageBox({type:'warning',title:'ScoreFolio',message:'라이브러리를 열 수 없습니다.',detail:problem,buttons:['다시 시도','기본 라이브러리로 열기','종료'],defaultId:0,cancelId:2,noLink:true});
+    if(response===0) continue;
+    if(response===2) return null;
+    // 원래 위치 정보를 복구할 수 있도록 삭제하지 않고 이름만 바꿔 보존한다.
+    fs.renameSync(pointer,pointer+'.broken-'+new Date().toISOString().replace(/[:.]/g,'-'));
+    return fallback;
+  }
+}
+const isAppOrigin=value=>{try {const u=new URL(value);return u.protocol==='scorefolio:' && u.host==='local';} catch {return false;}};
+const allowedPermissions=['clipboard-read','clipboard-sanitized-write'];
 function protect(name,fn) {
   ipcMain.handle('folio:'+name,(event,...args)=>{
     if(event.senderFrame!==windowRef?.webContents.mainFrame || event.senderFrame.url!==origin+'/ui/index.html') throw new Error('요청한 창을 확인할 수 없습니다.');
@@ -28,8 +61,12 @@ async function start() {
   const home=app.getPath('userData');
   fs.mkdirSync(home,{recursive:true});
   const pointer=path.join(home,'library-location.json');
-  dbPath=fs.existsSync(pointer) ? JSON.parse(fs.readFileSync(pointer,'utf8')).path : path.join(home,'library.sqlite');
-  if(fs.existsSync(pointer) && !fs.existsSync(dbPath)) throw new Error('지정한 라이브러리를 찾을 수 없습니다. 데이터 드라이브를 연결한 뒤 다시 실행하세요.');
+  const preferences=path.join(home,'preferences.json');
+  nativeTheme.themeSource=readTheme(preferences);
+  dbPath=await locateLibrary(home,pointer);
+  if(!dbPath) {app.quit();return;}
+  session.defaultSession.setPermissionRequestHandler((_contents,permission,callback,details)=>callback(allowedPermissions.includes(permission) && isAppOrigin(details.requestingUrl)));
+  session.defaultSession.setPermissionCheckHandler((_contents,permission,origin)=>allowedPermissions.includes(permission) && isAppOrigin(origin));
   store=new Store(dbPath);
   store.recoverImports();
   const updater=app.isPackaged && process.platform==='win32' ? (await import('electron-updater')).default.autoUpdater : null;
@@ -47,27 +84,40 @@ async function start() {
   protect('putAsset',(bytes,mime,versionId)=>store.putAsset(bytes,mime,versionId));
   protect('pickFiles',async()=>{
     const result=await pick('open',{filters:types,properties:['openFile','multiSelections']});
+    for(const p of result.filePaths) if((await fs.promises.stat(p)).size>maxImportBytes) throw new Error('300MB보다 큰 파일은 가져올 수 없습니다: '+path.basename(p));
     return Promise.all(result.filePaths.map(async p=>({name:path.basename(p),bytes:await fs.promises.readFile(p)})));
+  });
+  protect('openExternal',url=>{
+    if(!isWebUrl(url)) throw new Error('웹 주소(http, https)만 열 수 있습니다.');
+    return shell.openExternal(url);
+  });
+  protect('setTheme',async mode=>{
+    if(!themeModes.includes(mode)) throw new Error('알 수 없는 테마입니다.');
+    nativeTheme.themeSource=mode;
+    const temp=preferences+'.tmp';
+    await fs.promises.writeFile(temp,JSON.stringify({theme:mode}));
+    await fs.promises.rename(temp,preferences);
   });
   function ensureDifferent(target) {
     if([dbPath,dbPath+'-wal',dbPath+'-shm',pointer].some(f=>path.resolve(f).toLowerCase()===path.resolve(target).toLowerCase())) throw new Error('현재 라이브러리와 다른 파일을 선택하세요.');
   }
   protect('exportPdf',async(pages,name,marginMm)=>{
     if(!pages.length) throw new Error('내보낼 페이지를 추가하세요.');
-    const result=await pick('save',{defaultPath:name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_')+'.pdf',filters:[{name:'PDF',extensions:['pdf']}]});
+    const result=await pick('save',{defaultPath:safeFileName(name)+'.pdf',filters:[{name:'PDF',extensions:['pdf']}]});
     if(result.canceled) return false;
     ensureDifferent(result.filePath);
     const bytes=await exportPdf(pages,id=>store.asset(id),marginMm);
     const temp=result.filePath+'.'+randomUUID()+'.tmp';
     try {await fs.promises.writeFile(temp,bytes,{flag:'wx'});await fs.promises.rename(temp,result.filePath);}
+    catch(e) {throw friendlyFsError(e);}
     finally {await fs.promises.rm(temp,{force:true});}
     return true;
   });
   protect('backup',async()=>{
-    const result=await pick('save',{defaultPath:'ScoreFolio-'+new Date().toISOString().slice(0,10)+'.sqlite',filters:[{name:'ScoreFolio 백업',extensions:['sqlite']}]});
+    const result=await pick('save',{defaultPath:'ScoreFolio-'+localDate()+'.sqlite',filters:[{name:'ScoreFolio 백업',extensions:['sqlite']}]});
     if(result.canceled)return false;
     ensureDifferent(result.filePath);
-    store.backup(result.filePath);
+    try {store.backup(result.filePath);} catch(e) {throw friendlyFsError(e);}
     return true;
   });
   protect('restore',async()=>{
@@ -84,7 +134,7 @@ async function start() {
   });
   protect('location',()=>dbPath);
   Menu.setApplicationMenu(null);
-  windowRef=new BrowserWindow({icon:path.join(root,'assets/scorefolio.ico'),width:1360,height:900,minWidth:920,minHeight:640,backgroundColor:'#f7f8fa',title:'ScoreFolio',autoHideMenuBar:true,webPreferences:{preload:path.join(root,'app/preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
+  windowRef=new BrowserWindow({icon:path.join(root,'assets/scorefolio.ico'),width:1360,height:900,minWidth:920,minHeight:640,backgroundColor:nativeTheme.shouldUseDarkColors?'#15181C':'#ECEFF2',title:'ScoreFolio',autoHideMenuBar:true,webPreferences:{preload:path.join(root,'app/preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
   windowRef.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   windowRef.webContents.on('will-navigate',(e,u)=>{if(u!==origin+'/ui/index.html')e.preventDefault();});
   await windowRef.loadURL(origin+'/ui/index.html');

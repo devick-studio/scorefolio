@@ -33,9 +33,16 @@ function versionFacts(entry,originalKey) {
     ['레퍼런스 URL',entry.referenceUrl],['메모',entry.memo]];
 }
 
-function factsList(items) {
+// 레퍼런스 URL은 앱 안에서 이동하지 않고 기본 브라우저로 연다. http/https만 링크로 취급한다.
+function factsList(items,api) {
   const facts=el('dl',null,'library-facts');
-  for(const [label,value] of items)if(value)facts.append(el('dt',label),el('dd',value));
+  for(const [label,value] of items){
+    if(!value)continue;
+    const dd=el('dd');
+    if(label==='레퍼런스 URL'&&/^https?:\/\//i.test(value))dd.append(button(value,()=>api.openExternal(value),'library-link'));
+    else dd.textContent=value;
+    facts.append(el('dt',label),dd);
+  }
   return facts;
 }
 
@@ -495,7 +502,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     a.versions.forEach((v,i)=>{
       const group=el('div',null,'library-version');
       group.append(el('strong',(a.versions.length-i)+(i===0?'번째 저장 · 현재':'번째 저장')),
-        factsList([['버전 이름',i===0?a.label:v.entry.label],...versionFacts(v.entry,source.originalKey),['페이지',(v.summary?v.pageCount:v.pages.length)+'쪽']]));
+        factsList([['버전 이름',i===0?a.label:v.entry.label],...versionFacts(v.entry,source.originalKey),['페이지',(v.summary?v.pageCount:v.pages.length)+'쪽']],api));
       const actions=row(button('미리보기',async()=>preview(await versionBody(v))),addButton(song,a,v),
         button('버전 PDF',async()=>exportPages((await versionBody(v)).pages,song.title)));
       if(i>0)actions.append(button('이 상태 복원',()=>update(()=>api.restoreVersion(a.id,v.id))));
@@ -537,7 +544,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     const info=el('div',null,'library-arrangement-info');
     info.append(arrangementBox,el('h3',(a.preferred?'* ':'')+versionName(song,a),'library-arrangement-title'));
     info.append(factsList([...versionFacts(version.entry,source.originalKey),
-      ['페이지',version.pages.length+'쪽'],['첫 장 송폼',version.pages[0]?.form]]),row(addButton(song,a,version,true),
+      ['페이지',version.pages.length+'쪽'],['첫 장 송폼',version.pages[0]?.form]],api),row(addButton(song,a,version,true),
       button('악보 편집',()=>editPages({api,song,a,source,versionSaved})),
       button('버전 PDF',()=>exportPages(version.pages,song.title))));
     body.append(info,thumb);detail.append(body);

@@ -15,12 +15,13 @@ import {arrangementsFor,createLibrary} from './library.mjs';
 import {pickEntryVersion} from './entry-version-picker.mjs';
 import {dialogError,openEntrySettings} from './version-settings.mjs';
 import {mountAppUpdate} from './app-update.mjs';
-import {mountCommands,mountWorkspace} from './workspace.mjs';
+import {applyStoredTheme,mountCommands,mountWorkspace} from './workspace.mjs';
 import {openSongPicker} from './song-picker.mjs';
 import {openBookPreview} from './book-preview.mjs';
 import {$,el,button,field,row,dialog,closeDialog,tags,status,handle,isActionPending} from './controls.mjs';
 
 const api=window.folio;
+applyStoredTheme();
 let catalog={songs:[],services:[],folders:[]}, doc=null,pageId=null,entryId=null,view='service',dirty=false,queue=Promise.resolve(),generation=0;
 let editingService=false,saving=null,closingDocument=false,returnToEditor=false,failedDraftRevision;
 let discardingDocument=null;
@@ -1028,7 +1029,7 @@ function enableWorkspace(){
   const properties=()=>layout.showProperties('document',{focus:true});
   for(const [id,fn] of Object.entries({create,save,'add-song':chooseSong,'find-first':chooseSong,'import-first':()=>pickFiles(),
     'back-to-books':backToBooks,'preview-book':bookPreview,'page-actions':pageActions,'document-info':properties}))$(id).onclick=handle(fn);
-  mountCommands({canEdit,edit:runEdit,commands:{
+  mountCommands({canEdit,edit:runEdit,setTheme:mode=>api.setTheme(mode).catch(()=>{}),commands:{
     create,save,properties,preview:bookPreview,export:exportService,cover:addCover,pageActions,chords,shortcuts,backup:settings,
     books:()=>showBooks(),library:()=>navigate('library'),songPicker:chooseSong,
     importSong:()=>pickFiles(),importPages:()=>pickFiles(null,'pages'),importCanvas:()=>pickFiles(null,'page'),

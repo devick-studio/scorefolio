@@ -167,15 +167,22 @@ export function mountWorkspace() {
   };
 }
 
-export function mountCommands({commands,edit,canEdit}) {
+const themeKey='scorefolio.theme';
+const resolveTheme=(theme,system)=>theme==='system'?(system.matches?'dark':'light'):theme;
+// 첫 await 전에 호출해 저장된 테마를 먼저 적용하므로 밝은 화면이 번쩍이지 않는다.
+export function applyStoredTheme() {
+  document.documentElement.dataset.effectiveTheme=resolveTheme(localStorage.getItem(themeKey)??'light',matchMedia('(prefers-color-scheme: dark)'));
+}
+
+export function mountCommands({commands,edit,canEdit,setTheme}) {
   const bar=$('app-menu');
   const launchers=[...bar.querySelectorAll('[data-menu]')];
   let active,source,lastTarget,altPressed=false;
   const system=matchMedia('(prefers-color-scheme: dark)');
-  let theme=localStorage.getItem('scorefolio.theme')??'light';
+  let theme=localStorage.getItem(themeKey)??'light';
   const themeButtons=[...bar.querySelectorAll('[data-theme]')];
   function applyTheme(){
-    document.documentElement.dataset.effectiveTheme=theme==='system'?(system.matches?'dark':'light'):theme;
+    document.documentElement.dataset.effectiveTheme=resolveTheme(theme,system);
     for(const b of themeButtons)b.setAttribute('aria-checked',String(theme===b.dataset.theme));
   }
   const items=menu=>[...menu.querySelectorAll('button:enabled')];
@@ -232,12 +239,13 @@ export function mountCommands({commands,edit,canEdit}) {
       if(item.dataset.command)item.onclick=handle(()=>commands[item.dataset.command]());
       if(item.dataset.edit)item.onclick=handle(()=>edit(item.dataset.edit,lastTarget));
       if(item.dataset.theme)item.onclick=()=>{
-        theme=item.dataset.theme;localStorage.setItem('scorefolio.theme',theme);applyTheme();
+        theme=item.dataset.theme;localStorage.setItem(themeKey,theme);applyTheme();setTheme(theme);
       };
     }
   }
   system.addEventListener('change',applyTheme);
   applyTheme();
+  setTheme(theme);
   document.addEventListener('focusin',e=>{
     if(!bar.contains(e.target)&&!$('modal').contains(e.target))source=e.target;
   });

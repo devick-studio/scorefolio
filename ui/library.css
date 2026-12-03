@@ -66,6 +66,8 @@
 .library-facts { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 5px 12px; margin: 0 0 14px; }
 .library-facts dt { color: var(--muted); }
 .library-facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.library-link { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent-ink); text-align: start; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; cursor: pointer; }
+.library-link:where(:hover:enabled) { background: none; color: var(--accent-hover); }
 .library-preview {
   padding: 0; width: min(100%,calc(100cqh * 210 / 297)); aspect-ratio: 210 / 297; justify-self: start;
   background: var(--sheet); border: 0; cursor: zoom-in;

@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {_electron as electron} from 'playwright-core';
 import {PDFDocument,StandardFonts} from 'pdf-lib';
@@ -55,7 +56,12 @@ try {
     await btn('만들기').click();
     await dialog.waitFor({state:'hidden'});
   }
-  await btn('새 악보집').click();await btn('악보집 정보').click();await win.getByLabel('악보집 이름',{exact:true}).fill('주일 통합예배');
+  await btn('새 악보집').click();await btn('악보집 정보').click();// 편집 메뉴의 붙여넣기가 클립보드 권한 검사를 통과하는지 확인한다.
+  await app.evaluate(({clipboard})=>clipboard.writeText('주일 통합예배'));
+  const nameField=win.getByLabel('악보집 이름',{exact:true});
+  await nameField.fill('임시');await nameField.press('Control+A');
+  await command(win,'편집',/^붙여넣기/);
+  assert.equal(await nameField.inputValue(),'주일 통합예배');
   await command(win,'파일','PDF 내보내기');
   await win.getByRole('status').getByText('내보낼 페이지를 추가하세요.').waitFor();
   const warning=await win.locator('#status').evaluate(node=>getComputedStyle(node).color);
@@ -365,3 +371,21 @@ try {
   assert.deepEqual(await pageHashes(reprint),await pageHashes(output));
   console.log('독립 Windows 앱 프로필 복원 · 원본 SHA-256, 편곡 버전과 악보집, 빈 폴더와 배정, 출력 각 페이지 픽셀 일치');
 } finally {await fresh.close();}
+
+// 두 번째 실행은 기존 창을 복원·활성화하고 스스로 종료한다.
+const single=await launch(path.join(folder,'single'));
+try {
+  const win=await single.firstWindow();
+  await single.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].minimize());
+  assert.equal(await single.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isMinimized()),true);
+  const exe=await single.evaluate(()=>process.execPath);
+  const second=spawn(exe,executablePath?[]:['.'],{cwd:fileURLToPath(new URL('../',import.meta.url)),env:{...env,SCOREFOLIO_DATA_DIR:path.join(folder,'single')},stdio:'ignore'});
+  const exited=new Promise(resolve=>second.once('exit',resolve));
+  await exited;
+  await single.evaluate(({BrowserWindow})=>new Promise((resolve,reject)=>{
+    const w=BrowserWindow.getAllWindows()[0],end=Date.now()+10000;
+    const check=()=>!w.isMinimized()&&w.isFocused()?resolve():Date.now()>end?reject(new Error('기존 창이 앞으로 오지 않았습니다.')):setTimeout(check,100);
+    check();
+  }));
+  console.log('두 번째 실행 · 기존 창 복원과 활성화');
+} finally {await single.close();}
