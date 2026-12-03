@@ -247,8 +247,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const item=selected();
     const mark=modelMark();
     const marks=modelMarks();
-    // 여러 마킹은 종류가 달라도 공통인 색과 불투명도만 편집한다.
+    // 여러 마킹은 종류가 모두 같을 때만 종류별 속성(크기·글꼴)을 편집하고, 섞이면 공통인 색과 불투명도만 편집한다.
     const multi=marks.length>1;
+    const mixed=multi && !marks.every(other=>other.kind===marks[0].kind);
     const editingScore=item?.kind==='score' && (mode==='select' || mode==='crop');
     const style=currentStyle();
     const kind=mark?.kind ?? (multi?marks[0].kind:mode);
@@ -299,10 +300,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const sharedKind=multi && marks.every(other=>paletteKind(other.kind)===paletteKind(kind));
     const sharedColor=multi && marks.every(other=>markStyle(other).color===visual.color);
     palette.update(multi && !sharedKind?'symbol':paletteKind(kind),multi && !sharedColor?'':visual.color);
-    options.size.parentElement.hidden=kind==='mask' || multi;
-    options.size.value=Math.round(visual.size*markingScale(owner(mark))*100)/100;
+    options.size.parentElement.hidden=kind==='mask' || mixed;
+    options.size.value=Math.round(visual.size*markingScale(owner(mark ?? marks[0]))*100)/100;
     options.opacity.value=Math.round(visual.opacity*100);
-    options.font.parentElement.hidden=kind!=='text' || multi;
+    options.font.parentElement.hidden=kind!=='text' || mixed;
     options.font.value=fontName(style);
     if (kind==='part') {
       options.partText.value=style.text;
@@ -823,6 +824,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         mode='select';
         paper.dataset.mode=mode;
         select(other);
+        // 입력란이 사라져 포커스가 body로 떨어지므로 키보드 편집이 이어지도록 캔버스에 돌려준다.
+        viewport.focus({preventScroll:true});
       }
       event.preventDefault();
       return;
@@ -981,10 +984,15 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (property==='color' || property==='font' || Number.isFinite(value)) {
       const marks=modelMarks();
       if (marks.length>1) {
-        // 여러 마킹에는 모든 종류에 공통인 색과 불투명도만 적용하고 한 번의 실행 취소 단계로 묶는다.
-        if (property==='color' || property==='opacity') {
+        // 색과 불투명도는 모든 종류에 적용하고, 크기와 글꼴은 같은 종류일 때만 적용해 한 번의 실행 취소 단계로 묶는다.
+        const common=property==='color' || property==='opacity';
+        if (common || marks.every(mark=>mark.kind===marks[0].kind)) {
           const ids=new Set(marks.map(mark=>mark.id));
-          applyItems(page.items.map(other=>ids.has(other.id) && other[property]!==value?{...other,[property]:value}:other));
+          const change=other=>{
+            const next=property==='size'?value/markingScale(owner(other)):value;
+            return other[property]!==next?{...other,[property]:next}:other;
+          };
+          applyItems(page.items.map(other=>ids.has(other.id)?change(other):other));
         }
         syncControls();
         return;

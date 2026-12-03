@@ -385,6 +385,39 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.deepEqual((await current()).items,items);
     });
 
+    await t.test('같은 종류의 마킹을 여러 개 선택하면 종류별 속성도 모두에 적용하고 종류가 섞이면 공통 속성만 보인다',async()=>{
+      const texts=[{id:'t1',kind:'text',parentId:null,text:'가',x:200,y:300,size:20},
+        {id:'t2',kind:'text',parentId:null,text:'나',x:300,y:300,size:30}];
+      const cover={id:'cover',kind:'mask',parentId:null,x:400,y:300,w:30,h:20};
+      const items=[...initial.items,...texts,cover];
+      await show({...initial,id:'multi-size',items});
+      await canvas.locator('[data-id="t2"]').waitFor();
+      const size=win.getByRole('spinbutton',{name:'크기',exact:true});
+      await canvas.locator('[data-id="t1"] text').click();
+      await canvas.locator('[data-id="t2"] text').click({modifiers:['Control']});
+      await size.waitFor();
+      await size.fill('40');
+      await size.press('Tab');
+      assert.deepEqual((await current()).items.slice(1,3).map(item=>item.size),[40,40]);
+      await viewport.press('Control+z');
+      assert.deepEqual((await current()).items,items);
+      await canvas.locator('[data-id="cover"]').click({modifiers:['Control']});
+      assert.equal(await size.isVisible(),false);
+      assert.equal(await win.getByRole('spinbutton',{name:'불투명도 (%)',exact:true}).isVisible(),true);
+    });
+
+    await t.test('텍스트 입력 중 다른 객체를 클릭한 뒤 키보드 Delete로 그 객체를 삭제한다',async()=>{
+      const cover={id:'cover',kind:'mask',parentId:null,x:490,y:180,w:30,h:20};
+      await show({...initial,id:'typing-click-key',items:[...initial.items,cover]});
+      await canvas.locator('[data-id="cover"]').waitFor();
+      await click(400,600,2);
+      await field.fill('hello');
+      await click(500,190);
+      await win.keyboard.press('Delete');
+      assert.deepEqual((await current()).items.map(item=>item.kind),['score','text']);
+      await win.evaluate(()=>{draftPages.length=0;});
+    });
+
     await t.test('다시 실행이 실패하면 다시 실행 버튼이 비활성화된다',async()=>{
       await show({...initial,id:'redo-failure',items:[]});
       await win.evaluate(()=>editor.insertScores([{id:'inserted',kind:'score',entryId:'sample-entry',sourcePage:0,assetId:'a',
@@ -1563,13 +1596,13 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     assert.notEqual(second.id,stroke.id);
 
     await button('선택').click();
-    await win.locator('svg [data-id="'+second.id+'"] polyline').click();
+    await win.locator('svg [data-id="'+second.id+'"] polyline').last().click();
     const size=win.getByRole('spinbutton',{name:'크기',exact:true});
     await size.fill('5');
     await size.press('Tab');
     assert.equal((await current()).items.at(-1).size,5);
     await button('지우개').click();
-    await win.locator('svg [data-id="'+second.id+'"] polyline').click();
+    await win.locator('svg [data-id="'+second.id+'"] polyline').last().click();
     assert.equal((await current()).items.some(item=>item.id===second.id),false);
     await button('선택').click();
     await click(120,490);
