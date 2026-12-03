@@ -826,8 +826,11 @@ function chooseVersion(entry){
     }
     if(entry.versionId===versionId)return;
     // 마킹이나 수정이 있으면 사라지는 내용을 알리고, 취소하면 버전 선택 창을 그대로 둔다.
+    // 목록의 이력 버전은 페이지 없는 요약이므로 본문을 따로 읽어 비교한다. 읽지 못하면 수정이 있다고 보고 묻는다.
     const listed=liveSong.arrangements.flatMap(item=>item.versions).find(version=>version.id===entry.versionId);
-    if((!listed||!entryMatchesVersion(doc,entry.id,listed))&&!await confirmDialog({title:'「'+entry.title+'」 버전을 바꿀까요?',
+    const attached=listed?.summary?await api.version(listed.id).catch(()=>null):listed;
+    if(doc!==target||!doc.entries.includes(entry))throw new Error('곡 또는 버전이 변경됐습니다. 버전 선택을 다시 열어 주세요.');
+    if(!entryMatchesVersion(doc,entry.id,attached)&&!await confirmDialog({title:'「'+entry.title+'」 버전을 바꿀까요?',
       message:'「'+entry.title+'」의 페이지가 「'+versionName(liveSong,group)+'」으로 바뀝니다. 지금 버전에 넣은 마킹과 수정은 새 버전으로 옮겨지지 않습니다. 바꾼 뒤 편집 > 실행 취소(Ctrl+Z)로 되돌릴 수 있습니다.',
       confirm:'버전 바꾸기'}))return false;
     const token=crypto.randomUUID(),assetId=entry.assetId;
@@ -902,18 +905,23 @@ async function deleteBook(id){
   }
   if(doc?.id===id)setDoc(null);
   await refresh();
-  undoNotice('「'+targetName+'」 악보집을 삭제했습니다.',()=>restoreBook(snapshot,tokens),{
+  const message='「'+targetName+'」 악보집을 삭제했습니다.';
+  undoNotice(message,()=>restoreBook(snapshot,tokens,message),{
     onExpire:()=>releaseHolds(tokens).catch(error=>status('복구용 원본 보관 해제 실패 · '+error.message,true))});
   return true;
 }
-async function restoreBook(snapshot,tokens){
+async function restoreBook(snapshot,tokens,message){
   try{
     const folders=await api.listFolders();
     const missingFolder=snapshot.folderId&&!folders.some(folder=>folder.id===snapshot.folderId);
     await api.saveService(missingFolder?{...snapshot,folderId:null}:snapshot);
-  }finally{
-    await releaseHolds(tokens).catch(error=>status('복구용 원본 보관 해제 실패 · '+error.message,true));
+  }catch(error){
+    // 실패하면 스냅샷과 보류를 그대로 두고 알림을 다시 띄워 다시 시도하게 한다.
+    // 이후 시간이 지나도 보류는 풀지 않고 다음 실행의 보류 정리에 맡겨, 악보집에만 있던 원본이 바로 회수되지 않게 한다.
+    undoNotice(message,()=>restoreBook(snapshot,tokens,message));
+    throw error;
   }
+  await releaseHolds(tokens).catch(error=>status('복구용 원본 보관 해제 실패 · '+error.message,true));
   await refresh();
   status('악보집을 복구했습니다.');
   $('songbooks').querySelector('[data-book-id="'+snapshot.id+'"] .book-open')?.focus();

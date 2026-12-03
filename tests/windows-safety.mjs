@@ -424,3 +424,89 @@ test('오류 상태는 다음 사용자 동작까지 유지하고 진행 표시�
   });
   assert.equal(animation,'none');
 }));
+
+test('라이브러리에서 갱신해 이력이 된 버전을 붙인 곡도 버전을 바꿀 수 있다',()=>withApp(async ({win,button,menuItem,book,choir})=>{
+  const chooser=win.getByRole('dialog',{name:'버전 선택',exact:true});
+  const confirm=win.getByRole('dialog',{name:'「저녁 찬양」 버전을 바꿀까요?',exact:true});
+  const label=(title,name)=>button(title).getByText(name,{exact:true});
+  // 악보집에 붙인 기본 버전을 라이브러리에서 갱신하면, 목록은 그 버전을 페이지 없는 이력 요약으로 보낸다.
+  const basicId=book.entries[0].versionId;
+  const summary=await win.evaluate(async id=>{
+    const versions=()=>window.folio.list().then(({songs})=>songs.flatMap(song=>song.arrangements).flatMap(group=>group.versions));
+    const version=(await versions()).find(item=>item.id===id);
+    const pages=structuredClone(version.pages);pages[0].form='갱신한 송폼';
+    await window.folio.saveVersion({id:crypto.randomUUID(),entries:[structuredClone(version.entry)],pages},version.entry.id);
+    return (await versions()).find(item=>item.id===id);
+  },basicId);
+  assert.equal(summary.summary,true);
+  assert.equal(summary.pages,undefined);
+  async function choose(title){
+    await button(title).press('Shift+F10');
+    await menuItem('버전 선택').click();
+    await chooser.getByRole('combobox',{name:'사용할 버전',exact:true}).selectOption(choir.id);
+    await chooser.getByRole('button',{name:'이 버전 적용',exact:true}).click();
+  }
+  await button(book.title+' 열기').click();
+  await outline(win,'곡 순서');
+  // 수정이 없는 곡은 이력 본문과 비교해 묻지 않고 바꾼다.
+  await choose('3. 저녁 찬양');
+  await chooser.waitFor({state:'hidden'});
+  await label('3. 저녁 찬양','합창 버전').waitFor();
+  assert.equal(await confirm.count(),0);
+  // 마킹한 곡은 확인을 거쳐 바꾼다.
+  await choose('1. 저녁 찬양');
+  await confirm.getByRole('button',{name:'버전 바꾸기',exact:true}).click();
+  await chooser.waitFor({state:'hidden'});
+  await label('1. 저녁 찬양','합창 버전').waitFor();
+}));
+
+test('악보집 복구 저장이 실패하면 보류를 유지하고 되돌리기를 다시 시도할 수 있다',()=>withApp(async ({app,win,folder,button,book})=>{
+  const open=name=>button(name+' 열기');
+  const before=await savedBook(win,book.id);
+  await (await deleteBook(win,button,book.title)).getByRole('button',{name:'삭제',exact:true}).click();
+  await open(book.title).waitFor({state:'hidden'});
+  const tokens=undoTokens(folder).sort();
+  assert.ok(tokens.length>0);
+  // 첫 저장만 실패시킨다.
+  await app.evaluate(({ipcMain})=>{
+    const save=ipcMain._invokeHandlers.get('folio:saveService');
+    ipcMain.removeHandler('folio:saveService');
+    ipcMain.handle('folio:saveService',(event,...args)=>{
+      ipcMain.removeHandler('folio:saveService');
+      ipcMain.handle('folio:saveService',save);
+      throw new Error('저장 공간이 부족합니다.');
+    });
+  });
+  await undoButton(win).click();
+  await win.locator('#status.error').filter({hasText:'저장 공간이 부족합니다.'}).waitFor();
+  assert.equal(await open(book.title).count(),0);
+  await undoNotice(win).getByText(/악보집을 삭제했습니다\.$/).waitFor();
+  assert.deepEqual(undoTokens(folder).sort(),tokens,'실패하면 보류를 유지합니다.');
+  for(const id of new Set(before.pages.flatMap(page=>page.items).filter(item=>item.kind==='score').map(item=>item.assetId)))
+    assert.ok(await win.evaluate(id=>window.folio.asset(id).then(asset=>asset.bytes.length>0),id),id);
+  await undoButton(win).click();
+  await open(book.title).waitFor();
+  assert.deepEqual(await savedBook(win,book.id),before);
+  assert.deepEqual(undoTokens(folder),[]);
+}));
+
+test('라이브러리 악보 편집 창은 Esc를 거듭 눌러도 명시적으로 버리기 전에는 편집 내용을 지킨다',()=>withApp(async ({win,button})=>{
+  const modal=win.locator('#modal');
+  const discard=win.getByRole('dialog',{name:'변경 사항을 버릴까요?',exact:true});
+  const form=modal.getByRole('textbox',{name:'페이지 송폼',exact:true});
+  await button('곡 라이브러리').click();
+  await button('곡 선택 저녁 찬양').click();
+  await button('악보 편집').click();
+  await form.fill('바꾼 송폼');
+  for(let round=0;round<3;round++){
+    await win.keyboard.press('Escape');
+    await discard.waitFor();
+    await win.keyboard.press('Escape');
+    await discard.waitFor({state:'hidden'});
+    assert.equal(await modal.isVisible(),true,round+'번째 Esc 뒤에도 편집 창을 유지합니다.');
+    assert.equal(await form.inputValue(),'바꾼 송폼');
+  }
+  await win.keyboard.press('Escape');
+  await discard.getByRole('button',{name:'버리기',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+}));

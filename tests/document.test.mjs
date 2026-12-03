@@ -414,3 +414,10 @@ test('곡 페이지가 붙인 버전 그대로인지 비교해 마킹·송폼 �
   doc.pages.find(item=>item.items.some(score=>score.entryId===other.id)).form='다른 곡만 수정';
   assert.equal(document.entryMatchesVersion(doc,attached.id,version),true,'다른 곡의 수정은 영향을 주지 않습니다.');
 });
+
+test('페이지 본문이 없는 이력 버전 요약과는 같다고 판정하지 않는다',()=>{
+  const doc=newService(),entry=createEntry('이력 곡','asset-a');
+  const version={id:'v1',entry:{...entry,versionId:'v1'},pages:sourcePages(entry,[{width:400,height:600}])};
+  const attached=attachVersion(doc,version);
+  assert.equal(document.entryMatchesVersion(doc,attached.id,{id:'v1',entry:version.entry,pageCount:1,summary:true}),false);
+});
