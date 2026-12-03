@@ -57,8 +57,10 @@ try {
   assert.equal(await trigger.getAttribute('data-imported'),'yes');
   assert.equal(await search.inputValue(),'G','파일 선택을 취소하면 검색어를 유지해야 합니다.');
   await button('악보집에 추가').click();
-  await dialog.waitFor({state:'hidden'});
+  await dialog.getByText('1곡 추가됨 · 마지막: 하늘 노래',{exact:true}).waitFor();
   assert.equal(await trigger.getAttribute('data-result'),'a/choir/choir-v');
+  await button('완료').click();
+  await dialog.waitFor({state:'hidden'});
 
   await trigger.focus();
   await win.evaluate(()=>window.previewWorkflow());

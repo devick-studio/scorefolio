@@ -108,7 +108,7 @@ try {
   await win.keyboard.press('Control+z');
   assert.deepEqual(await selected(),[ids[1],ids[3]]);
   await pages.nth(0).click();await pages.nth(3).click({modifiers:['Shift']});
-  await button('페이지 관리').click();await button('선택한 4장 삭제').click();
+  await button('페이지 관리').click();await button('선택한 4페이지 삭제').click();
   assert.equal(await pages.count(),0);assert.deepEqual(dialogs,[]);
   await win.keyboard.press('Control+z');assert.equal(await pages.count(),4);
   const selectionBeforeSave=await selected();
@@ -185,6 +185,7 @@ try {
   await outline(win,'곡 순서');
   await win.locator('#entries .current').press('Shift+F10');
   await win.getByRole('menuitem',{name:'곡 설정',exact:true}).click();
+  await button('라이브러리에도 저장').click();
   await button('새 버전으로 저장').click();
   await win.locator('#modal').waitFor({state:'hidden'});
   await outline(win,'페이지');

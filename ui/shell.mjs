@@ -1,7 +1,7 @@
 import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
 import {documentAssets} from '../domain/store-document.mjs';
 import {bookPageLayout} from '../domain/geometry.mjs';
-import {transpose} from '../domain/chords.mjs';
+import {keyModeMismatch,transpose} from '../domain/chords.mjs';
 import {assetMime} from '../domain/asset-mime.mjs';
 import {inspectAsset,pageHeaderBottom,prepareHeaderFont,renderPage} from './scene.mjs';
 import {mountEditor} from './editor.mjs';
@@ -407,7 +407,10 @@ async function bookPreview(){
 }
 function chooseSong(){
   editor.flush();
-  openSongPicker({songs:catalog.songs,getAsset,onAdd:addVersion,onImport:()=>pickFiles(null,'song',{closeOnSuccess:true}),onBlank:addBlankSong});
+  // 곡 추가 창은 추가한 뒤에도 열려 있으므로 창을 닫을 때 마지막에 추가한 곡에 초점을 둔다.
+  let last;
+  $('modal').addEventListener('close',()=>{if(last&&editingService)focusEntry(last);},{once:true});
+  openSongPicker({songs:catalog.songs,getAsset,onAdd:async(song,a,v)=>{last=await addVersion(song,a,v,{keepDialog:true});},onImport:()=>pickFiles(null,'song',{closeOnSuccess:true}),onBlank:addBlankSong});
 }
 function fileDestination(mode,song,point,anchor){
   if(mode==='library')return {mode,songId:song?.id};
@@ -623,10 +626,11 @@ function addBlankPage({pageId:anchorId=pageId,after=true}={}){
   const boundary=index<0?doc.pages.length:index+Number(after);
   editSequence(()=>{sequence.insert(boundary,[page],owner);return true;});
 }
-function renameEntry(id,title){
-  const entry=doc.entries.find(entry=>entry.id===id);
+function renameEntry(id,title,{focus=true}={}){
+  const entry=doc?.entries.find(entry=>entry.id===id);
   if(!entry||entry.title===title)return;
-  entry.title=title;changed();drawOutline();focusEntry(id);
+  entry.title=title;changed();drawOutline();
+  if(focus)focusEntry(id);
 }
 function entrySettings(){
   editor.flush();
@@ -635,7 +639,7 @@ function entrySettings(){
   const target=doc;
   const restoreFocus=()=>{if(doc===target&&editingService)focusEntry(entry.id);};
   $('modal').addEventListener('close',restoreFocus,{once:true});
-  openEntrySettings({entry,songs:catalog.songs,
+  openEntrySettings({entry,songs:catalog.songs,closeGuards,
     onApply(patch){
       Object.assign(entry,patch);
       changed();drawOutline();
@@ -779,18 +783,25 @@ function pageActions({merge=false}={}){
   editor.flush();const box=dialog('페이지 관리'),p=currentPage(),i=doc.pages.indexOf(p);
   const action=fn=>{fn();closeDialog();changed();drawService();};
   const listAction=fn=>{closeDialog();editSequence(fn);};
+  if(p){
+    const blank=el('fieldset',null,'page-blank-actions');
+    blank.append(el('legend','빈 페이지 추가'),row(
+      button('현재 페이지 앞에',()=>{closeDialog();addBlankPage({after:false});}),
+      button('현재 페이지 뒤에',()=>{closeDialog();addBlankPage();})));
+    box.append(blank);
+  }
   appendBookMargin(box);
   if(!p)return;
   const count=sequence.selected.size;
-  const deletion=count>1?'선택한 '+count+'장 삭제':'페이지 삭제';
-  box.append(el('p','현재 '+(i+1)+'쪽 · '+count+'장 선택 · 복제는 현재 페이지에 적용','muted'));
+  const deletion=count>1?'선택한 '+count+'페이지 삭제':'페이지 삭제';
+  box.append(el('p','현재 '+(i+1)+'페이지 · '+count+'페이지 선택 · 복제는 현재 페이지에 적용','muted'));
   box.append(row(button('페이지 복제',()=>action(()=>{const c=clonePage(p);doc.pages.splice(i+1,0,c);pageId=c.id;})),
     button('앞으로 이동',()=>listAction(()=>sequence.step(-1))),button('뒤로 이동',()=>listAction(()=>sequence.step(1))),
     button(deletion,()=>listAction(()=>sequence.remove()))));
   if(doc.pages.length>1){
     const list=el('select');list.setAttribute('aria-label','합칠 페이지');
-    doc.pages.forEach((other,j)=>{if(j!==i){const opt=el('option',(j+1)+'쪽');opt.value=other.id;list.append(opt);}});
-    box.append(row(list,button('선택한 페이지를 현재 장에 합치기',()=>listAction(()=>sequence.merge(new Set([list.value]))))));
+    doc.pages.forEach((other,j)=>{if(j!==i){const opt=el('option',(j+1)+'페이지');opt.value=other.id;list.append(opt);}});
+    box.append(row(list,button('선택한 페이지를 현재 페이지에 합치기',()=>listAction(()=>sequence.merge(new Set([list.value]))))));
     if(merge)list.focus();
   }
 }
@@ -860,15 +871,18 @@ function chooseVersion(entry){
   });
 }
 
-async function addVersion(song,a,v){
+async function addVersion(song,a,v,{keepDialog=false}={}){
   if(!doc)setDoc(newService());
   editor.flush();
   const first=doc.pages.length;
   const e=attachVersion(doc,bookVersion(song,a,v));
   e.title=song.title;
   entryId=e.id;pageId=doc.pages[first]?.id;
-  closeDialog();navigate('service',{edit:true});changed();
-  layout.setTab('both',{open:true});focusEntry(entryId);
+  if(!keepDialog)closeDialog();
+  navigate('service',{edit:true});changed();
+  layout.setTab('both',{open:true});
+  if(!keepDialog)focusEntry(entryId);
+  return e.id;
 }
 async function duplicateBook(id){
   if(!await canReplace())return;
@@ -969,9 +983,26 @@ const library=createLibrary({api,refresh,catalog:()=>catalog,getBookName:()=>doc
 function chords(){
   const box=dialog('조옮김 계산기'),from=field('시작 키','C'),to=field('목표 키','D'),input=field('코드 진행','',{multi:true}),output=field('계산 결과','',{multi:true});
   input.control.placeholder='C  G/B  Am  F';output.control.readOnly=true;
-  const show=()=>{try{output.control.value=input.control.value.trim()?transpose(input.control.value,from.control.value,to.control.value):'';}catch(e){output.control.value='';status(e.message,true);}};
+  // 경고와 오류는 입력 아래 같은 상자에 보인다. 오류로 결과를 믿을 수 없으면 결과를 비우고 복사를 막는다.
+  const message=el('p',null,'dialog-message');message.setAttribute('aria-live','polite');
+  const copy=button('결과 복사',async()=>{if(output.control.value){await navigator.clipboard.writeText(output.control.value);status('코드 진행을 복사했습니다.');}});
+  const minor=key=>key.endsWith('m'),mode=key=>minor(key)?'단조':'장조';
+  const show=()=>{
+    const start=from.control.value.trim(),end=to.control.value.trim();
+    let result='',notice='';
+    try{
+      if(input.control.value.trim()){
+        result=transpose(input.control.value,start,end);
+        // 장·단조가 다르면 계산은 하되, 시작 키와 같은 종류의 목표 키를 예로 든다.
+        if(keyModeMismatch(start,end))notice='시작 키는 '+mode(start)+', 목표 키는 '+mode(end)+'입니다. 같은 종류의 키를 고르세요. 예: '+
+          start+' → '+end.replace(/m$/,'')+(minor(start)?'m':'');
+      }
+    }catch(e){result='';notice=e.message;}
+    output.control.value=result;copy.disabled=!result;message.textContent=notice;
+  };
   for(const f of [from,to,input])f.control.oninput=show;
-  box.append(row(from.wrap,to.wrap),input.wrap,output.wrap,button('결과 복사',async()=>{if(output.control.value){await navigator.clipboard.writeText(output.control.value);status('코드 진행을 복사했습니다.');}}),el('p','계산 결과는 코드에만 적용됩니다. 오선의 음표와 조표는 원본을 유지합니다.','muted'));input.control.focus();
+  show();
+  box.append(row(from.wrap,to.wrap),input.wrap,message,output.wrap,copy,el('p','계산 결과는 코드에만 적용됩니다. 오선의 음표와 조표는 원본을 유지합니다.','muted'));input.control.focus();
 }
 function settings(){
   const box=dialog('백업 및 복원'),loc=el('p',null,'muted'),feedback=dialogError();
@@ -1088,7 +1119,7 @@ function enableWorkspace(){
   for(const [id,fn] of Object.entries({create,save,'add-song':chooseSong,'find-first':chooseSong,'import-first':()=>pickFiles(),
     'back-to-books':backToBooks,'preview-book':bookPreview,'page-actions':pageActions,'document-info':properties}))$(id).onclick=handle(fn);
   mountCommands({canEdit,edit:runEdit,setTheme:mode=>api.setTheme(mode).catch(()=>{}),commands:{
-    create,save,properties,preview:bookPreview,export:exportService,cover:addCover,pageActions,chords,shortcuts,backup:settings,
+    create,save,properties,preview:bookPreview,export:exportService,cover:addCover,pageActions,blankPage:()=>addBlankPage(),chords,shortcuts,backup:settings,
     books:()=>showBooks(),library:()=>navigate('library'),songPicker:chooseSong,
     importSong:()=>pickFiles(),importPages:()=>pickFiles(null,'pages'),importCanvas:()=>pickFiles(null,'page'),
     outline:layout.toggleOutline,inspector:layout.toggleInspector,fit:()=>viewButton('fit')?.click(),

@@ -1,5 +1,4 @@
-import {button,closeDialog,dialog,el,field,svg} from './controls.mjs';
-import {withDialogSave} from './version-settings.mjs';
+import {button,closeDialog,dialog,el,field,svg,withDialogSave} from './controls.mjs';
 import {versionName} from './library.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
 import {renderPage} from './scene.mjs';

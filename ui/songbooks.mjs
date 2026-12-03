@@ -1,4 +1,4 @@
-import {$,el,button,field,handle,dialog,closeDialog,svg,createContextMenu,hideContextMenu,moreIcon} from './controls.mjs';
+import {$,el,button,field,handle,dialog,closeDialog,svg,createContextMenu,hideContextMenu,moreIcon,withDialogSave} from './controls.mjs';
 import {bookLabels,serviceDisplayName} from '../domain/document.mjs';
 
 const viewKey='scorefolio.songbooks.view';
@@ -28,20 +28,6 @@ function choices(select,options) {
   const previous=select.value;
   select.replaceChildren(...options.map(([value,text])=>new Option(text,value)));
   if(options.some(([value])=>value===previous))select.value=previous;
-}
-
-async function saveFolderChange(panel,save) {
-  const controls=panel.querySelectorAll('button,input,select');
-  const modal=$('modal'), wait=event=>event.preventDefault();
-  modal.addEventListener('cancel',wait);
-  panel.setAttribute('aria-busy','true');
-  controls.forEach(control=>{control.disabled=true;});
-  try {return await save();}
-  finally {
-    modal.removeEventListener('cancel',wait);
-    panel.removeAttribute('aria-busy');
-    controls.forEach(control=>{control.disabled=false;});
-  }
 }
 
 export function createSongbooks(host,{catalog,openBook,editClassification,duplicateBook,deleteBook,moveBook,createFolder,renameFolder,deleteFolder,paintCover}) {
@@ -128,10 +114,10 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
       event.preventDefault();
       const value=name.control.value.trim();
       if(!value){feedback.textContent='폴더 이름을 입력하세요.';name.control.focus();return;}
-      if(submit.disabled)return;
+      if(form.inert)return;
       try {
-        if(folder)await saveFolderChange(form,()=>renameFolder(folder.id,value));
-        else folderId=(await saveFolderChange(form,()=>createFolder(value))).id;
+        if(folder)await withDialogSave(form,()=>renameFolder(folder.id,value));
+        else folderId=(await withDialogSave(form,()=>createFolder(value))).id;
         draw();closeDialog();focusFolder(folder?.id);
       } catch(error) {feedback.textContent=error.message;name.control.focus();}
     };
@@ -150,7 +136,7 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     const cancel=button('취소',closeDialog);
     const confirm=button('삭제',async()=>{
       try {
-        await saveFolderChange(body,()=>deleteFolder(folder.id));
+        await withDialogSave(body,()=>deleteFolder(folder.id));
         if(selected)folderId=affected?unfiled:'';
         draw();closeDialog();focusFolder();
       } catch(error) {feedback.textContent=error.message;cancel.focus();}
@@ -185,10 +171,10 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     form.append(el('strong',name),destination.wrap,feedback,actions);box.append(form);
     form.onsubmit=async event=>{
       event.preventDefault();
-      if(submit.disabled||!destination.control.value)return;
+      if(form.inert||!destination.control.value)return;
       const next=destination.control.value===unfiled?null:destination.control.value;
       try {
-        await saveFolderChange(form,()=>moveBook(doc.id,next));
+        await withDialogSave(form,()=>moveBook(doc.id,next));
         closeDialog();focusMovedBook(doc.id,origin.classList.contains('book-more')?'.book-more':'.book-open');
       } catch(error) {feedback.textContent=error.message;destination.control.focus();}
     };

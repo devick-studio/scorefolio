@@ -29,7 +29,13 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
     let composing=false;
     input.addEventListener('compositionstart',()=>{composing=true;});
     input.addEventListener('compositionend',()=>{composing=false;});
-    input.onblur=event=>finishOutsideAppMenu(event,finish);
+    // 다른 곳으로 초점이 옮겨 가면 입력한 이름을 적용한다. 취소는 Esc만 한다. 비운 이름은 적용하지 않는다.
+    // 목록을 다시 그리는 중에 입력란이 빠져도 blur가 오므로, 그리기가 끝난 뒤 적용해 목록을 겹쳐 그리지 않는다.
+    input.onblur=event=>finishOutsideAppMenu(event,()=>{
+      const title=input.value.trim();
+      finish();
+      if(title)queueMicrotask(()=>onRename(row.entry.id,title,{focus:false}));
+    });
     input.onkeydown=handle(event=>{
       if(composing||event.isComposing||event.keyCode===229||!['Enter','Escape'].includes(event.key))return;
       event.preventDefault();

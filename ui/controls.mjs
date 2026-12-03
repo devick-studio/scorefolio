@@ -63,6 +63,20 @@ export function dialog(title,{showClose=true}={}) {
   if(!$('modal').open)$('modal').showModal();
   return box;
 }
+// 대화상자의 저장 동작 동안 창 내용을 잠그고 Esc 닫기를 막는다. 끝나면 창이 열려 있을 때 이전 초점으로 돌린다.
+export async function withDialogSave(panel,action) {
+  const modal=$('modal'),focused=document.activeElement;
+  const preventCancel=event=>event.preventDefault();
+  panel.inert=true;panel.setAttribute('aria-busy','true');
+  modal.addEventListener('cancel',preventCancel);
+  try {
+    return await action();
+  } finally {
+    panel.inert=false;panel.removeAttribute('aria-busy');
+    modal.removeEventListener('cancel',preventCancel);
+    if(modal.open)focused?.focus();
+  }
+}
 export function pagePreviewKeys(box,previous,next){
   box.onkeydown=event=>{
     if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;

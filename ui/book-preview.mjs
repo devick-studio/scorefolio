@@ -1,5 +1,5 @@
-import {$,button,dialog,el,pagePreviewKeys,row,status,svg,lockCommand} from './controls.mjs';
-import {dialogError,withDialogSave} from './version-settings.mjs';
+import {$,button,dialog,el,pagePreviewKeys,row,status,svg,lockCommand,withDialogSave} from './controls.mjs';
+import {dialogError} from './version-settings.mjs';
 import {renderPage} from './scene.mjs';
 
 export async function openBookPreview({pages,index,marginMm,getAsset,onExport}){

@@ -161,6 +161,11 @@ dialog h2 { margin: 0 0 14px; }
 .confirm-dialog .confirm-actions { justify-content: flex-end; margin-top: 20px; }
 dialog .field { margin-bottom: 9px; }
 dialog .row { margin-top: 8px; }
+/* 대화상자 안 경고·오류: 입력 아래 오류 색 테두리 상자. 비면 자리를 차지하지 않는다. */
+.dialog-message { margin: 0 0 9px; padding: 6px 10px; border: 1px solid var(--error); border-radius: var(--control-radius); color: var(--error); overflow-wrap: anywhere; }
+.dialog-message:empty { margin: 0; padding: 0; border: 0; }
+.page-blank-actions { margin: 0 0 12px; min-width: 0; padding: 5px 12px 10px; border: 1px solid var(--line); border-radius: var(--control-radius); }
+.page-blank-actions legend { font-weight: 700; }
 .header-style-group { margin: 8px 0 15px; min-width: 0; padding: 5px 12px; border: 1px solid var(--line); border-radius: 5px; }
 .header-style-group legend { font-weight: 700; }
 .header-style-group select { min-width: 8rem; }

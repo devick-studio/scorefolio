@@ -1,10 +1,10 @@
-import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status,lockCommand,createContextMenu,hideContextMenu,moreIcon,confirmDialog} from './controls.mjs';
+import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status,lockCommand,createContextMenu,hideContextMenu,moreIcon,confirmDialog,withDialogSave} from './controls.mjs';
 import {mountEditor} from './editor.mjs';
 import {enableArrowInput} from './arrow-input.mjs';
 import {assetReader,pageHeaderBottom,renderPage} from './scene.mjs';
 import {clonePage,emptyPage,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
-import {dialogError,versionFields,withDialogSave} from './version-settings.mjs';
+import {dialogError,versionFields} from './version-settings.mjs';
 
 const includedBooksLabel='이 곡이 포함된 악보집';
 const songMenuLabel='라이브러리 곡 작업',versionMenuLabel='라이브러리 버전 작업';

@@ -14,6 +14,9 @@ test('알 수 없는 코드와 잘못된 키를 거부한다', () => {
   for (const input of ['C rubbish','C/Z','Cfoo','']) assert.throws(() => transpose(input,'C','D'));
   assert.throws(() => transpose('C','Q','D'));
 });
+test('해석할 수 없는 코드는 그 코드와 근음 표기법을 알린다',()=>{
+  assert.throws(()=>transpose('C H7','C','D'),{message:'해석할 수 없는 코드: H7. 근음은 C D E F G A B와 #, b로 적으세요.'});
+});
 
 test('분수 텐션과 변형음은 보존하고 깨진 표기는 거부한다',()=>{
   assert.equal(transpose('C6/9 G7(b9,#11)/B','C','D'),'D6/9 A7(♭9,♯11)/C♯');

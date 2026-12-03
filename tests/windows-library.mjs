@@ -360,6 +360,7 @@ try {
   const outlineEntry=btn('1. 기쁨의 노래');
   await outlineEntry.dblclick();
   const title=modal.getByRole('combobox',{name:'곡명'});
+  await btn('라이브러리에도 저장').click();
   await btn('현재 버전 업데이트').waitFor();
   await title.fill('쁨의');
   await modal.getByRole('option',{name:'기쁨의 노래'}).waitFor();
@@ -392,6 +393,7 @@ try {
   assert.equal(related[0].arrangements.length,2);
   assert.ok(related[0].arrangements.some(a=>a.versions[0].entry.memo==='저장 충돌 뒤 다시 시도'));
   await outlineEntry.dblclick();
+  await btn('라이브러리에도 저장').click();
   await title.fill('  기쁨의    노래  ');
   await btn('새 버전으로 저장').waitFor();
   await title.fill('쁨의');

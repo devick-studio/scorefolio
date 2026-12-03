@@ -162,6 +162,7 @@ test('악보 객체 없는 장으로 만든 곡을 저장하고 다시 실행한
   assert.ok(created.entries[2].assetId);
   await button('3. 옮긴 곡').press('Shift+F10');
   await win.getByRole('menuitem',{name:'곡 설정',exact:true}).click();
+  await button('라이브러리에도 저장').click();
   await button('새 곡으로 저장').click();
   await win.locator('#modal').waitFor({state:'hidden'});
   const published=(await draft()).entries[2];

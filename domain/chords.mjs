@@ -31,7 +31,7 @@ export function transpose(source, from, to) {
   const result = source.split(/(\s+|[|→]+|,(?![^()]*\)))/u).map(token => {
     if (!token || /^[\s,|→]+$/u.test(token)) return token;
     const chord = /^([A-G][#♯b♭]?)(.*?)(?:\/([A-G][#♯b♭]?))?$/u.exec(token);
-    if (!chord || !suffix.test(chord[2])) throw new Error('코드 표기를 확인하세요: ' + token);
+    if (!chord || !suffix.test(chord[2])) throw new Error('해석할 수 없는 코드: ' + token + '. 근음은 C D E F G A B와 #, b로 적으세요.');
     count++;
     return convert(chord[1]) + chord[2].replace(/#/g, '♯').replace(/b/g, '♭') + (chord[3] ? '/' + convert(chord[3]) : '');
   }).join('');
