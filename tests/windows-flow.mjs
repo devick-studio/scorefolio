@@ -160,7 +160,7 @@ try {
   assert.equal(await win.locator('#editor svg image').count(),1);
   await btn('선택').click();
   await win.getByLabel('이 페이지 송폼').fill('A×2 → C');
-  await btn('곡 전체에 적용').click();await btn('2쪽 · A×2 → C').click();
+  await btn('곡 전체에 적용').click();await btn('2페이지 · A×2 → C').click();
   await win.getByLabel('이 페이지 송폼').fill('C [목소리로]');
   await btn('송폼·키 서식').click();
   const formStyle=win.getByRole('group',{name:'송폼',exact:true});
@@ -254,7 +254,7 @@ try {
   await command(win,'파일','PDF 내보내기');
   await win.waitForFunction(()=>document.getElementById('status').textContent==='PDF 만드는 중…');
   assert.equal(await exportMenu.isDisabled(),true,'내보내기 중 파일 메뉴의 PDF 내보내기는 비활성화됩니다.');
-  await btn('악보집 미리보기').click();
+  await btn('PDF 미리보기').click();
   const preview=win.getByRole('dialog');
   assert.equal(await preview.getByRole('button',{name:'PDF 내보내기',exact:true}).isDisabled(),true,'미리보기의 PDF 내보내기도 잠급니다.');
   await win.keyboard.press('Escape');await preview.waitFor({state:'hidden'});
@@ -277,7 +277,7 @@ try {
   await btn('악보집').click();
   await app.evaluate(()=>globalThis.releaseExport());
   await win.waitForFunction(()=>document.getElementById('status').textContent.includes('PDF 내보내기 완료'));
-  assert.ok((await win.evaluate(()=>window.statusLog)).some(text=>/^PDF 만드는 중… \d+ \/ 2쪽$/.test(text)),'다른 작업이 끝난 뒤에도 쪽 진행을 표시합니다.');
+  assert.ok((await win.evaluate(()=>window.statusLog)).some(text=>/^PDF 만드는 중… \d+ \/ 2페이지$/.test(text)),'다른 작업이 끝난 뒤에도 쪽 진행을 표시합니다.');
   assert.equal(await exportMenu.isDisabled(),false);
   assert.equal((await PDFDocument.load(await fs.readFile(output))).getPageCount(),2);
   await btn('곡 라이브러리').click();await btn('곡 선택 input').click();
@@ -287,7 +287,7 @@ try {
   await win.getByLabel('버전 이름').fill('첫 예배');await btn('변경 저장').click();
   await btn('버전 작업').click();await win.getByRole('menuitem',{name:'우선 버전 지정',exact:true}).click();
   await win.locator('#songs .library-arrangement-title').filter({hasText:'*'}).waitFor();
-  await btn('악보 미리보기').click();await btn('다음 장').click();await btn('닫기').click();
+  await btn('악보 미리보기').click();await btn('다음 페이지').click();await btn('닫기').click();
   await btn('악보집').click();await btn('악보집 목록으로').click();await btn('주일 통합예배 더보기').click();await btn('악보집 복제').click();
   await win.getByLabel('악보집 이름',{exact:true}).fill('다음 예배');
   await btn('악보집 저장').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('악보집 저장됨'));
@@ -415,7 +415,7 @@ try {
   await button('주일 통합예배 열기').click();
   await command(win,'파일','PDF 내보내기');await win.waitForFunction(()=>document.querySelector('#status').textContent.includes('PDF 내보내기 완료'));
   assert.deepEqual(await pageHashes(reprint),await pageHashes(output));
-  console.log('독립 Windows 앱 프로필 복원 · 원본 SHA-256, 편곡 버전과 악보집, 빈 폴더와 배정, 출력 각 페이지 픽셀 일치');
+  console.log('독립 Windows 앱 프로필 복원 · 원본 SHA-256, 버전과 악보집, 빈 폴더와 배정, 출력 각 페이지 픽셀 일치');
 } finally {await fresh.close();}
 
 // 두 번째 실행은 기존 창을 복원·활성화하고 스스로 종료한다.

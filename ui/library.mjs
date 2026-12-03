@@ -58,8 +58,8 @@ function editPages({api,song,a,source,versionSaved,closeGuards}) {
   pageNumber.inputMode='numeric';
   pageNumber.autocomplete='off';
   pageNumber.title='페이지 번호를 입력한 뒤 Enter를 누르세요.';
-  const previous=button('이전 장',()=>switchPage(index-1));
-  const next=button('다음 장',()=>switchPage(index+1));
+  const previous=button('이전 페이지',()=>switchPage(index-1));
+  const next=button('다음 페이지',()=>switchPage(index+1));
   const navigation=el('nav',null,'library-editor-navigation');
   navigation.setAttribute('aria-label','페이지 이동');
   navigation.append(previous,pageNumber,total,next);
@@ -122,7 +122,7 @@ function editPages({api,song,a,source,versionSaved,closeGuards}) {
       thumb.tabIndex=-1;
       sheet.classList.add('workflow-paper');
       sheet.setAttribute('aria-hidden','true');
-      thumb.append(sheet,el('span',(i+1)+'쪽'));
+      thumb.append(sheet,el('span',(i+1)+'페이지'));
       return {index:i,button:thumb,sheet,visible:false,dirty:true};
     });
     thumbs.hidden=!thumbnails.length;
@@ -135,7 +135,7 @@ function editPages({api,song,a,source,versionSaved,closeGuards}) {
     const focused=document.activeElement;
     pageNumber.value=currentPageNumber();
     pageNumber.disabled=!page;
-    total.textContent=page?'/ '+work.pages.length+'쪽':'0쪽';
+    total.textContent=page?'/ '+work.pages.length+'페이지':'0페이지';
     previous.disabled=index===0;
     next.disabled=index>=work.pages.length-1;
     if((focused===previous&&previous.disabled)||(focused===next&&next.disabled))pageNumber.focus({preventScroll:true});
@@ -216,7 +216,7 @@ function editPages({api,song,a,source,versionSaved,closeGuards}) {
   }
   const copy=button('페이지 복제',()=>insert(true));
   const earlier=button('앞으로 이동',()=>move(-1)),later=button('뒤로 이동',()=>move(1));
-  const remove=button('페이지 삭제',()=>{
+  const remove=button('페이지 제거',()=>{
     editor.flush();touch();work.pages.splice(index,1);index=Math.max(0,Math.min(index,work.pages.length-1));
     rebuildThumbnails();
     showPage();
@@ -359,11 +359,11 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     const box=dialog('버전 미리보기'),sheet=svg(),counter=el('span');
     sheet.classList.add('preview-page');box.append(sheet);
     counter.setAttribute('aria-live','polite');
-    const previous=button('이전 장',()=>move(-1)),next=button('다음 장',()=>move(1));
+    const previous=button('이전 페이지',()=>move(-1)),next=button('다음 페이지',()=>move(1));
     function drawPage() {
       previous.disabled=index===0;
       next.disabled=index===version.pages.length-1;
-      counter.textContent=(index+1)+' / '+version.pages.length+'쪽';
+      counter.textContent=(index+1)+' / '+version.pages.length+'페이지';
       paint(sheet,version.pages[index]);
     }
     function move(delta) {
@@ -379,7 +379,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     await action();closeDialog();await refresh();
   }
   function manageSong(song) {
-    const box=dialog('곡 설정',{showClose:false}),title=field('곡명',song.title),feedback=dialogError();
+    const box=dialog('곡 이름 변경',{showClose:false}),title=field('곡명',song.title),feedback=dialogError();
     async function saveTitle() {
       feedback.textContent='';
       try {
@@ -400,7 +400,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
   }
   function songActions(song) {
     return [
-      ['곡 설정',()=>manageSong(song)],
+      ['곡 이름 변경',()=>manageSong(song)],
       [includedBooksLabel,()=>history(song.id)],
       [song.favorite?'즐겨찾기 해제':'즐겨찾기 지정',async()=>{
         await api.updateSong(song.id,{favorite:!song.favorite});
@@ -501,7 +501,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     a.versions.forEach((v,i)=>{
       const group=el('div',null,'library-version');
       group.append(el('strong',(a.versions.length-i)+(i===0?'번째 저장 · 현재':'번째 저장')),
-        factsList([['버전 이름',i===0?a.label:v.entry.label],...versionFacts(v.entry,source.originalKey),['페이지',(v.summary?v.pageCount:v.pages.length)+'쪽']],api));
+        factsList([['버전 이름',i===0?a.label:v.entry.label],...versionFacts(v.entry,source.originalKey),['페이지',(v.summary?v.pageCount:v.pages.length)+'페이지']],api));
       const actions=row(button('미리보기',async()=>preview(await versionBody(v))),addButton(song,a,v),
         exportButton(async()=>exportPages((await versionBody(v)).pages,song.title)));
       if(i>0)actions.append(button('이 상태 복원',()=>update(()=>api.restoreVersion(a.id,v.id))));
@@ -529,7 +529,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
       const choice=button('',()=>{selectedArrangement=item.id;draw();focusVersion();},'library-choice');
       choice.setAttribute('aria-label','버전 선택 '+name);
       choice.setAttribute('aria-current',String(item===a));
-      const facts=[versionKey(v.entry,src.originalKey),v.pages.length+'쪽',v.pages[0]?.form].filter(Boolean).join(' · ');
+      const facts=[versionKey(v.entry,src.originalKey),v.pages.length+'페이지',v.pages[0]?.form].filter(Boolean).join(' · ');
       choice.setAttribute('aria-description',facts);
       contextActions(choice,versionMenuLabel,()=>versionActions(song,item,src));
       choice.append(el('strong',(item.preferred?'* ':'')+name),el('span',facts));
@@ -543,7 +543,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     const info=el('div',null,'library-arrangement-info');
     info.append(arrangementBox,el('h3',(a.preferred?'* ':'')+versionName(song,a),'library-arrangement-title'));
     info.append(factsList([...versionFacts(version.entry,source.originalKey),
-      ['페이지',version.pages.length+'쪽'],['첫 장 송폼',version.pages[0]?.form]],api),row(addButton(song,a,version,true),
+      ['페이지',version.pages.length+'페이지'],['첫 페이지 송폼',version.pages[0]?.form]],api),row(addButton(song,a,version,true),
       button('악보 편집',()=>editPages({api,song,a,source,versionSaved,closeGuards})),
       exportButton(()=>exportPages(version.pages,song.title))));
     body.append(info,thumb);detail.append(body);

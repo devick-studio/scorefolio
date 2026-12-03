@@ -106,7 +106,7 @@ test('장 우클릭은 선택과 대상 장을 유지하고 앞뒤 삽입과 합
   await win.keyboard.press('Control+z');
   await page(blank).click({button:'right'});
   assert.deepEqual(await selected(),[blank]);
-  await menu('페이지 삭제').click();
+  await menu('페이지 제거').click();
   assert.deepEqual(await order(),[cover,a,b]);
   await win.keyboard.press('Control+z');
   await win.locator('.score-editor__art').click({button:'right',position:{x:5,y:5}});
@@ -116,7 +116,7 @@ test('장 우클릭은 선택과 대상 장을 유지하고 앞뒤 삽입과 합
   await outline(win,'곡 순서');
   await button('1. 첫 곡').click();
   await win.locator('.score-editor__art [data-id] image').first().click({button:'right'});
-  await menu('선택한 페이지 2장 삭제').waitFor();
+  await menu('선택한 2페이지 제거').waitFor();
   assert.deepEqual(await selected(),[a,b]);
 }));
 

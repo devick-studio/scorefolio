@@ -51,10 +51,10 @@ try {
     let spinning,disabledDuringExport=true;
     while(!status.textContent.includes('PDF 내보내기 완료')){
       if(status.classList.contains('error'))throw new Error(status.textContent);
-      const match=status.textContent.match(/^PDF 만드는 중… (\d+) \/ (\d+)쪽$/);
+      const match=status.textContent.match(/^PDF 만드는 중… (\d+) \/ (\d+)페이지$/);
       if(match){
         progress.add(Number(match[1]));
-        if(Number(match[2])!==total)throw new Error('전체 쪽수가 다릅니다: '+status.textContent);
+        if(Number(match[2])!==total)throw new Error('전체 페이지 수가 다릅니다: '+status.textContent);
         spinning??=getComputedStyle(status,'::before').animationName;
       }
       if(!menu.disabled)disabledDuringExport=false;
@@ -69,7 +69,7 @@ try {
   console.log(`왕복 ${result.samples.length}회 · 최대 ${max.toFixed(1)}ms · 중앙값 ${sorted[sorted.length>>1].toFixed(1)}ms · 진행 표시 ${result.progress.length}단계`);
   assert.ok(result.samples.length>=20,'내보내기 동안 충분히 측정해야 합니다: '+result.samples.length);
   assert.ok(max<200,'내보내기 중에도 메인 프로세스가 200ms 안에 응답해야 합니다: '+max.toFixed(1)+'ms');
-  assert.ok(result.progress.length>=5 && result.progress.every(n=>n>=1&&n<=total),'쪽 진행 문구: '+result.progress);
+  assert.ok(result.progress.length>=5 && result.progress.every(n=>n>=1&&n<=total),'페이지 진행 문구: '+result.progress);
   assert.equal(result.spinning,'status-spin');
   assert.ok(result.disabledDuringExport,'내보내기 중 파일 메뉴의 PDF 내보내기는 비활성화됩니다.');
   assert.ok(result.enabledAfter && !result.busyAfter,'완료 후 메뉴와 상태 표시를 되돌립니다.');
@@ -83,11 +83,11 @@ try {
     try {return getComputedStyle(status,'::before').animationName;} finally {status.classList.remove('busy');}
   });
   assert.equal(reduced,'none');
-  console.log('200쪽 PDF 워커 내보내기 · 메인 응답 200ms 미만 · 쪽 진행 표시 · 메뉴 잠금 · 움직임 줄이기 확인');
+  console.log('200페이지 PDF 워커 내보내기 · 메인 응답 200ms 미만 · 페이지 진행 표시 · 메뉴 잠금 · 움직임 줄이기 확인');
 
   // 내보내는 중에 앱을 닫으면 워커를 멈추고 임시 파일 없이 종료한다.
   await command(win,'파일','PDF 내보내기');
-  await win.waitForFunction(()=>/ \/ \d+쪽$/.test(document.getElementById('status').textContent));
+  await win.waitForFunction(()=>/ \/ \d+페이지$/.test(document.getElementById('status').textContent));
   const closing=Date.now();
   await app.close();
   app=null;

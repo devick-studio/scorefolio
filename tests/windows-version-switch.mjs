@@ -123,7 +123,7 @@ try {
   await chooser().waitFor();
   const option=select().getByRole('option',{name:/합창 버전/});
   const optionText=await option.textContent();
-  for(const part of [/합창 버전/,/G/,/2\s*쪽/,/A\s*→\s*B/])assert.match(optionText,part);
+  for(const part of [/합창 버전/,/G/,/2\s*페이지/,/A\s*→\s*B/])assert.match(optionText,part);
   await select().selectOption(replacement.id);
   assert.equal(await draft(),null);
   await cancel();
@@ -209,7 +209,7 @@ try {
   const options=await select().locator('option').evaluateAll(nodes=>nodes.map(({value,disabled,text})=>({value,disabled,text})));
   assert.deepEqual(options.map(({value,disabled})=>[value,disabled]),[['',true],[latest,false]]);
   assert.notEqual(latest,replacement.id);
-  assert.match(options[1].text,/^버전 \d+ · G · 2쪽/);
+  assert.match(options[1].text,/^버전 \d+ · G · 2페이지/);
   await cancel();
 
   await versionLabel(thirdTitle,'독창 버전').dragTo(btn(firstTitle),{targetPosition:{x:8,y:3}});

@@ -1020,7 +1020,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal(await button('펜').getAttribute('aria-pressed'),'true');
       await viewport.press('Control+v');
       assert.equal(await button('펜').getAttribute('aria-pressed'),'true');
-      for (const [key,name] of [['s','슬래시'],['x','X'],['a','화살표'],['u','화살표']]) {
+      for (const [key,name] of [['s','슬래시'],['x','X 표시'],['a','화살표'],['u','화살표']]) {
         await viewport.press(key);
         assert.match(await symbols.getAttribute('aria-description'),new RegExp(name));
         assert.equal(await symbols.getAttribute('aria-pressed'),'true');
@@ -1452,8 +1452,8 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     assert.equal(await symbols.getAttribute('aria-expanded'),'true');
     assert.equal(await symbol('슬래시').evaluate(node=>document.activeElement===node),true);
     await symbol('슬래시').press('ArrowDown');
-    assert.equal(await symbol('X').evaluate(node=>document.activeElement===node),true);
-    await symbol('X').press('Escape');
+    assert.equal(await symbol('X 표시').evaluate(node=>document.activeElement===node),true);
+    await symbol('X 표시').press('Escape');
     assert.equal(await symbols.getAttribute('aria-expanded'),'false');
     assert.equal(await button('텍스트').getAttribute('aria-pressed'),'true');
     assert.equal(await symbols.evaluate(node=>document.activeElement===node),true);
@@ -1497,7 +1497,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.deepEqual((await current()).items,beforeDismissal);
     };
     await symbols.click();
-    await symbol('X').click();
+    await symbol('X 표시').click();
     await dismissOnPaper(()=>click(250,180));
     await dismissOnPaper(()=>drag(250,180,290,220));
     await symbols.click();
@@ -1643,7 +1643,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     assert.equal((await current()).items[1].text,'수정한 가사');
     await button('확대').click();
     await button('화면 맞춤').click();
-    for (const [name,x] of [['슬래시',280],['X',340],['화살표',400]]) {
+    for (const [name,x] of [['슬래시',280],['X 표시',340],['화살표',400]]) {
       await symbols.click();
       await symbol(name).click();
       const count=(await current()).items.length;

@@ -102,7 +102,7 @@ test('컨텍스트 메뉴 다섯 곳이 Shift+F10으로 열리고 Esc·Tab으로
   await outline(win,'페이지');
   await check(win.locator('#pages [data-page-id]').first(),'페이지 작업','앞에 새 페이지');
   await button('곡 라이브러리').click();
-  await check(button('곡 선택 저녁 찬양'),'라이브러리 곡 작업','곡 설정');
+  await check(button('곡 선택 저녁 찬양'),'라이브러리 곡 작업','곡 이름 변경');
 
   // 앱 메뉴도 같은 방향키·Esc·Tab 규칙을 따른다.
   const search=win.getByRole('searchbox',{name:'곡 검색',exact:true});

@@ -218,14 +218,14 @@ try {
   assert.equal(medley.items.find(item=>item.text===cue)?.parentId,null);
   assert.deepEqual(edited.pages.map(page=>page.form),[commonForm,commonForm,medleyForm]);
 
-  await button('악보집 미리보기').click();
+  await button('PDF 미리보기').click();
   const preview=win.locator('#modal .book-preview-stage');
-  await button('이전 장').click();
-  await button('이전 장').click();
+  await button('이전 페이지').click();
+  await button('이전 페이지').click();
   await preview.getByText(commonForm,{exact:true}).waitFor();
-  await button('다음 장').click();
+  await button('다음 페이지').click();
   await preview.getByText(commonForm,{exact:true}).waitFor();
-  await button('다음 장').click();
+  await button('다음 페이지').click();
   await preview.getByText(medleyForm,{exact:true}).waitFor();
   await preview.getByText(lyric,{exact:true}).waitFor();
   await button('닫기').click();

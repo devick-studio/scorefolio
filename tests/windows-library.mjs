@@ -138,7 +138,7 @@ try {
   const songMenu=win.getByRole('menu',{name:'라이브러리 곡 작업',exact:true});
   await songMenu.waitFor();
   assert.deepEqual(await songMenu.getByRole('menuitem').allTextContents(),[
-    '곡 설정','이 곡이 포함된 악보집','즐겨찾기 지정','버전 가져오기','곡 휴지통으로'
+    '곡 이름 변경','이 곡이 포함된 악보집','즐겨찾기 지정','버전 가져오기','곡 휴지통으로'
   ]);
   await win.keyboard.press('ArrowDown');
   assert.equal(await songMenu.getByRole('menuitem',{name:'이 곡이 포함된 악보집'}).evaluate(node=>document.activeElement===node),true);
@@ -146,7 +146,7 @@ try {
   await songMenu.waitFor({state:'hidden'});
   assert.equal(await songRow.evaluate(node=>document.activeElement===node),true);
   await btn('곡 작업').click();
-  await action('곡 설정').click();
+  await action('곡 이름 변경').click();
   await modal.getByLabel('곡명',{exact:true}).waitFor();
   assert.doesNotMatch(await modal.innerText(),/악보 원본|휴지통으로|즐겨찾기/);
   await modal.getByRole('button',{name:'취소',exact:true}).click();
@@ -156,7 +156,7 @@ try {
   await songRow.waitFor();
   await btn('모든 곡').click();
   await songRow.press('Shift+F10');
-  await action('곡 설정').click();
+  await action('곡 이름 변경').click();
   await field('곡명').fill('기쁨의 노래 ');
   await btn('변경 저장').click();
   await win.waitForFunction(()=>!document.getElementById('modal').open&&document.activeElement?.classList.contains('library-song'));
@@ -187,9 +187,9 @@ try {
   assert.equal(await previewSheet.evaluate(sheet=>getComputedStyle(sheet).transform),'none');
   await previewButton.click();
   await win.keyboard.press('ArrowRight');
-  await modal.getByText('2 / 2쪽',{exact:true}).waitFor();
+  await modal.getByText('2 / 2페이지',{exact:true}).waitFor();
   await win.keyboard.press('ArrowLeft');
-  await modal.getByText('1 / 2쪽',{exact:true}).waitFor();
+  await modal.getByText('1 / 2페이지',{exact:true}).waitFor();
   await btn('닫기').click();
   await versionAction('버전 설정');
   await field('버전 이름').fill('청년부 반주');
@@ -213,10 +213,10 @@ try {
     assert.equal(await modal.locator(selector).first().evaluate(shape=>getComputedStyle(shape).stroke),'rgb(70, 91, 117)');
   }
   const pageJump=modal.getByRole('textbox',{name:'편집 페이지',exact:true});
-  const previousPage=btn('이전 장'),nextPage=btn('다음 장');
+  const previousPage=btn('이전 페이지'),nextPage=btn('다음 페이지');
   const thumbnails=modal.getByRole('navigation',{name:'페이지 썸네일'});
-  const firstPage=thumbnails.getByRole('button',{name:'1쪽',exact:true});
-  const secondPage=thumbnails.getByRole('button',{name:'2쪽',exact:true});
+  const firstPage=thumbnails.getByRole('button',{name:'1페이지',exact:true});
+  const secondPage=thumbnails.getByRole('button',{name:'2페이지',exact:true});
   const jump=async value=>{
     await pageJump.fill(value);
     await pageJump.press('Enter');
@@ -312,12 +312,12 @@ try {
   await btn('뒤로 이동').click();
   assert.equal(await pageJump.inputValue(),'3');
   assert.equal(await field('페이지 송폼').inputValue(),'추가한 장');
-  await btn('페이지 삭제').click();
+  await btn('페이지 제거').click();
   assert.equal(await pageJump.inputValue(),'2');
   assert.equal(await field('페이지 송폼').inputValue(),'취소할 변경');
   for(let i=0;i<16;i++)await btn('페이지 복제').click();
   assert.equal(await pageJump.inputValue(),'18');
-  const lastPage=thumbnails.getByRole('button',{name:'18쪽',exact:true});
+  const lastPage=thumbnails.getByRole('button',{name:'18페이지',exact:true});
   await lastPage.locator('svg defs').waitFor({state:'attached'});
   assert.equal(await firstPage.locator('svg defs').count(),0,'멀리 떨어진 썸네일은 아직 렌더링하지 않습니다.');
   assert.ok(await thumbnails.evaluate(node=>node.scrollTop>0));
@@ -351,9 +351,9 @@ try {
   await versionAction('변경 이력');
   await modal.getByText('주일 반주',{exact:true}).waitFor();
   await modal.getByText('116',{exact:true}).first().waitFor();
-  await modal.locator('.library-version').nth(1).getByText(previous.pages.length+'쪽',{exact:true}).waitFor();
+  await modal.locator('.library-version').nth(1).getByText(previous.pages.length+'페이지',{exact:true}).waitFor();
   await modal.locator('.library-version').nth(1).getByRole('button',{name:'미리보기',exact:true}).click();
-  await modal.getByText('1 / '+previous.pages.length+'쪽',{exact:true}).waitFor();
+  await modal.getByText('1 / '+previous.pages.length+'페이지',{exact:true}).waitFor();
   await btn('닫기').click();
   assert.deepEqual(await win.evaluate(id=>window.folio.service(id),history.id),history);
   await btn('「작업 중인 악보집」에 추가').click();

@@ -268,9 +268,9 @@ function drawOutline(){
 function drawSelection(){
   entryList.select(entryId);
   sequence.sync(doc,pageId,entryId);pageList.draw();
-  $('selection-count').textContent=sequence.selected.size>1?sequence.selected.size+'장 선택':'';
+  $('selection-count').textContent=sequence.selected.size>1?sequence.selected.size+'페이지 선택':'';
   const active=doc.pages.findIndex(page=>page.id===pageId);
-  $('page-state').textContent=(active>=0?(active+1)+' / '+doc.pages.length+'쪽 · ':'')+'A4 세로';
+  $('page-state').textContent=(active>=0?(active+1)+' / '+doc.pages.length+'페이지 · ':'')+'A4 세로';
 }
 function selectEntry(id){
   editor.flush();layout.showProperties('page',{open:false});sequence.selectEntry(id);
@@ -290,7 +290,7 @@ function refreshPageIdentity(){
   scope.querySelector('button').disabled=!song;
   if(song){
     const count=doc.pages.filter(item=>pageHasEntry(item,song.id)).length;
-    scope.firstElementChild.textContent='곡 전체 송폼 · '+song.title+' ('+count+'장)';
+    scope.firstElementChild.textContent='곡 전체 송폼 · '+song.title+' ('+count+'페이지)';
   }
   const songs=doc.entries.filter(entry=>pageHasEntry(page,entry.id));
   const owner=doc.entries.find(entry=>entry.id===page.entryId)??(!page.shared&&songs.length===1?songs[0]:null);
@@ -346,7 +346,7 @@ function drawPage(){
     scope.append(el('p'),apply);
     const identity=el('div');identity.id='page-identity';
     const index=doc.pages.indexOf(p)+1;
-    bar.append(el('h3','페이지 · '+index+'쪽'),f.wrap,k.wrap,format,scope,identity);
+    bar.append(el('h3','페이지 · '+index),f.wrap,k.wrap,format,scope,identity);
     refreshPageIdentity();
   }else{
     bar.append(el('p','편집할 페이지를 추가하세요.','muted'));
@@ -376,7 +376,7 @@ async function withBusy(command,label,action){
 api.onProgress(({task,done,total})=>{
   const command=progressCommands[task];
   if(!busyTexts.has(command))return;
-  const text=task==='exportPdf'?`PDF 만드는 중… ${done} / ${total}쪽`:'백업 확인 중…';
+  const text=task==='exportPdf'?`PDF 만드는 중… ${done} / ${total}페이지`:'백업 확인 중…';
   busyTexts.set(command,text);
   // 다른 작업의 오류 문구는 진행 문구로 덮지 않는다.
   if(!$('status').classList.contains('error'))showBusy(text);
@@ -436,7 +436,7 @@ function replayInsertedPages(following){
   return direction=>{
     if(direction==='undo'){
       order=doc.pages.map(page=>page.id);
-      // 이후 다른 장에서 고친 내용은 원래 장의 실행 취소로 지우지 않는다.
+      // 이후 다른 페이지에서 고친 내용은 원래 페이지의 실행 취소로 지우지 않는다.
       removed=doc.pages.filter(page=>initial.has(page.id)&&JSON.stringify(page)===initial.get(page.id));
       const ids=new Set(removed.map(page=>page.id));
       doc.pages=doc.pages.filter(page=>!ids.has(page.id));
@@ -509,7 +509,7 @@ async function importFiles(files,target){
         heldPageAssets.set(assetId,token);pending.delete(token);
       }
       changed();
-      message='페이지 목록에 '+pages.length+'쪽을 추가했습니다.';
+      message='페이지 목록에 '+pages.length+'페이지를 추가했습니다.';
     }else{
       for(const {entry,pages} of prepared){
         doc.entries.push(entry);doc.pages.push(...pages);
@@ -573,7 +573,7 @@ function newSongName(count){
   const cancel=button('취소',closeDialog);cancel.type='button';
   const accept=el('button','만들기','primary');accept.type='submit';
   const actions=row(cancel,accept);actions.classList.add('document-close-actions');
-  form.append(el('p','선택한 '+count+'장을 새 곡에 넣습니다.'),name.wrap,actions);box.append(form);
+  form.append(el('p','선택한 '+count+'페이지를 새 곡에 넣습니다.'),name.wrap,actions);box.append(form);
   form.onsubmit=event=>{
     event.preventDefault();
     const value=name.control.value.trim();
@@ -672,7 +672,7 @@ function moveEntry(id,to){
     const ranks=page.items.filter(item=>item.kind==='score'&&order.has(item.entryId)).map(item=>order.get(item.entryId));
     body.push({page,rank:ranks.length?Math.min(...ranks):order.get(page.entryId)});
   }
-  // 메들리 장은 가장 앞선 수록곡의 순서를 따르고 독립 장은 자리 그대로 둔다.
+  // 메들리 페이지는 가장 앞선 수록곡의 순서를 따르고 독립 페이지는 자리 그대로 둔다.
   const sorted=body.filter(({rank})=>rank!==undefined).sort((a,b)=>a.rank-b.rank);
   let next=0;
   doc.pages=[...covers,...body.map(({page,rank})=>rank===undefined?page:sorted[next++].page)];
@@ -793,7 +793,7 @@ function pageActions({merge=false}={}){
   appendBookMargin(box);
   if(!p)return;
   const count=sequence.selected.size;
-  const deletion=count>1?'선택한 '+count+'페이지 삭제':'페이지 삭제';
+  const deletion=count>1?'선택한 '+count+'페이지 제거':'페이지 제거';
   box.append(el('p','현재 '+(i+1)+'페이지 · '+count+'페이지 선택 · 복제는 현재 페이지에 적용','muted'));
   box.append(row(button('페이지 복제',()=>action(()=>{const c=clonePage(p);doc.pages.splice(i+1,0,c);pageId=c.id;})),
     button('앞으로 이동',()=>listAction(()=>sequence.step(-1))),button('뒤로 이동',()=>listAction(()=>sequence.step(1))),
@@ -1104,7 +1104,11 @@ function shortcuts(){
   for(const [keys,meaning] of [
     ['Alt','파일 메뉴 열기'],['F6 / Shift+F6','작업 영역 이동'],['Shift+F10','선택한 항목의 메뉴'],
     ['Ctrl+N / Ctrl+S','새 악보집 / 저장'],['Ctrl+Z / Ctrl+Y','실행 취소 / 다시 실행'],
-    ['V / T / H / P / B','선택 / 텍스트 / 형광펜 / 파트 도장 / 펜'],
+    ['V / T / M','선택 / 텍스트 / 가림'],['P','파트 도장'],['B / H / E','펜 / 형광펜 / 지우개'],
+    ['U / S / X / A','최근 기호 / 슬래시 / X 표시 / 화살표'],['C','선택한 악보의 자르기 모드'],
+    ['F2','곡 순서에서 곡 이름 변경'],['Alt+↑ / Alt+↓','곡 순서 변경'],
+    ['Delete / Backspace','선택한 객체 삭제 · 곡 순서에서는 Delete로 곡 제거'],
+    ['방향키 / Shift+방향키','선택한 객체를 1pt / 10pt 이동'],['Ctrl+A','현재 페이지의 모든 객체 선택'],
     ['Ctrl+휠','포인터를 중심으로 확대·축소'],['Space+드래그','악보 화면 이동']
   ])list.append(el('dt',keys),el('dd',meaning));
   box.append(list);

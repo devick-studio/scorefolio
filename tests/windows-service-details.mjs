@@ -231,7 +231,7 @@ try {
   assert.equal(await pagePanel.getByLabel('악보집 여백 (mm)').inputValue(),'12.5');
   await pagePanel.getByLabel('악보집 여백 (mm)').fill('8');
   await pagePanel.getByRole('button',{name:'여백 적용',exact:true}).click();
-  await btn('악보집 미리보기').click();
+  await btn('PDF 미리보기').click();
   await win.waitForFunction(()=>document.querySelector('#modal .book-preview-stage .workflow-paper')?.viewBox.baseVal.x<0);
   await btn('닫기').click();
   assert.ok(await win.locator('.score-editor__content').evaluate(c=>c.getBoundingClientRect().width<c.parentElement.getBoundingClientRect().width));
@@ -264,7 +264,7 @@ try {
 
   await command(win,'파일','PDF 내보내기');
   await status.getByText('PDF 내보내기 완료',{exact:true}).waitFor();
-  await btn('악보집 미리보기').click();
+  await btn('PDF 미리보기').click();
   await win.locator('#modal').getByRole('button',{name:'PDF 내보내기',exact:true}).click();
   await btn('닫기').click();
   assert.deepEqual(await app.evaluate(()=>globalThis.suggestedPdfNames),[

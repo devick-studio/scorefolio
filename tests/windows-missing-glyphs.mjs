@@ -50,6 +50,6 @@ try {
   const link=modal.getByRole('button',{name:'2페이지 · 테스트 곡',exact:true});
   await link.click();
   await win.waitForFunction(()=>!document.getElementById('modal').open);
-  await win.waitForFunction(()=>document.getElementById('page-state').textContent.startsWith('2 / 2쪽'));
+  await win.waitForFunction(()=>document.getElementById('page-state').textContent.startsWith('2 / 2페이지'));
   console.log('누락 글자 대화상자 · 글자 칩 · U+2713 · 위치 링크로 2페이지 열기 확인');
 } finally {await app.close();}

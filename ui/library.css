@@ -134,12 +134,14 @@ dialog.library-editor-dialog { width: min(1250px,96vw); height: 94vh; max-height
   .library-editor-controls > .field { display: flex; align-items: center; white-space: nowrap; }
   .library-editor-controls > .field:first-child input { flex: 1; width: 0; }
   .library-editor-controls > .field:nth-child(2) input { width: 64px; }
-  .library-editor-navigation { gap: 4px; }
-  .library-editor-navigation input { inline-size: 46px; }
-  .library-editor-navigation button { padding-inline: 8px; }
+  .library-editor-navigation { gap: 2px; }
+  .library-editor-navigation input { inline-size: 40px; }
+  .library-editor-navigation button { padding-inline: 4px; }
   .library-editor-host .score-editor__bar--options:not(:has(.score-editor__cluster:not([hidden]),.score-editor__part:not([hidden]))) {
     height: auto; padding-block: 3px;
   }
+  .library-editor-footer { gap: 6px; }
+  .library-editor-footer > .row { gap: 6px; }
   .library-editor-footer > .muted { order: 1; flex-basis: 100%; text-align: start; }
 }
 .version-fields { display: grid; grid-template-columns: minmax(0,2fr) repeat(2,minmax(0,1fr)); gap: 0 12px; }

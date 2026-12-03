@@ -40,7 +40,7 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
         if(sequence.selected.size>1)return onAction(()=>sequence.merge());
         return managePages({merge:true});
       }},
-      {label:count>1?'선택한 페이지 '+count+'장 삭제':'페이지 삭제',action:()=>onAction(()=>sequence.remove()),style:'danger',hidden:!hasPage},
+      {label:count>1?'선택한 '+count+'페이지 제거':'페이지 제거',action:()=>onAction(()=>sequence.remove()),style:'danger',hidden:!hasPage},
       {label:'페이지 관리',action:()=>managePages(),hidden:!hasPage}
     ],{label:'페이지 작업',event});
   }
@@ -77,7 +77,7 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
     return '악보집 페이지';
   }
   function refreshLabel(row,page,index){
-    const label=(index+1)+'쪽';
+    const label=(index+1)+'페이지';
     const ownership=pageOwnership(page);
     row.label.textContent=label;
     row.ownership.textContent=ownership;
@@ -230,8 +230,8 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
     const index=sequence.doc.pages.findIndex(page=>page.id===position.pageId);
     const page=sequence.doc.pages[index];
     const side=position.after?' 뒤':' 앞';
-    const destination=page?' · '+(index+1)+'쪽'+side+' · '+pageOwnership(page):'';
-    preview.show(sequence.selected.size+'장 이동'+destination,e);
+    const destination=page?' · '+(index+1)+'페이지'+side+' · '+pageOwnership(page):'';
+    preview.show(sequence.selected.size+'페이지 이동'+destination,e);
   });
   host.addEventListener('dragleave',e=>{if(!host.contains(e.relatedTarget)){clearMarker();preview.clear();}});
   window.addEventListener('dragend',()=>{dragging=false;clearMarker();preview.clear();});

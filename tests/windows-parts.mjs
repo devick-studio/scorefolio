@@ -121,7 +121,7 @@ try {
     await win.mouse.move(2,2);
     await win.locator('.editing').screenshot({path:join(output,'part-stamps.png')});
   }
-  await button('악보집 미리보기').click();
+  await button('PDF 미리보기').click();
   await marks(win.locator('.book-preview-stage .workflow-paper'));
   await win.getByRole('dialog').getByRole('button',{name:'PDF 내보내기',exact:true}).click();
   await status('PDF 내보내기 완료');

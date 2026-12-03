@@ -13,7 +13,7 @@ import {finishOutsideAppMenu} from './controls.mjs';
 
 const viewBox='0 0 '+A4.width+' '+A4.height;
 const labels={select:'선택',text:'텍스트',part:'파트 도장',mask:'가림',pen:'펜',highlight:'형광펜',
-  slash:'슬래시',cross:'X',arrow:'화살표',erase:'지우개'};
+  slash:'슬래시',cross:'X 표시',arrow:'화살표',erase:'지우개'};
 const directTools=['select','text','part','mask','pen','highlight','erase'];
 const symbolTools=['slash','cross','arrow'];
 const partNotations={letters:'순서',sections:'곡 구조'};

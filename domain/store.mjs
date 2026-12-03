@@ -108,7 +108,7 @@ function checkHeader(db) {
 function checkOwner(entry, owner) {
   if (!owner || owner.song_id !== entry.songId || owner.asset_id !== entry.assetId ||
       owner.arrangement_id !== entry.arrangementId) {
-    throw new Error('편곡 버전과 곡 또는 원본의 연결이 일치하지 않습니다.');
+    throw new Error('버전과 곡 또는 원본의 연결이 일치하지 않습니다.');
   }
 }
 
@@ -170,12 +170,12 @@ export function validateFile(path) {
     db.prepare('SELECT song_id,asset_id,original_key,deleted FROM sources');
     const empty = db.prepare(`SELECT a.id FROM arrangements a
       WHERE NOT EXISTS(SELECT 1 FROM versions v WHERE v.arrangement_id=a.id)`).get();
-    if (empty) throw new Error('편곡에 보관된 버전이 없습니다.');
+    if (empty) throw new Error('버전에 보관된 변경 이력이 없습니다.');
     db.prepare('SELECT label,preferred,deleted FROM arrangements');
     for (const row of db.prepare('SELECT sequence,id,arrangement_id,document,digest FROM versions').iterate()) {
       const {entry, pages} = verifiedDocument(row);
       if (entry.versionId !== row.id || entry.arrangementId !== row.arrangement_id) {
-        throw new Error('보관된 편곡 버전을 확인할 수 없습니다.');
+        throw new Error('보관된 버전 이력을 확인할 수 없습니다.');
       }
       checkReferences(db, {id:row.id, entries:[entry], pages}, {libraryVersion:true, legacy, includeRetired:false});
     }
@@ -423,7 +423,7 @@ export class Store {
 
   #consumeImport(entry) {
     this.#db.prepare('DELETE FROM pending_imports WHERE token=? AND asset_id=?').run(entry.versionId,entry.assetId);
-    // 버전을 지정하지 않던 호출은 신규 편곡의 첫 저장에서 가져오기를 확정한다.
+    // 버전을 지정하지 않던 호출은 신규 버전의 첫 저장에서 가져오기를 확정한다.
     this.#db.prepare(`DELETE FROM pending_imports WHERE token=?
       AND NOT EXISTS(SELECT 1 FROM versions WHERE id=?)
       AND NOT EXISTS(SELECT 1 FROM retired_versions WHERE id=?)`)
@@ -654,7 +654,7 @@ export class Store {
   saveVersion(doc, entryId) { return this.saveLibrary(doc,entryId,'update'); }
 
   #copyVersion(arrangementId, version, separate) {
-    if (!version || version.arrangement_id !== arrangementId) throw new Error('편곡 버전을 찾을 수 없습니다.');
+    if (!version || version.arrangement_id !== arrangementId) throw new Error('버전을 찾을 수 없습니다.');
     const {entry, pages} = readVersion(version);
     if (separate) {
       entry.arrangementId = randomUUID();
@@ -736,7 +736,7 @@ export class Store {
       AND i.value->>'$.kind'='score' AND i.value->>'$.assetId'<>v.document->>'$.entry.assetId'`).all(id);
     const retire=db.prepare('INSERT OR IGNORE INTO retired_score_assets VALUES(?)');
     for(const asset of extra)retire.run(asset.id);
-    // 과거 콘티의 버전 연결만 유지하고, 편곡에 보관했던 페이지와 마킹은 삭제한다.
+    // 과거 악보집의 버전 연결만 유지하고, 버전에 보관했던 페이지와 마킹은 삭제한다.
     db.prepare(`INSERT INTO retired_versions SELECT v.id,a.song_id,a.asset_id,a.id
       FROM versions v JOIN arrangements a ON a.id=v.arrangement_id WHERE a.id=?`).run(id);
     db.prepare('DELETE FROM versions WHERE arrangement_id=?').run(id);
@@ -745,7 +745,7 @@ export class Store {
   }
 
   #retirePendingEntries(songId, assetId=null) {
-    // 새 원본은 콘티 첫 저장 전까지 초안에만 있다. 부모 삭제 후에도 이 초안은 콘티로 저장할 수 있다.
+    // 새 원본은 악보집 첫 저장 전까지 초안에만 있다. 부모 삭제 후에도 이 초안은 악보집으로 저장할 수 있다.
     this.#db.prepare(`INSERT INTO retired_versions(id,song_id,asset_id,arrangement_id)
       SELECT e.value->>'$.versionId',e.value->>'$.songId',e.value->>'$.assetId',e.value->>'$.arrangementId'
       FROM draft,json_each(draft.document,'$.entries') e

@@ -17,8 +17,8 @@ export function openSongPicker({songs,getAsset,onAdd,onImport,onBlank}){
   const summary=el('p',null,'song-picker-summary'),added=new Map();
   summary.setAttribute('aria-live','polite');
   let selectedSong,selectedVersion,pageIndex=0,render;
-  const previous=button('이전 장',()=>{pageIndex--;paint();});
-  const next=button('다음 장',()=>{pageIndex++;paint();});
+  const previous=button('이전 페이지',()=>{pageIndex--;paint();});
+  const next=button('다음 페이지',()=>{pageIndex++;paint();});
   const available=songs.filter(song=>!song.deleted).map(song=>({
     song,
     versions:arrangementsFor(song).toSorted((a,b)=>Number(Boolean(b.preferred))-Number(Boolean(a.preferred))).map(group=>{
@@ -37,13 +37,13 @@ export function openSongPicker({songs,getAsset,onAdd,onImport,onBlank}){
     pageCounter.textContent=page?(pageIndex+1)+' / '+pages.length:'';
     stage.replaceChildren();
     if(!page){
-      stage.textContent=selectedVersion?'이 버전에는 페이지가 없습니다.':'미리 볼 편곡이 없습니다.';
+      stage.textContent=selectedVersion?'이 버전에는 페이지가 없습니다.':'미리 볼 버전이 없습니다.';
       return;
     }
     const sheet=svg();
     sheet.classList.add('workflow-paper');
     sheet.setAttribute('role','img');
-    sheet.setAttribute('aria-label','편곡 '+(pageIndex+1)+'쪽 미리보기');
+    sheet.setAttribute('aria-label','버전 '+(pageIndex+1)+'페이지 미리보기');
     stage.append(sheet);
     renderPage(sheet,page,getAsset,{signal}).catch(error=>{
       if(signal.aborted||!sheet.isConnected||!$('modal').open)return;
@@ -97,7 +97,7 @@ export function openSongPicker({songs,getAsset,onAdd,onImport,onBlank}){
         name.prepend(star,' ');
       }
       view.append(name,
-        el('small',[item.key,item.version.pages.length+'쪽',item.version.pages[0]?.form].filter(Boolean).join(' · '),'muted'));
+        el('small',[item.key,item.version.pages.length+'페이지',item.version.pages[0]?.form].filter(Boolean).join(' · '),'muted'));
       versions.append(choice('버전 선택 '+item.name,item===version,()=>{
         selectedVersion=item;pageIndex=0;draw();focusCurrent(versions);
       },view));
@@ -127,8 +127,8 @@ export function openSongPicker({songs,getAsset,onAdd,onImport,onBlank}){
   const grid=el('div',null,'song-picker-grid');
   const songPane=el('section',null,'workflow-column'),versionPane=el('section',null,'workflow-column');
   songPane.append(el('h3','곡'),songList);
-  versionPane.append(el('h3','편곡'),versions);
-  preview.append(el('h3','편곡 미리보기'),stage,row(previous,pageCounter,next));
+  versionPane.append(el('h3','버전'),versions);
+  preview.append(el('h3','버전 미리보기'),stage,row(previous,pageCounter,next));
   grid.append(songPane,versionPane,preview);
   const info=el('div',null,'song-picker-info');
   info.append(feedback,summary);

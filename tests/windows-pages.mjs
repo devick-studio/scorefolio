@@ -49,7 +49,7 @@ try {
   await pages.nth(0).click();
   await win.keyboard.press('ArrowDown');
   assert.deepEqual(await selected(),[ids[1]]);
-  await button('악보집 미리보기').click();
+  await button('PDF 미리보기').click();
   const preview=win.getByRole('dialog');
   await preview.getByText('2 / 4',{exact:true}).waitFor();
   await win.keyboard.press('ArrowRight');
@@ -108,7 +108,7 @@ try {
   await win.keyboard.press('Control+z');
   assert.deepEqual(await selected(),[ids[1],ids[3]]);
   await pages.nth(0).click();await pages.nth(3).click({modifiers:['Shift']});
-  await button('페이지 관리').click();await button('선택한 4페이지 삭제').click();
+  await button('페이지 관리').click();await button('선택한 4페이지 제거').click();
   assert.equal(await pages.count(),0);assert.deepEqual(dialogs,[]);
   await win.keyboard.press('Control+z');assert.equal(await pages.count(),4);
   const selectionBeforeSave=await selected();
