@@ -152,7 +152,7 @@ function checkReferences(db, doc, {draft=false, libraryVersion=false, legacy=fal
   }
 }
 
-function validateFile(path) {
+export function validateFile(path) {
   const db = new DatabaseSync(path, { readOnly:true });
   try {
     const version = checkHeader(db);
@@ -202,7 +202,7 @@ function validateFile(path) {
   } finally { db.close(); }
 }
 
-function tempPath(destination) {
+export function tempPath(destination) {
   return join(dirname(destination), '.' + basename(destination) + '-' + randomUUID() + '.tmp');
 }
 
@@ -832,11 +832,11 @@ export class Store {
     return destination;
   }
 
-  static restoreTo(backupPath, newDbPath) {
+  // 워커를 중단할 때 호출자가 중간 파일을 지울 수 있도록 stage 경로를 받을 수 있다.
+  static restoreTo(backupPath, newDbPath, stage = tempPath(newDbPath)) {
     if (existsSync(newDbPath) || existsSync(newDbPath + '-wal') || existsSync(newDbPath + '-shm') || existsSync(newDbPath + '-journal')) {
       throw new Error('복원하려면 새 라이브러리 경로를 선택해 주세요.');
     }
-    const stage = tempPath(newDbPath);
     let reserved = false;
     try {
       // 후보만 읽고 검증한다. 활성 라이브러리 전환은 모든 검증이 끝난 뒤 호출자가 수행한다.

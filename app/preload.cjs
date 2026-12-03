@@ -14,6 +14,11 @@ contextBridge.exposeInMainWorld('folio', {
     ipcRenderer.on('folio:updateChanged',listener);
     return () => ipcRenderer.removeListener('folio:updateChanged',listener);
   },
+  onProgress(callback) {
+    const listener = (_event,progress) => callback(progress);
+    ipcRenderer.on('folio:progress',listener);
+    return () => ipcRenderer.removeListener('folio:progress',listener);
+  },
   onCloseRequested(callback) {
     const listener = () => callback();
     ipcRenderer.on('folio:closeRequested',listener);

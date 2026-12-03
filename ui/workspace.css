@@ -146,6 +146,12 @@ main:has(#workspace:not([hidden]))>#service-view { overflow: hidden; }
 .status-line { display: flex; align-items: center; min-height: 31px; gap: 12px; }
 #save-state { font-size: 12px; }
 #status { min-width: 0; overflow-wrap: anywhere; }
+#status.busy::before {
+  content: ""; display: inline-block; width: 10px; height: 10px; margin-inline-end: 6px; vertical-align: -1px;
+  border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: status-spin 0.9s linear infinite;
+}
+@keyframes status-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #status.busy::before { animation: none; } }
 #page-state { margin-inline-start: auto; white-space: nowrap; }
 #editor-view-controls { flex: none; }
 @media (max-width: 1099px) {

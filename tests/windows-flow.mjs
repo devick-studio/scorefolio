@@ -236,7 +236,18 @@ try {
   await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('악보집 저장됨'));
   await btn('악보집 목록으로').click();
   await btn('주일 통합예배 열기').click();
-  await command(win,'파일','PDF 내보내기');await win.waitForFunction(()=>document.getElementById('status').textContent.includes('PDF 내보내기 완료'));
+  // 저장 위치 대화상자에서 멈춰 두고 진행 중 상태와 메뉴 잠금을 확인한다.
+  await app.evaluate(({dialog})=>{
+    const choose=dialog.showSaveDialog;
+    globalThis.exportGate=new Promise(resolve=>{globalThis.releaseExport=resolve;});
+    dialog.showSaveDialog=async(...args)=>{await globalThis.exportGate;dialog.showSaveDialog=choose;return choose(...args);};
+  });
+  await command(win,'파일','PDF 내보내기');
+  await win.waitForFunction(()=>document.getElementById('status').textContent==='PDF 만드는 중…');
+  assert.equal(await win.locator('#file-menu [data-command=export]').isDisabled(),true,'내보내기 중 파일 메뉴의 PDF 내보내기는 비활성화됩니다.');
+  await app.evaluate(()=>globalThis.releaseExport());
+  await win.waitForFunction(()=>document.getElementById('status').textContent.includes('PDF 내보내기 완료'));
+  assert.equal(await win.locator('#file-menu [data-command=export]').isDisabled(),false);
   assert.equal((await PDFDocument.load(await fs.readFile(output))).getPageCount(),2);
   await btn('곡 라이브러리').click();await btn('곡 선택 input').click();await btn('버전 작업').click();
   await win.getByRole('menuitem',{name:'버전 설정',exact:true}).click();

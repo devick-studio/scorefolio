@@ -27,6 +27,10 @@ applyStoredTheme();
 let catalog={songs:[],services:[],folders:[]}, doc=null,pageId=null,entryId=null,view='service';
 let editingService=false,returnToEditor=false;
 let libraryOperationActive=false;
+// withBusy가 잠근 명령과 상태 영역에 마지막으로 쓴 진행 문구.
+const busyCommands=new Set();
+let busyText=null;
+const commandEnabled=b=>!busyCommands.has(b.dataset.command)&&(!('documentCommand' in b.dataset)||editingService);
 let bookListScroll=0,propertiesPage;
 const layout=mountWorkspace();
 const currentPage=()=>doc?.pages.find(p=>p.id===pageId);
@@ -142,7 +146,7 @@ function navigate(name,{edit=false}={}){
   }
   for(const id of ['save','save-state','preview-book','document-info','document-date','page-state','editor-view-controls'])$(id).hidden=!editingService;
   $('create').hidden=name!=='service'||editingService;
-  for(const b of document.querySelectorAll('[data-document-command]'))b.disabled=!editingService;
+  for(const b of document.querySelectorAll('[data-document-command]'))b.disabled=!commandEnabled(b);
   syncSaveControls();
   $('service-home').hidden=editingService;
   $('workspace').hidden=!editingService;
@@ -343,7 +347,28 @@ function drawPage(){
   }
   editor.show(p??null,{keepHistory:true});
 }
-async function exportPages(pages,name,marginMm=0){editor.flush();if(await api.exportPdf(pages,name,marginMm))status('PDF 내보내기 완료');}
+// 실행 중인 명령의 메뉴·버튼을 잠그고 상태 영역에 진행 문구를 둔다. 오류는 호출자의 오류 표시로 그대로 전달한다.
+function busyStatus(text){busyText=text;status(text);$('status').classList.add('busy');}
+async function withBusy(command,label,action){
+  const controls=()=>document.querySelectorAll(`[data-command="${command}"]`);
+  busyCommands.add(command);
+  for(const b of controls())b.disabled=true;
+  busyStatus(label);
+  try{return await action();}
+  finally{
+    busyCommands.delete(command);
+    for(const b of controls())b.disabled=!commandEnabled(b);
+    $('status').classList.remove('busy');
+    if($('status').textContent===busyText)status('');
+    busyText=null;
+  }
+}
+api.onProgress(({task,done,total})=>{
+  if(busyText===null)return;
+  if(task==='exportPdf')busyStatus(`PDF 만드는 중… ${done} / ${total}쪽`);
+  else if(task==='backup')busyStatus('백업 확인 중…');
+});
+async function exportPages(pages,name,marginMm=0){editor.flush();if(await withBusy('export','PDF 만드는 중…',()=>api.exportPdf(pages,name,marginMm)))status('PDF 내보내기 완료');}
 function exportService(){return exportPages(doc.pages,servicePdfName(doc),doc.marginMm);}
 async function bookPreview(){
   editor.flush();
@@ -855,7 +880,7 @@ function settings(){
     feedback.textContent='';
     try{await withLibraryOperation(async()=>{
       editor.flush();await session.flushPending();
-      if(!await api.restore())return;
+      if(!await withBusy('restoreLibrary','백업 확인 중…',()=>api.restore()))return;
       session.invalidate();books.reset();closeDialog();await refresh();
       const restored=await api.loadDraft();setDoc(restored,{draft:!!restored});
       status('검증된 라이브러리로 전환했습니다.');
@@ -864,8 +889,10 @@ function settings(){
       else status(error.message,true);
     }
   }
-  box.append(loc,row(button('전체 라이브러리 백업',async()=>{editor.flush();await session.flushPending();if(await api.backup())status('백업 및 무결성 검사 완료');}),
-    button('다른 폴더로 복원',restoreLibrary)),feedback);
+  const backup=button('전체 라이브러리 백업',async()=>{editor.flush();await session.flushPending();if(await withBusy('backupLibrary','백업 중…',()=>api.backup()))status('백업 및 무결성 검사 완료');});
+  const restore=button('다른 폴더로 복원',restoreLibrary);
+  backup.dataset.command='backupLibrary';restore.dataset.command='restoreLibrary';
+  box.append(loc,row(backup,restore),feedback);
 }
 // 창 닫기와 업데이트 설치가 함께 쓴다. 편집기 입력을 확정하고 대기 중인 초안 저장이 끝나길 기다린다.
 async function settleDocument(){
@@ -1087,6 +1114,6 @@ try{
   status('라이브러리를 열지 못했습니다. '+e.message,true);
   $('status').after(
     button('다시 시도',()=>location.reload()),
-    button('백업에서 복원',async()=>{if(await api.restore())location.reload();})
+    button('백업에서 복원',async()=>{if(await withBusy('restoreLibrary','백업 확인 중…',()=>api.restore()))location.reload();})
   );
 }

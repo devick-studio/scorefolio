@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {Store} from '../domain/store.mjs';
-import {exportPdf} from './pdf.mjs';
+import {exclusive,exportPdfFile,backupFile,restoreFile,hasWorkers,terminateWorkers} from './worker.mjs';
 import {createUpdates} from './updates.mjs';
-import {safeFileName,localDate,readLibraryPointer,friendlyFsError,isWebUrl} from './main-helpers.mjs';
+import {safeFileName,localDate,readLibraryPointer,isWebUrl} from './main-helpers.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const origin='scorefolio://local';
@@ -108,37 +108,36 @@ async function start() {
   function ensureDifferent(target) {
     if([dbPath,dbPath+'-wal',dbPath+'-shm',pointer].some(f=>path.resolve(f).toLowerCase()===path.resolve(target).toLowerCase())) throw new Error('현재 라이브러리와 다른 파일을 선택하세요.');
   }
-  protect('exportPdf',async(pages,name,marginMm)=>{
+  const progress=task=>({done,total})=>{
+    if(windowRef && !windowRef.isDestroyed()) windowRef.webContents.send('folio:progress',{task,done,total});
+  };
+  protect('exportPdf',exclusive('exportPdf',async(pages,name,marginMm)=>{
     if(!pages.length) throw new Error('내보낼 페이지를 추가하세요.');
     const result=await pick('save',{defaultPath:safeFileName(name)+'.pdf',filters:[{name:'PDF',extensions:['pdf']}]});
     if(result.canceled) return false;
     ensureDifferent(result.filePath);
-    const bytes=await exportPdf(pages,id=>store.asset(id),marginMm);
-    const temp=result.filePath+'.'+randomUUID()+'.tmp';
-    try {await fs.promises.writeFile(temp,bytes,{flag:'wx'});await fs.promises.rename(temp,result.filePath);}
-    catch(e) {throw friendlyFsError(e);}
-    finally {await fs.promises.rm(temp,{force:true});}
+    await exportPdfFile(result.filePath,pages,id=>store.asset(id),marginMm,progress('exportPdf'));
     return true;
-  });
-  protect('backup',async()=>{
+  }));
+  protect('backup',exclusive('backup',async()=>{
     const result=await pick('save',{defaultPath:'ScoreFolio-'+localDate()+'.sqlite',filters:[{name:'ScoreFolio 백업',extensions:['sqlite']}]});
     if(result.canceled)return false;
     ensureDifferent(result.filePath);
-    try {store.backup(result.filePath);} catch(e) {throw friendlyFsError(e);}
+    await backupFile(dbPath,result.filePath,progress('backup'));
     return true;
-  });
-  protect('restore',async()=>{
+  }));
+  protect('restore',exclusive('restore',async()=>{
     const input=await pick('open',{title:'검증할 ScoreFolio 백업',filters:[{name:'백업',extensions:['sqlite','db']}],properties:['openFile']});
     if(input.canceled)return false;
     const dest=await pick('open',{title:'복원할 라이브러리 저장 폴더',properties:['openDirectory','createDirectory']});
     if(dest.canceled)return false;
     const next=path.join(dest.filePaths[0],'ScoreFolio-'+randomUUID()+'.sqlite');
-    Store.restoreTo(input.filePaths[0],next);
+    await restoreFile(input.filePaths[0],next);
     const replacement=new Store(next);
     try {replacement.recoverImports();fs.writeFileSync(pointer+'.tmp',JSON.stringify({path:next}),{flush:true});fs.renameSync(pointer+'.tmp',pointer);}
     catch(e){replacement.close();throw e;}
     const old=store;store=replacement;dbPath=next;old.close();return true;
-  });
+  }));
   protect('location',()=>dbPath);
   protect('ackClose',()=>clearTimeout(closeAckTimer));
   protect('answerClose',allow=>{
@@ -171,4 +170,12 @@ async function start() {
   }
 }
 app.on('window-all-closed',()=>app.quit());
-app.on('will-quit',()=>store?.close());
+app.on('will-quit',event=>{
+  // 진행 중인 워커를 멈추고 중간 파일을 지운 뒤 다시 종료한다.
+  if(hasWorkers()){
+    event.preventDefault();
+    terminateWorkers().finally(()=>app.quit());
+    return;
+  }
+  store?.close();
+});

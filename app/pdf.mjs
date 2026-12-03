@@ -112,11 +112,11 @@ function imageOrientation(orientation, w, h) {
   return poses[orientation - 1] ?? poses[0];
 }
 
-async function annotationPatches(doc, asset, index) {
+export async function openSourcePdf(bytes) {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const base = fileURLToPath(new URL('../node_modules/pdfjs-dist/', import.meta.url)).replaceAll('\\', '/');
   const task = getDocument({
-    data: asset.bytes.slice(),
+    data: bytes.slice(),
     isEvalSupported: false,
     cMapPacked: true,
     cMapUrl: base + 'cmaps/',
@@ -125,58 +125,65 @@ async function annotationPatches(doc, asset, index) {
     iccUrl: base + 'iccs/'
   });
   try {
-    const source = await task.promise;
-    const page = await source.getPage(index + 1);
-    const notes = (await page.getAnnotations()).filter(
-      a => a.rect && a.subtype !== 'Popup' && (a.subtype !== 'Link' || a.hasAppearance)
-    );
-    if (!notes.length) return [];
-    const baseView = page.getViewport({ scale: 1 });
-    const scale = Math.min(
-      300 / 72,
-      4096 / Math.max(baseView.width, baseView.height),
-      Math.sqrt(12e6 / (baseView.width * baseView.height))
-    );
-    const view = page.getViewport({ scale });
-    const factory = source.canvasFactory;
-    const pixels = factory.create(Math.ceil(view.width), Math.ceil(view.height));
-    try {
-      await page.render({ canvasContext: pixels.context, viewport: view }).promise;
-      const result = [];
-      for (const note of notes) {
-        const [x1, y1] = view.convertToViewportPoint(note.rect[0], note.rect[1]);
-        const [x2, y2] = view.convertToViewportPoint(note.rect[2], note.rect[3]);
-        const x = Math.max(0, Math.floor(Math.min(x1, x2)) - 1),
-          y = Math.max(0, Math.floor(Math.min(y1, y2)) - 1);
-        const right = Math.min(pixels.canvas.width, Math.ceil(Math.max(x1, x2)) + 1);
-        const bottom = Math.min(pixels.canvas.height, Math.ceil(Math.max(y1, y2)) + 1);
-        if (right <= x || bottom <= y) continue;
-        const w = right - x,
-          h = bottom - y,
-          tile = factory.create(w, h);
-        try {
-          tile.context.drawImage(pixels.canvas, x, y, w, h, 0, 0, w, h);
-          result.push({
-            image: await doc.embedPng(tile.canvas.toBuffer('image/png')),
-            x: x / scale,
-            y: y / scale,
-            w: w / scale,
-            h: h / scale
-          });
-        } finally {
-          factory.destroy(tile);
-        }
-      }
-      return result;
-    } finally {
-      factory.destroy(pixels);
-    }
-  } finally {
+    return await task.promise;
+  } catch (error) {
     await task.destroy();
+    throw error;
   }
 }
 
-async function paintScore(page, item, asset, doc) {
+async function annotationPatches(doc, asset, index, openPdf) {
+  // 같은 원본의 여러 쪽이 주석을 가져도 pdfjs 문서는 원본마다 한 번만 열고 내보내기가 끝날 때 닫는다.
+  asset.source ??= openPdf(asset.bytes);
+  const source = await asset.source;
+  const page = await source.getPage(index + 1);
+  const notes = (await page.getAnnotations()).filter(
+    a => a.rect && a.subtype !== 'Popup' && (a.subtype !== 'Link' || a.hasAppearance)
+  );
+  if (!notes.length) return [];
+  const baseView = page.getViewport({ scale: 1 });
+  const scale = Math.min(
+    300 / 72,
+    4096 / Math.max(baseView.width, baseView.height),
+    Math.sqrt(12e6 / (baseView.width * baseView.height))
+  );
+  const view = page.getViewport({ scale });
+  const factory = source.canvasFactory;
+  const pixels = factory.create(Math.ceil(view.width), Math.ceil(view.height));
+  try {
+    await page.render({ canvasContext: pixels.context, viewport: view }).promise;
+    const result = [];
+    for (const note of notes) {
+      const [x1, y1] = view.convertToViewportPoint(note.rect[0], note.rect[1]);
+      const [x2, y2] = view.convertToViewportPoint(note.rect[2], note.rect[3]);
+      const x = Math.max(0, Math.floor(Math.min(x1, x2)) - 1),
+        y = Math.max(0, Math.floor(Math.min(y1, y2)) - 1);
+      const right = Math.min(pixels.canvas.width, Math.ceil(Math.max(x1, x2)) + 1);
+      const bottom = Math.min(pixels.canvas.height, Math.ceil(Math.max(y1, y2)) + 1);
+      if (right <= x || bottom <= y) continue;
+      const w = right - x,
+        h = bottom - y,
+        tile = factory.create(w, h);
+      try {
+        tile.context.drawImage(pixels.canvas, x, y, w, h, 0, 0, w, h);
+        result.push({
+          image: await doc.embedPng(tile.canvas.toBuffer('image/png')),
+          x: x / scale,
+          y: y / scale,
+          w: w / scale,
+          h: h / scale
+        });
+      } finally {
+        factory.destroy(tile);
+      }
+    }
+    return result;
+  } finally {
+    factory.destroy(pixels);
+  }
+}
+
+async function paintScore(page, item, asset, doc, openPdf) {
   if (asset.pdf) {
     const index = item.sourcePage;
     const source = asset.pdf.getPages()[index];
@@ -192,7 +199,7 @@ async function paintScore(page, item, asset, doc) {
       const box = visibleBox(source);
       const form = source.node.Contents() ? await doc.embedPage(source, box, [1, 0, 0, 1, 0, 0]) : null;
       // 페이지 외형 스트림에 들어 있지 않은 주석은 배경과 합성한 작은 영역만 덧씌운다.
-      const patches = source.node.Annots()?.size() ? await annotationPatches(doc, asset, index) : [];
+      const patches = source.node.Annots()?.size() ? await annotationPatches(doc, asset, index, openPdf) : [];
       asset.pages.set(index, { box, form, patches });
     }
     const { box, form, patches } = asset.pages.get(index);
@@ -271,7 +278,7 @@ async function paintMark(page, item, getFont) {
   });
 }
 
-export async function exportPdf(pages, getAsset, marginMm=0) {
+export async function exportPdf(pages, getAsset, marginMm=0, {openPdf=openSourcePdf, onProgress}={}) {
   const {scale,x,y}=bookPageLayout(marginMm);
   if (!pages.length) throw new Error('내보낼 페이지가 없습니다.');
   const doc = await PDFDocument.create(),
@@ -310,8 +317,16 @@ export async function exportPdf(pages, getAsset, marginMm=0) {
     }
     return fonts.get(name);
   }
-  for (const scene of pages) {
-    const page = doc.addPage([A4.width, A4.height]);
+  try {
+    for (const [done, scene] of pages.entries()) {
+      await paintPage(doc.addPage([A4.width, A4.height]), scene);
+      onProgress?.({ done: done + 1, total: pages.length });
+    }
+  } finally {
+    for (const asset of assets.values()) if (asset.source) await asset.source.then(source => source.loadingTask.destroy(), () => {});
+  }
+  return doc.save();
+  async function paintPage(page, scene) {
     page.pushOperators(matrix(scale, 0, 0, -scale, x, A4.height-y));
     if(scale!==1)page.pushOperators(rectangle(0,0,A4.width,A4.height),clip(),endPath());
     for (const part of ['form', 'key']) {
@@ -327,10 +342,9 @@ export async function exportPdf(pages, getAsset, marginMm=0) {
           page.pushOperators(rectangle(crop.x, crop.y, crop.w, crop.h), clip(), endPath());
         }
       }
-      if (item.kind === 'score') await paintScore(page, item, await openAsset(item.assetId), doc);
+      if (item.kind === 'score') await paintScore(page, item, await openAsset(item.assetId), doc, openPdf);
       else await paintMark(page, item, getFont);
       page.pushOperators(popGraphicsState());
     }
   }
-  return doc.save();
 }
