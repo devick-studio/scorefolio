@@ -1,14 +1,17 @@
 export function enableArrowInput(field) {
-  let key=null,dash=null;
-  const reset=()=>{key=dash=null;};
+  let key=null,dash=null,composingKey=false;
+  const reset=()=>{key=dash=null;composingKey=false;};
   const atDash=()=>dash!==null && field.value===dash.value &&
     field.selectionStart===dash.end && field.selectionEnd===dash.end;
   const typed=(event,text)=>key===text && event.isTrusted && !event.isComposing &&
     event.inputType==='insertText' && event.data===text;
 
   field.addEventListener('keydown',event=>{
+    // 한글 IME는 '-' 키도 keyCode 229로 전달하므로 직후 input 이벤트만 하이픈 판정에 쓴다.
+    const ime=event.isTrusted && (event.isComposing || event.keyCode===229);
     if (!event.isTrusted || event.isComposing || event.keyCode===229 || event.ctrlKey || event.altKey || event.metaKey) {
       reset();
+      composingKey=ime;
       return;
     }
     if (event.key==='Shift') return;
@@ -30,8 +33,10 @@ export function enableArrowInput(field) {
   });
   field.addEventListener('input',event=>{
     const end=field.selectionEnd;
-    dash=typed(event,'-') && field.selectionStart===end && field.value[end-1]==='-'
+    const inserted=event.isTrusted && event.inputType==='insertText' && event.data==='-';
+    dash=inserted && (key==='-' || composingKey) && field.selectionStart===end && field.value[end-1]==='-'
       ?{value:field.value,end}:null;
     key=null;
+    composingKey=false;
   });
 }

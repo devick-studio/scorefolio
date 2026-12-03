@@ -203,7 +203,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   let clipboard=null;
   let zoom=1;
   let fitting='page';
-  let rendering;
+  let rendering,repaintFrame=0,pixelRatioQuery=null;
   let drag=null;
   let pan=null;
   let spaceHeld=false;
@@ -414,6 +414,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   }
 
   function repaint() {
+    cancelAnimationFrame(repaintFrame);
+    repaintFrame=0;
     rendering?.abort();
     if (!page) {
       art.replaceChildren();
@@ -433,6 +435,25 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         note.textContent=message;
       }
     });
+  }
+
+  // 연속 확대 이벤트는 프레임당 한 번만 다시 그린다.
+  function scheduleRepaint() {
+    repaintFrame||=requestAnimationFrame(repaint);
+  }
+
+  // 모니터 이동이나 배율 변경으로 devicePixelRatio가 바뀌면 새 값으로 다시 그리고 감시를 갱신한다.
+  function watchPixelRatio() {
+    const query=matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+    const changed=()=>{
+      query.removeEventListener('change',changed);
+      pixelRatioQuery=null;
+      if (destroyed) return;
+      watchPixelRatio();
+      if (page) repaint();
+    };
+    query.addEventListener('change',changed);
+    pixelRatioQuery={query,changed};
   }
 
   function positionTyping() {
@@ -504,7 +525,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     } else if (fitting) {
       viewport.scrollTo(0,0);
     }
-    repaint();
+    scheduleRepaint();
   }
 
   function syncPanCursor() {
@@ -1116,7 +1137,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   viewport.addEventListener('wheel',event=>{
     if (!event.ctrlKey || !page || !event.deltaY) return;
     event.preventDefault();
-    if (!drag && !pan) setZoom(event.deltaY<0?1.2:1/1.2,event);
+    if (!drag && !pan) setZoom(Math.exp(-event.deltaY*0.0015),event);
   },{passive:false});
   actions.copy.addEventListener('click',()=>{
     const token=copy();
@@ -1278,6 +1299,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (previous!==zoom) repaint();
   });
   resize.observe(viewport);
+  watchPixelRatio();
 
   function flush() {
     cancelPan();
@@ -1349,6 +1371,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     flush();
     destroyed=true;
     resize.disconnect();
+    cancelAnimationFrame(repaintFrame);
+    pixelRatioQuery?.query.removeEventListener('change',pixelRatioQuery.changed);
     document.removeEventListener('pointerdown',dismissSymbols,true);
     document.removeEventListener('keydown',dismissTooltip,true);
     window.removeEventListener('blur',cancelPan);

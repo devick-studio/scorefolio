@@ -140,6 +140,73 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await win.waitForFunction(()=>innerWidth>=900);
     });
 
+    await t.test('Ctrl+휠 확대는 deltaY에 비례하고 연속 이벤트는 프레임당 한 번만 다시 그린다',async()=>{
+      await show({...initial,id:'wheel-proportional'});
+      await score.waitFor();
+      const p=await at(135,260);
+      const burst=(deltaY,count)=>win.evaluate(async({deltaY,count,p})=>{
+        const view=document.querySelector('.score-editor__viewport');
+        const art=document.querySelector('.score-editor__art');
+        const paper=document.querySelector('.score-editor__paper');
+        const original=Element.prototype.getBoundingClientRect;
+        let repaints=0;
+        // renderPage는 시작할 때 한 번 art의 크기를 읽으므로 호출 횟수로 repaint를 센다.
+        Element.prototype.getBoundingClientRect=function(){ if (this===art) repaints++; return original.call(this); };
+        try {
+          for (let i=0;i<count;i++) view.dispatchEvent(new WheelEvent('wheel',
+            {bubbles:true,cancelable:true,ctrlKey:true,deltaY,clientX:p.x,clientY:p.y}));
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        } finally { Element.prototype.getBoundingClientRect=original; }
+        return {width:original.call(paper).width,repaints};
+      },{deltaY,count,p});
+      await button('화면 맞춤').click();
+      const base=(await canvas.boundingBox()).width;
+      const many=await burst(-10,10);
+      await button('화면 맞춤').click();
+      const single=await burst(-100,1);
+      assert.ok(Math.abs(many.width/single.width-1)<0.01,JSON.stringify({many,single,base}));
+      assert.ok(many.width>base*1.1);
+      assert.ok(many.repaints<=1,'연속 휠 이벤트는 한 번만 다시 그린다 '+many.repaints);
+    });
+
+    await t.test('devicePixelRatio가 바뀌면 다시 렌더링한다',async()=>{
+      await win.evaluate(()=>{
+        editor.destroy();
+        window.dprListeners=[];
+        window.nativeMatchMedia=window.matchMedia;
+        window.matchMedia=query=>({media:query,matches:true,
+          addEventListener:(type,listener)=>{ if (type==='change') dprListeners.push(listener); },
+          removeEventListener:()=>{}});
+        window.editor=mountTestEditor();
+        editor.show({...snapshot,id:'dpr'});
+      });
+      await score.waitFor();
+      await win.evaluate(()=>{ document.querySelector('svg [data-id="sample"]').dataset.stale='1'; });
+      await win.evaluate(()=>{ for (const listener of dprListeners.splice(0)) listener({matches:false}); });
+      await win.waitForFunction(()=>{
+        const node=document.querySelector('svg [data-id="sample"]');
+        return node && !node.dataset.stale;
+      });
+      await win.evaluate(()=>{ window.matchMedia=window.nativeMatchMedia; });
+    });
+
+    await t.test('한글 조합 중 입력된 하이픈 뒤의 부등호도 화살표로 바뀐다',async()=>{
+      await show({...initial,id:'ime-arrow'});
+      await viewport.press('t');
+      await click(200,300);
+      await field.fill('후렴');
+      const cdp=await win.context().newCDPSession(win);
+      try {
+        await cdp.send('Input.dispatchKeyEvent',{type:'rawKeyDown',windowsVirtualKeyCode:229,key:'Process',code:'Minus'});
+        await cdp.send('Input.insertText',{text:'-'});
+        await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',windowsVirtualKeyCode:189,key:'-',code:'Minus'});
+      } finally { await cdp.detach(); }
+      assert.equal(await field.inputValue(),'후렴-');
+      await win.keyboard.press('Shift+Period');
+      assert.equal(await field.inputValue(),'후렴→');
+      await field.press('Escape');
+    });
+
     await t.test('Ctrl 선택을 토글하고 악보·자식·독립 객체를 한 번씩 이동·복사·삭제·복구한다',async()=>{
       const scoreItem={...initial.items[0],x:100,y:150,w:100,h:100};
       const child={id:'child',kind:'mask',parentId:'sample',x:15,y:20,w:25,h:20};
