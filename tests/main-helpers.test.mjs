@@ -8,6 +8,7 @@ import {safeFileName,localDate,readLibraryPointer,friendlyFsError,isWebUrl} from
 
 test('safeFileName은 예약어와 금지 문자를 정리하고 길이를 제한한다',()=>{
   assert.equal(safeFileName('CON'),'CON_');
+  assert.equal(safeFileName('a\\b'),'a_b');
   assert.equal(safeFileName('a<b>:c. '),'a_b__c');
   assert.equal(safeFileName('가'.repeat(150)).length,120);
 });
