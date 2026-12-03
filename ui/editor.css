@@ -215,7 +215,8 @@
 .color-palette__swatch[aria-pressed=true] .color-palette__check { visibility: visible; }
 @media (prefers-reduced-motion: reduce) { .color-palette__chip { transition: none; } }
 @media (forced-colors: active) {
-  .color-palette button.color-palette__swatch[aria-pressed=true] .color-palette__chip { box-shadow: 0 0 0 2px Canvas, 0 0 0 4px Highlight; }
+  .color-palette button.color-palette__swatch[aria-pressed=true] .color-palette__chip,
+  :root[data-effective-theme=dark] .color-palette button.color-palette__swatch[aria-pressed=true] .color-palette__chip { box-shadow: 0 0 0 2px Canvas, 0 0 0 4px Highlight; }
 }
 .color-palette__popover {
   --palette-width: min(264px,calc(100vw - 16px));

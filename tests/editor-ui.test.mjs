@@ -796,6 +796,21 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       try {
         const chip=swatch('주황').locator('.color-palette__chip');
         assert.equal(await chip.evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(255, 175, 82)');
+        for (const theme of ['light','dark']) {
+          const ring=await swatch('노랑').locator('.color-palette__chip').evaluate((node,effectiveTheme)=>{
+            const root=document.documentElement,previous=root.dataset.effectiveTheme;
+            root.dataset.effectiveTheme=effectiveTheme;
+            const probe=document.createElement('i');
+            probe.style.color='Highlight';
+            node.append(probe);
+            const result={shadow:getComputedStyle(node).boxShadow,highlight:getComputedStyle(probe).color};
+            probe.remove();
+            if (previous===undefined) delete root.dataset.effectiveTheme; else root.dataset.effectiveTheme=previous;
+            return result;
+          },theme);
+          assert.ok(ring.shadow.includes(ring.highlight),`강제 색 모드의 선택 링은 Highlight입니다(${theme}). ${JSON.stringify(ring)}`);
+          assert.equal(ring.shadow.includes(ringColor),false);
+        }
       } finally {
         await win.emulateMedia({forcedColors:null});
       }
