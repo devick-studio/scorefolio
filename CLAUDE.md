@@ -1,6 +1,6 @@
 # ScoreFolio 프로젝트 지침
 
-ScoreFolio는 Windows 데스크톱 애플리케이션이다. 작업을 재개할 때 [첫 출시 구현 계획](docs/superpowers/plans/2026-11-28-first-release.md)에서 검증 결과와 남은 항목을 확인한다. 역할별 모델 정책과 단계별 산출물 및 완료 조건은 [개발 워크플로우](docs/development.md)를 따른다.
+ScoreFolio는 Windows 데스크톱 애플리케이션이다. 작업을 재개할 때 [첫 출시 구현 계획](docs/superpowers/plans/2026-11-28-first-release.md)과 [리뷰 지적 수정 계획](docs/superpowers/plans/2026-12-03-review-remediation.md)에서 검증 결과와 남은 항목을 확인한다. 역할별 모델 정책과 단계별 산출물 및 완료 조건은 [개발 워크플로우](docs/development.md)를 따른다.
 
 작업공간과 편집 UI는 [ScoreFolio 디자인 규칙](docs/DESIGN.md)을 따른다.
 
