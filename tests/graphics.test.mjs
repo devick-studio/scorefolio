@@ -427,3 +427,61 @@ test('PDF에서 늘린 악보의 scoreSpace 가림이 원본 영역을 덮는다
     assert.deepEqual([...ctx.getImageData(250, 400, 1, 1).data].slice(0, 3), [0, 0, 0]);
   } finally {await pdf.loadingTask.destroy();}
 });
+
+test('두 쪽 모아찍기는 A4 가로 장 하나에 두 쪽을 70.71%로 배치한다', async () => {
+  const text = (str, x) => ({ kind: 'text', text: str, size: 18, x, y: 180 });
+  const pages = [
+    { entryId: 'a', items: [text('P1', 60)] },
+    { entryId: 'a', items: [text('P2', 80)] },
+    { entryId: 'b', items: [text('P3', 100)] }
+  ];
+  async function read(options, mm) {
+    const progress = [];
+    const { bytes } = await exportPdf(pages, () => {}, mm, { ...options, onProgress: p => progress.push(p) });
+    const loading = getDocument({ data: bytes });
+    const pdf = await loading.promise;
+    try {
+      const sheets = [];
+      for (let n = 1; n <= pdf.numPages; n++) {
+        const page = await pdf.getPage(n);
+        const [, , width, height] = page.view;
+        const found = {};
+        for (const item of (await page.getTextContent()).items) if (item.str) found[item.str] = item.transform;
+        sheets.push({ width, height, found });
+      }
+      return { sheets, progress };
+    } finally { await loading.destroy(); }
+  }
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.01, actual + ' != ' + expected);
+  const ratio = 595.28 / 841.89;
+  for (const mm of [0, 18]) {
+    const single = (await read({ layout: 'single' }, mm)).sheets;
+    const { sheets, progress } = await read({ layout: 'spread' }, mm);
+    assert.equal(sheets.length, 2);
+    for (const sheet of sheets) { near(sheet.width, 841.89); near(sheet.height, 595.28); }
+    const left = single[0].found.P1, right = single[1].found.P2, lone = single[2].found.P3;
+    near(sheets[0].found.P1[4], left[4] * ratio);
+    near(sheets[0].found.P1[5], left[5] * ratio);
+    near(sheets[0].found.P2[4], 420.945 + right[4] * ratio);
+    near(sheets[0].found.P2[5], right[5] * ratio);
+    near(sheets[1].found.P3[4], lone[4] * ratio);
+    assert.deepEqual(progress.at(-1), { done: 3, total: 3 });
+  }
+});
+
+test('layout을 생략하면 쪽마다 A4 세로 장을 만든다', async () => {
+  const pages = [{ entryId: 'a', items: [] }, { entryId: 'a', items: [] }, { entryId: 'b', items: [] }];
+  const pdf = await PDFDocument.load((await exportPdf(pages, () => {})).bytes);
+  assert.equal(pdf.getPageCount(), 3);
+  const { width, height } = pdf.getPage(0).getSize();
+  assert.ok(Math.abs(width - 595.28) < 0.01 && Math.abs(height - 841.89) < 0.01);
+});
+
+test('두 쪽 모드에서도 누락 글자 기록은 원래 쪽 번호를 쓴다', async () => {
+  const pages = [
+    { entryId: 'a', items: [] },
+    { entryId: 'a', items: [{ kind: 'text', text: '✓', size: 18, x: 40, y: 60 }] }
+  ];
+  const { missingGlyphs } = await exportPdf(pages, () => {}, 0, { layout: 'spread' });
+  assert.deepEqual(missingGlyphs, [{ char: '✓', code: 'U+2713', pages: [{ index: 1, entryId: 'a' }] }]);
+});
