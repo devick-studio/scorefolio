@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {readTheme,safeFileName,localDate,readLibraryPointer,writeLibraryPointer,locateLibrary,createPreferenceWriter,friendlyFsError,isWebUrl} from '../app/main-helpers.mjs';
+import {readTheme,safeFileName,localDate,readLibraryPointer,writeLibraryPointer,locateLibrary,createPreferenceWriter,friendlyFsError,isWebUrl,defaultLibraryPath} from '../app/main-helpers.mjs';
 
 test('safeFileName은 예약어와 금지 문자를 정리하고 길이를 제한한다',()=>{
   assert.equal(safeFileName('CON'),'CON_');
@@ -173,3 +173,28 @@ test('locateLibrary는 손상 JSON이면 기본 라이브러리 선택 시 포�
   assert.equal(renamed.length,1);
   assert.equal(renamed[0][0],pointer);
 }));
+
+test('데이터 폴더를 지정하면 userData의 library.sqlite를 쓴다',()=>{
+  const r=defaultLibraryPath({dataDir:'D:/data',userData:'C:/ud',getHome:()=>{throw new Error('호출되면 안 됨');}});
+  assert.deepEqual(r,{ok:true,path:path.join('C:/ud','library.sqlite')});
+});
+
+test('지정하지 않으면 사용자 폴더 아래 ScoreFolio\\library.sqlite를 쓴다',()=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'sf-home-'));
+  try {
+    const r=defaultLibraryPath({dataDir:'',userData:'C:/ud',getHome:()=>home});
+    assert.deepEqual(r,{ok:true,path:path.join(home,'ScoreFolio','library.sqlite')});
+  } finally {fs.rmSync(home,{recursive:true,force:true});}
+});
+
+test('사용자 폴더를 얻지 못하면 대체 경로 없이 오류 상태를 돌려준다',()=>{
+  const r=defaultLibraryPath({dataDir:'',userData:'C:/ud',getHome:()=>{throw new Error('없음');}});
+  assert.deepEqual(r,{ok:false,reason:'home'});
+  assert.equal('path' in r,false);
+  assert.equal(defaultLibraryPath({dataDir:'',userData:'C:/ud',getHome:()=>''}).reason,'home');
+});
+
+test('사용자 폴더가 네트워크 경로면 오류 상태를 돌려준다',()=>{
+  const r=defaultLibraryPath({dataDir:'',userData:'C:/ud',getHome:()=>'\\\\server\\share\\user'});
+  assert.deepEqual(r,{ok:false,reason:'unc'});
+});

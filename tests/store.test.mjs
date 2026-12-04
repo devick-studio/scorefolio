@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
 import { PDFDocument } from 'pdf-lib';
-import { Store, libraryObjects } from '../domain/store.mjs';
+import { Store, libraryObjects, newerLibraryMessage } from '../domain/store.mjs';
 import { documentAssets } from '../domain/store-document.mjs';
 import { createEntry, sourcePages } from '../domain/document.mjs';
 import { normalizeTitle, versionKey } from '../domain/library-metadata.mjs';
@@ -1575,4 +1575,27 @@ test('악보집 삭제 되돌리기는 원본마다 보류 토큰을 두고, 되
     assert.deepEqual(pendingTokens(),[]);
     assert.throws(()=>restarted.asset(again),/원본/);
   } finally {restarted.close();}
+});
+
+test('더 새 스키마 버전의 라이브러리는 업데이트 안내 문구로 거부한다', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'scorefolio-newer-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const file = join(dir, 'library.sqlite');
+  new Store(file).close();
+  const raw = new DatabaseSync(file);
+  raw.exec('PRAGMA user_version=5');
+  raw.close();
+  assert.throws(() => new Store(file), {message: newerLibraryMessage});
+  const check = new DatabaseSync(file, {readOnly: true});
+  try { assert.equal(check.prepare('PRAGMA user_version').get().user_version, 5); } finally { check.close(); }
+});
+
+test('ScoreFolio가 아닌 DB는 지금 문구를 유지한다', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'scorefolio-foreign-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const file = join(dir, 'other.sqlite');
+  const raw = new DatabaseSync(file);
+  raw.exec('PRAGMA application_id=12345; PRAGMA user_version=5');
+  raw.close();
+  assert.throws(() => new Store(file), {message: '지원하는 ScoreFolio 라이브러리 형식이 아닙니다.'});
 });

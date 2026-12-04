@@ -10,6 +10,7 @@
     "start": "electron .",
     "test": "node --test --test-concurrency=1 tests/*.test.mjs",
     "dist": "electron-builder --win nsis --x64",
+    "dist:store": "electron-builder --win appx --x64 --publish never",
     "lint": "eslint .",
     "test:gui": "node tests/windows-flow.mjs"
   },
@@ -60,6 +61,19 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": false
+    },
+    "appx": {
+      "identityName": "ScoreFolioTest.ScoreFolio",
+      "publisher": "CN=ScoreFolio Test",
+      "publisherDisplayName": "ScoreFolio",
+      "displayName": "ScoreFolio",
+      "applicationId": "ScoreFolio",
+      "languages": [
+        "ko-KR"
+      ],
+      "backgroundColor": "#15181C",
+      "minVersion": "10.0.18362.0",
+      "artifactName": "ScoreFolio-Store-${version}.${ext}"
     },
     "npmRebuild": false,
     "extraResources": [

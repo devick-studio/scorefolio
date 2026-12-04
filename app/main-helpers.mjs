@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {today} from '../domain/document.mjs';
 
@@ -119,4 +120,16 @@ export function createPreferenceWriter(file) {
 
 export function isWebUrl(text) {
   try {return ['http:','https:'].includes(new URL(text).protocol);} catch {return false;}
+}
+
+// 데이터 폴더 지정이 없으면 사용자 폴더 아래 ScoreFolio\library.sqlite를 쓴다. 사용자 폴더를 신뢰할 수 없으면 대체 경로 없이 사유만 돌려준다.
+// 네트워크(UNC) 경로는 SQLite 잠금이 신뢰할 수 없어 거부한다.
+export function defaultLibraryPath({dataDir,userData,getHome}) {
+  if (dataDir) return {ok:true,path:path.join(userData,'library.sqlite')};
+  let home;
+  try {home=getHome();} catch {return {ok:false,reason:'home'};}
+  if (!home || typeof home!=='string') return {ok:false,reason:'home'};
+  const target=path.join(home,'ScoreFolio','library.sqlite');
+  if (target.startsWith('\\\\')) return {ok:false,reason:'unc'};
+  return {ok:true,path:target};
 }

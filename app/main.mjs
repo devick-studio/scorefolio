@@ -6,7 +6,9 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {Store} from '../domain/store.mjs';
 import {exclusive,exportPdfFile,backupFile,restoreFile,hasWorkers,terminateWorkers} from './worker.mjs';
 import {createUpdates} from './updates.mjs';
-import {themeModes,readTheme,safeFileName,localDate,locateLibrary,writeLibraryPointer,createPreferenceWriter,isWebUrl} from './main-helpers.mjs';
+import {themeModes,readTheme,safeFileName,localDate,writeLibraryPointer,createPreferenceWriter,isWebUrl,defaultLibraryPath} from './main-helpers.mjs';
+import {openLibrary} from './library-open.mjs';
+import {acquireLibraryLock} from './library-lock.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const origin='scorefolio://local';
@@ -19,7 +21,8 @@ app.on('second-instance',()=>{
   if(windowRef.isMinimized()) windowRef.restore();
   windowRef.focus();
 });
-let store, windowRef, dbPath;
+// libraryLock은 열린 라이브러리의 잠금이다. 연결이 가비지 컬렉션으로 닫히면 잠금이 풀리므로 모듈 범위에서 붙든다.
+let store, windowRef, dbPath, libraryLock;
 // 자동화 스크립트의 app.close()가 저장 확인에 막히지 않도록 시작할 때 한 번만 읽는다.
 const quitWithoutPrompt=process.env.SCOREFOLIO_TEST_ALLOW_QUIT==='1';
 let quitAllowed=false,closeRequested=false,closeAckTimer,sessionEnding=false;
@@ -46,16 +49,22 @@ async function start() {
   const pointer=path.join(home,'library-location.json');
   const preferences=path.join(home,'preferences.json');
   nativeTheme.themeSource=readTheme(preferences);
-  dbPath=await locateLibrary({pointer,fallback:path.join(home,'library.sqlite'),ask:async detail=>(await dialog.showMessageBox({type:'warning',title:'ScoreFolio',message:'라이브러리를 열 수 없습니다.',detail,buttons:['다시 시도','기본 라이브러리로 열기','종료'],defaultId:0,cancelId:2,noLink:true})).response});
-  if(!dbPath) {app.quit();return;}
+  // home은 userData 폴더다. 사용자 폴더(app.getPath('home'))와 헷갈리지 않도록 새 코드에서는 userData로 부른다.
+  const userData=home;
+  const defaultLibrary=defaultLibraryPath({dataDir:process.env.SCOREFOLIO_DATA_DIR,userData,getHome:()=>app.getPath('home')});
+  const opened=await openLibrary({pointer,defaultLibrary,
+    ask:async detail=>(await dialog.showMessageBox({type:'warning',title:'ScoreFolio',message:'라이브러리를 열 수 없습니다.',detail,buttons:['다시 시도','기본 라이브러리로 열기','종료'],defaultId:0,cancelId:2,noLink:true})).response,
+    confirmRetry:async({message,detail})=>(await dialog.showMessageBox({type:'warning',title:'ScoreFolio',message,detail,buttons:['다시 시도','종료'],defaultId:0,cancelId:1,noLink:true})).response===0});
+  if(!opened) {app.quit();return;}
+  ({store,dbPath,lock:libraryLock}=opened);
   session.defaultSession.setPermissionRequestHandler((_contents,permission,callback,details)=>callback(allowedPermissions.includes(permission) && isAppOrigin(details.requestingUrl)));
   session.defaultSession.setPermissionCheckHandler((_contents,permission,origin)=>allowedPermissions.includes(permission) && isAppOrigin(origin));
-  store=new Store(dbPath);
   store.recoverImports();
-  const updater=app.isPackaged && process.platform==='win32' ? (await import('electron-updater')).default.autoUpdater : null;
+  const isStore=process.windowsStore===true;
+  const updater=app.isPackaged && process.platform==='win32' && !isStore ? (await import('electron-updater')).default.autoUpdater : null;
   const updates=createUpdates({currentVersion:app.getVersion(),updater,home,publish:snapshot=>{
     if(windowRef && !windowRef.isDestroyed()) windowRef.webContents.send('folio:updateChanged',snapshot);
-  },allowQuit:allowed=>{quitAllowed=allowed;}});
+  },allowQuit:allowed=>{quitAllowed=allowed;},windowsStore:isStore});
   for(const [name,handler] of Object.entries(updates)) protect(name,handler);
   protocol.handle('scorefolio',req=>{
     const url=new URL(req.url);
@@ -81,7 +90,7 @@ async function start() {
     await writePreference(mode);
   });
   function ensureDifferent(target) {
-    if([dbPath,dbPath+'-wal',dbPath+'-shm',pointer].some(f=>path.resolve(f).toLowerCase()===path.resolve(target).toLowerCase())) throw new Error('현재 라이브러리와 다른 파일을 선택하세요.');
+    if([dbPath,dbPath+'-wal',dbPath+'-shm',dbPath+'.lock',pointer].some(f=>path.resolve(f).toLowerCase()===path.resolve(target).toLowerCase())) throw new Error('현재 라이브러리와 다른 파일을 선택하세요.');
   }
   const progress=task=>({done,total})=>{
     if(windowRef && !windowRef.isDestroyed()) windowRef.webContents.send('folio:progress',{task,done,total});
@@ -109,10 +118,19 @@ async function start() {
     if(dest.canceled)return false;
     const next=path.join(dest.filePaths[0],'ScoreFolio-'+randomUUID()+'.sqlite');
     await restoreFile(input.filePaths[0],next);
-    const replacement=new Store(next);
+    const nextLock=acquireLibraryLock(next);
+    if(nextLock.status==='busy') throw new Error('다른 ScoreFolio가 이 라이브러리를 사용 중입니다.');
+    if(nextLock.status==='error') throw new Error('복원한 라이브러리를 열 수 없습니다. 폴더 권한을 확인한 뒤 다시 시도하세요.');
+    let replacement;
+    try {replacement=new Store(next);}
+    catch(e){nextLock.release();throw e;}
     try {replacement.recoverImports();writeLibraryPointer(pointer,next);}
-    catch(e){replacement.close();throw e;}
-    const old=store;store=replacement;dbPath=next;old.close();return true;
+    catch(e){try {replacement.close();} finally {nextLock.release();} throw e;}
+    // 이전 Store 닫기가 실패해도 새 잠금이 지역 변수에만 남아 가비지 컬렉션으로 풀리지 않도록 먼저 모듈 범위로 옮긴다.
+    const old=store,previous=libraryLock;
+    store=replacement;dbPath=next;libraryLock=nextLock;
+    try {old.close();} finally {previous.release();}
+    return true;
   }));
   protect('location',()=>dbPath);
   protect('ackClose',()=>clearTimeout(closeAckTimer));
