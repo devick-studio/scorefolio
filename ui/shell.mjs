@@ -1,7 +1,7 @@
 import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
 import {documentAssets} from '../domain/store-document.mjs';
 import {bookPageLayout} from '../domain/geometry.mjs';
-import {keyModeMismatch,transpose} from '../domain/chords.mjs';
+import {isMinorKey,keyModeMismatch,transpose} from '../domain/chords.mjs';
 import {assetMime} from '../domain/asset-mime.mjs';
 import {inspectAsset,pageHeaderBottom,prepareHeaderFont,renderPage} from './scene.mjs';
 import {mountEditor} from './editor.mjs';
@@ -636,10 +636,12 @@ function addBlankPage({pageId:anchorId=pageId,after=true}={}){
   const boundary=index<0?doc.pages.length:index+Number(after);
   editSequence(()=>{sequence.insert(boundary,[page],owner);return true;});
 }
-function renameEntry(id,title,{focus=true}={}){
+function renameEntry(id,title,{focus=true,redraw=true}={}){
   const entry=doc?.entries.find(entry=>entry.id===id);
   if(!entry||entry.title===title)return;
-  entry.title=title;changed();drawOutline();
+  entry.title=title;changed();
+  if(redraw)drawOutline();
+  else{entryList.relabel(id);drawSelection();}
   if(focus)focusEntry(id);
 }
 function entrySettings(){
@@ -1004,17 +1006,16 @@ function chords(){
   // 경고와 오류는 입력 아래 같은 상자에 보인다. 오류로 결과를 믿을 수 없으면 결과를 비우고 복사를 막는다.
   const message=el('p',null,'dialog-message');message.setAttribute('aria-live','polite');
   const copy=button('결과 복사',async()=>{if(output.control.value){await navigator.clipboard.writeText(output.control.value);status('코드 진행을 복사했습니다.');}});
-  const minor=key=>key.endsWith('m'),mode=key=>minor(key)?'단조':'장조';
+  const mode=key=>isMinorKey(key)?'단조':'장조';
   const show=()=>{
     const start=from.control.value.trim(),end=to.control.value.trim();
     let result='',notice='';
     try{
-      if(input.control.value.trim()){
-        result=transpose(input.control.value,start,end);
-        // 장·단조가 다르면 계산은 하되, 시작 키와 같은 종류의 목표 키를 예로 든다.
-        if(keyModeMismatch(start,end))notice='시작 키는 '+mode(start)+', 목표 키는 '+mode(end)+'입니다. 같은 종류의 키를 고르세요. 예: '+
-          start+' → '+end.replace(/m$/,'')+(minor(start)?'m':'');
-      }
+      // 코드를 입력하기 전에도 두 키만으로 장·단조 불일치를 알린다. 계산과 복사는 코드가 있을 때만 채운다.
+      // 장·단조가 다르면 계산은 하되, 시작 키와 같은 종류의 목표 키를 예로 든다.
+      if(keyModeMismatch(start,end))notice='시작 키는 '+mode(start)+', 목표 키는 '+mode(end)+'입니다. 같은 종류의 키를 고르세요. 예: '+
+        start+' → '+end.replace(/m$/,'')+(isMinorKey(start)?'m':'');
+      if(input.control.value.trim())result=transpose(input.control.value,start,end);
     }catch(e){result='';notice=e.message;}
     output.control.value=result;copy.disabled=!result;message.textContent=notice;
   };

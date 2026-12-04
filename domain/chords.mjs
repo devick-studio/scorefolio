@@ -39,11 +39,12 @@ export function transpose(source, from, to) {
   return result;
 }
 
+export function isMinorKey(key) {
+  const value = key.trim();
+  note(value.replace(/m$/, ''));
+  return value.endsWith('m');
+}
+
 export function keyModeMismatch(from, to) {
-  const isMinor = key => {
-    const value = key.trim();
-    note(value.replace(/m$/, ''));
-    return value.endsWith('m');
-  };
-  return isMinor(from) !== isMinor(to);
+  return isMinorKey(from) !== isMinorKey(to);
 }

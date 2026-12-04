@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { transpose, keyModeMismatch } from '../domain/chords.mjs';
+import { transpose, keyModeMismatch, isMinorKey } from '../domain/chords.mjs';
 
 test('조표와 분수 베이스음을 함께 변환한다', () => {
   assert.equal(transpose('C G/B Am F', 'C', 'D'), 'D A/C♯ Bm G');
@@ -36,4 +36,10 @@ test('장조와 단조 키를 섞으면 불일치로 판정한다',()=>{
   assert.equal(keyModeMismatch('C','D'),false);
   assert.equal(keyModeMismatch('Am','Dm'),false);
   assert.throws(()=>keyModeMismatch('Q','C'));
+});
+
+test('isMinorKey는 공백을 무시하고 m으로 끝나는 키를 단조로 본다', () => {
+  assert.equal(isMinorKey(' Am '), true);
+  assert.equal(isMinorKey('C'), false);
+  assert.throws(() => isMinorKey('H'), { message: '조와 음이름을 확인하세요.' });
 });
