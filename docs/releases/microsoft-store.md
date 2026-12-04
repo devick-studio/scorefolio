@@ -20,21 +20,22 @@ npm run dist:store
    New-SelfSignedCertificate -Type Custom -Subject "CN=ScoreFolio Test" -KeyUsage DigitalSignature -FriendlyName "ScoreFolio Test" -CertStoreLocation Cert:\CurrentUser\My -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3","2.5.29.19={text}")
    ```
 
-2. `.pfx`로 내보낸다. 저장소 밖의 임시 폴더에 두고 커밋하지 않는다.
+2. 서명용 `.pfx`(개인 키 포함)와 신뢰 저장소에 넣을 `.cer`(공개 인증서)를 내보낸다. 저장소 밖의 임시 폴더에 두고 커밋하지 않는다.
 
    ```powershell
    $cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ScoreFolio Test'
    $pw = Read-Host -AsSecureString '암호'
    Export-PfxCertificate -Cert $cert -FilePath $env:TEMP\scorefolio-test.pfx -Password $pw
+   Export-Certificate -Cert $cert -FilePath $env:TEMP\scorefolio-test.cer
    ```
 
-3. 관리자 PowerShell에서 신뢰할 수 있는 게시자 저장소로 가져온다.
+3. 관리자 PowerShell(새 창)에서 `.cer`만 신뢰할 수 있는 게시자 저장소로 가져온다. 공개 인증서만 넣으므로 개인 키가 LocalMachine에 남지 않는다. `.pfx`는 서명에만 쓴다.
 
    ```powershell
-   Import-PfxCertificate -FilePath $env:TEMP\scorefolio-test.pfx -CertStoreLocation Cert:\LocalMachine\TrustedPeople -Password $pw
+   Import-Certificate -FilePath $env:TEMP\scorefolio-test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople
    ```
 
-4. 패키지에 서명한다(`signtool`은 Windows SDK에 들어 있다). `/p`에는 앞 단계의 `$pw`(SecureString)를 쓸 수 없고 평문 암호를 직접 적어야 하므로, 테스트용 일회성 암호를 쓰고 셸 기록에 남기지 않는다.
+4. 패키지에 서명한다(`signtool`은 Windows SDK에 들어 있다). `/p`에는 `$pw`(SecureString)를 쓸 수 없고 평문 암호를 직접 적어야 하므로, 테스트용 일회성 암호를 쓰고 셸 기록에 남기지 않는다.
 
    ```powershell
    signtool sign /fd SHA256 /f <pfx> /p <암호> dist\ScoreFolio-Store-<버전>.appx
@@ -52,20 +53,20 @@ npm run dist:store
    Get-AppxPackage -Name ScoreFolioTest.ScoreFolio | Remove-AppxPackage
    ```
 
-7. 인증서를 정리한다. Subject가 정확히 `CN=ScoreFolio Test`인 항목만 지운다. 먼저 대상 목록을 확인한다. 가져온 저장소는 `Cert:\LocalMachine\TrustedPeople` 하나다.
+7. 인증서를 정리한다. Subject가 정확히 `CN=ScoreFolio Test`인 항목만 지운다. 먼저 대상 목록을 확인한다. 가져온 저장소는 `Cert:\LocalMachine\TrustedPeople` 하나다(공개 인증서만 들어 있다).
 
    ```powershell
    Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=ScoreFolio Test'
    Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ScoreFolio Test'
    ```
 
-   목록이 의도한 인증서뿐이면 지운다. `Cert:\CurrentUser\My`에는 개인 키가 있으므로 `-DeleteKey`로 키까지 지운다(`Remove-Item`만으로는 개인 키가 남는다).
+   목록이 의도한 인증서뿐이면 지운다. `Cert:\CurrentUser\My`에는 개인 키가 있으므로 `-DeleteKey`로 키까지 지운다(`Remove-Item`만으로는 개인 키가 남는다). 내보낸 `.pfx`와 `.cer` 파일도 `%TEMP%`에서 지운다.
 
    ```powershell
    Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=ScoreFolio Test' | Remove-Item   # 관리자 PowerShell
    Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ScoreFolio Test' | Remove-Item -DeleteKey
    Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=ScoreFolio Test'   # 결과가 비어야 한다
-   Remove-Item $env:TEMP\scorefolio-test.pfx
+   Remove-Item $env:TEMP\scorefolio-test.pfx, $env:TEMP\scorefolio-test.cer
    ```
 
 테스트 전에는 실제 `%APPDATA%\ScoreFolio`와 `%USERPROFILE%\ScoreFolio`를 다른 이름으로 옮겨 두고, 끝나면 되돌린다. 개발용 `npm start`도 같은 `%USERPROFILE%\ScoreFolio`를 쓰기 때문이다.
