@@ -22,14 +22,17 @@
 - `windows-release.yml`, `npm run dist`(NSIS)는 바꾸지 않는다.
 - 단위 테스트는 `npm test`(직렬)로 돌리고, `npm run lint` 오류는 0이어야 한다. GUI 스크립트(`tests/windows-*.mjs`)는 포그라운드 `timeout 300 node tests/<name>.mjs`로 돌린다. 모든 GUI 테스트는 `SCOREFOLIO_DATA_DIR`을 지정해 실제 `%USERPROFILE%\ScoreFolio`를 건드리지 않는다.
 - 실제 사용자 폴더(`%APPDATA%\ScoreFolio`, `%USERPROFILE%\ScoreFolio`)는 Task 6 QA에서만 이름을 바꿔 옮기며, 지우지 않는다.
+- Task 2 통합 뒤에는 `SCOREFOLIO_DATA_DIR` 없이 앱을 띄우면 실제 `%USERPROFILE%\ScoreFolio`에 라이브러리가 생긴다. Task 6 전에는 어떤 에이전트도 이 변수 없이 앱(`npm start`, `electron .`, 설치본)을 실행하지 않는다. 단위 테스트는 실제 `app.getPath('home')`이나 실제 사용자 폴더를 쓰지 않고, 임시 폴더로 만든 합성 `defaultLibrary`와 주입한 `mkdir`을 쓴다.
+- 열린 SQLite 연결이 있으면 임시 폴더 삭제가 `EPERM`으로 실패한다. 테스트는 정리 전에 잠금과 연결을 모두 닫는다.
 
 ## Review Focus
 
 - 한 라이브러리를 두 실행이 동시에 여는 경우(Store판과 NSIS판, 또는 `npm start`). 두 번째 실행은 사용 중 대화상자를 보이고, 첫 실행을 닫은 뒤 [다시 시도]하면 열려야 한다(Task 2 GUI 테스트).
 - 첫 실행이 강제 종료된 경우. 잠금 파일이 남아 있어도 다음 실행은 대화상자 없이 열려야 한다(Task 1 자식 프로세스 테스트).
-- 기본 라이브러리 위치에 같은 이름의 파일이나 열 수 없는 경로가 있는 경우. 오류 대화상자를 보이고, userData 등 다른 곳에 라이브러리를 만들지 않아야 한다(Task 2 단위·GUI 테스트).
+- 기본 라이브러리 위치에 같은 이름의 파일이나 열 수 없는 경로가 있는 경우. 오류 대화상자를 보이고, userData 등 다른 곳에 라이브러리를 만들지 않아야 한다(Task 2 단위·GUI 테스트). GUI 테스트는 `SCOREFOLIO_DATA_DIR` 분기만 지난다. 사용자 폴더 분기는 단위 테스트와 Task 6 수동 QA 6이 맡는다.
 - 복원 직후 다른 실행이 새 라이브러리를 여는 경우. 새 라이브러리는 잠겨 있고 이전 라이브러리는 풀려 있어야 한다(Task 2 GUI 테스트).
 - 더 새 버전이 이관한 라이브러리를 옛 판이 여는 경우. 권한·동기화 안내가 아니라 업데이트 안내가 보여야 한다(Task 1·2 단위 테스트).
+- 실행이 오래 이어져 가비지 수집이 일어난 경우. 잠금 연결이 수집되어 잠금이 풀리면 안 된다(Task 2 GUI 테스트, `--js-flags=--expose-gc`).
 
 ---
 
@@ -41,15 +44,15 @@
 - Modify: `app/main-helpers.mjs`(`defaultLibraryPath` 추가)
 - Create: `app/library-lock.mjs`
 - Modify: `domain/store.mjs`(`checkHeader`의 더 새 형식 문구)
-- Test: `tests/main-helpers.test.mjs`, `tests/library-lock.test.mjs`(새 파일), `tests/store.test.mjs`(또는 `checkHeader`를 시험하는 기존 파일)
+- Test: `tests/main-helpers.test.mjs`, `tests/library-lock.test.mjs`(새 파일), `tests/store.test.mjs`
 
 **Interfaces:**
 - Produces
-  - `app/main-helpers.mjs`: `defaultLibraryPath({dataDir, userData, getHome}) -> {ok:true, path:string, isDefaultHome:boolean} | {ok:false, reason:'home'|'unc'}`
-    - `dataDir`가 참이면 `{ok:true, path:path.join(userData,'library.sqlite'), isDefaultHome:false}`이다.
-    - 아니면 `getHome()`을 부른다. 예외가 나거나 빈 값이면 `{ok:false, reason:'home'}`이다. 결과 경로 `path.join(home,'ScoreFolio','library.sqlite')`가 `\\`로 시작하면 `{ok:false, reason:'unc'}`이다. 둘 다 아니면 `{ok:true, path, isDefaultHome:true}`이다.
+  - `app/main-helpers.mjs`: `defaultLibraryPath({dataDir, userData, getHome}) -> {ok:true, path:string} | {ok:false, reason:'home'|'unc'}`
+    - `dataDir`가 참이면 `{ok:true, path:path.join(userData,'library.sqlite')}`이다.
+    - 아니면 `getHome()`을 부른다. 예외가 나거나 빈 값이면 `{ok:false, reason:'home'}`이다. 결과 경로 `path.join(home,'ScoreFolio','library.sqlite')`가 `\\`로 시작하면 `{ok:false, reason:'unc'}`이다. 둘 다 아니면 `{ok:true, path}`이다.
   - `app/library-lock.mjs`: `acquireLibraryLock(dbPath) -> {status:'locked', release():void} | {status:'busy'} | {status:'error', error:Error}`
-    - `dbPath+'.lock'`을 `new DatabaseSync(file,{timeout:0})`로 열고 `BEGIN EXCLUSIVE`를 실행한다. SQLITE_BUSY(`errcode===5`)면 연결을 닫고 `busy`를 돌려준다. 그 밖의 예외는 연결을 닫고 `error`로 돌려준다.
+    - `dbPath+'.lock'`을 `new DatabaseSync(file,{timeout:0})`로 열고 `BEGIN EXCLUSIVE`를 실행한다. `(error.errcode & 0xff)===5`(SQLITE_BUSY, node:sqlite는 확장 코드를 그대로 낸다)면 연결을 닫고 `busy`를 돌려준다. 그 밖의 예외(없는 폴더 14, 폴더를 연 경우 526, SQLite가 아닌 파일 26 등)는 연결을 닫고 `error`로 돌려준다. 실측한 오류 형태는 `{code:'ERR_SQLITE_ERROR', errcode:5, errstr:'database is locked'}`이다.
     - `release()`는 연결을 닫는다. 두 번 불러도 안전하다. 파일은 지우지 않는다.
   - `domain/store.mjs`: `export const newerLibraryMessage='지원하는 ScoreFolio 라이브러리 형식이 아닙니다. 다른 판에서 더 새 버전으로 연 라이브러리라면 이 앱을 업데이트하세요.'`
     - `checkHeader`에서 `application_id`가 맞고 `user_version > SCHEMA_VERSION`이면 이 문구로 던진다.
@@ -58,7 +61,7 @@
 - [ ] **Step 1: 실패하는 테스트 작성**
   - `defaultLibraryPath`
     - '데이터 폴더를 지정하면 userData의 library.sqlite를 쓴다'
-    - '지정하지 않으면 사용자 폴더 아래 ScoreFolio\library.sqlite를 쓴다'(`isDefaultHome:true`)
+    - '지정하지 않으면 사용자 폴더 아래 ScoreFolio\library.sqlite를 쓴다'(`getHome`은 임시 폴더를 돌려주는 스텁)
     - '사용자 폴더를 얻지 못하면 대체 경로 없이 오류 상태를 돌려준다'(`getHome`이 throw → `{ok:false,reason:'home'}`, 결과에 `path` 키가 없음)
     - '사용자 폴더가 네트워크 경로면 오류 상태를 돌려준다'(`getHome=()=>'\\\\server\\share\\user'` → `reason:'unc'`)
   - `acquireLibraryLock`(임시 폴더)
@@ -69,9 +72,13 @@
       - `child_process.spawn(process.execPath,['-e',<잠금 후 'locked' 출력하고 대기하는 코드>])`로 잠금을 잡는다.
       - 출력을 받은 뒤 부모의 잠금이 `busy`인지 확인한다.
       - `child.kill()`과 `exit`를 기다린 뒤 부모의 잠금이 `locked`인지 확인한다.
-  - 형식 문구
-    - '더 새 스키마 버전의 라이브러리는 업데이트 안내 문구로 거부한다'. APP_ID와 `user_version=SCHEMA_VERSION+1`인 DB를 만들어 `new Store(path)`가 `newerLibraryMessage`로 던지는지 확인한다.
+  - 형식 문구(`tests/store.test.mjs`)
+    - '더 새 스키마 버전의 라이브러리는 업데이트 안내 문구로 거부한다'
+      - `APP_ID`와 `SCHEMA_VERSION`은 export되지 않는다. `new Store(path)`로 만들고 닫은 뒤, `DatabaseSync`로 열어 `PRAGMA user_version=5`로 바꾼다.
+      - 다시 `new Store(path)`가 `newerLibraryMessage`로 던지는지 확인한다.
+      - 파일이 바뀌지 않았는지(`user_version`이 여전히 5) 확인한다.
     - 'ScoreFolio가 아닌 DB는 지금 문구를 유지한다'
+    - `validateFile`도 `checkHeader`를 쓰므로 더 새 백업을 복원할 때도 새 문구가 나온다. 의도한 동작이다. `tests/worker.test.mjs:85`의 기존 단언은 바뀌지 않아야 한다.
 - [ ] **Step 2: 실패 확인**: `node --test tests/main-helpers.test.mjs tests/library-lock.test.mjs <형식 테스트 파일>`에서 새 테스트가 FAIL이어야 한다.
 - [ ] **Step 3: 구현**: Interfaces대로 구현한다. `library-lock.mjs` 머리에 주석을 단다. 왜 별도 잠금 파일인지, 왜 DELETE journal·timeout 0·강한 참조·파일 미삭제인지를 적는다.
 - [ ] **Step 4: 통과 확인**: 위 명령과 `npm test`, `npm run lint`가 통과한다.
@@ -111,17 +118,24 @@
   - 문구(그대로 쓴다)
     - 기본 위치 오류: `message:'라이브러리를 열 수 없습니다.'`. `detail`은 다음 줄들을 `'\n\n'`으로 잇는다(있는 것만).
       - 경로(`ok:false`면 경로 대신 `reason`별 문장: `'home'` → `'사용자 폴더 위치를 확인할 수 없습니다.'`, `'unc'` → `'네트워크 경로에는 라이브러리를 둘 수 없습니다.'`)
-      - 원인 오류의 `message`
+      - 원인 오류의 `message`를 그대로 쓴다. `friendlyFsError`를 거치지 않는다. 제어된 폴더 액세스 차단은 `EPERM`으로 와서 `friendlyFsError`가 "다른 프로그램이 사용 중"이라는 틀린 안내로 바꾸기 때문이다. 이 이유를 주석에 적는다. 이 대화상자는 원인 진단용이라 날 메시지를 쓰는 예외로 둔다.
       - `'폴더 권한, Windows 보안의 랜섬웨어 방지(제어된 폴더 액세스), 네트워크·동기화 폴더인지 확인한 뒤 다시 시도하세요.'`
+    - 예: 폴더를 만들지 못한 경우 detail은 `'C:\\Users\\u\\ScoreFolio\\library.sqlite\n\nEEXIST: file already exists, mkdir …\n\n폴더 권한, …'` 형식이다. 단위 테스트는 경로, 원인 메시지, 안내 문장 세 부분을 각각 단언한다.
     - 사용 중: `message:'다른 ScoreFolio가 이 라이브러리를 사용 중입니다.'`, `detail:'다른 창을 닫은 뒤 다시 시도하세요.'`
     - 형식 오류: `message:'라이브러리를 열 수 없습니다.'`, `detail:newerLibraryMessage`
 - `app/main.mjs`
   - `start()`는 `openLibrary`로 `store`, `dbPath`, 모듈 범위 `libraryLock`를 얻는다. `null`이면 `app.quit()` 뒤 반환한다. `store.recoverImports()`는 지금처럼 그 뒤에 부른다.
   - `defaultLibrary=defaultLibraryPath({dataDir:process.env.SCOREFOLIO_DATA_DIR, userData:home, getHome:()=>app.getPath('home')})`
   - `restore` 처리기
-    - `restoreFile` 뒤 `const nextLock=acquireLibraryLock(next)`를 잡는다. `locked`가 아니면 사용 중이나 오류 문구로 throw한다.
-    - `new Store(next)`, `recoverImports()`, 위치 파일 쓰기 중 하나가 실패하면 `nextLock.release()` 뒤 다시 던진다.
-    - 성공하면 `old.close()` 뒤 이전 `libraryLock.release()`, 그다음 `libraryLock=nextLock`.
+    - `restoreFile` 뒤 `const nextLock=acquireLibraryLock(next)`를 잡는다.
+      - `busy`면 `throw new Error('다른 ScoreFolio가 이 라이브러리를 사용 중입니다.')`
+      - `error`면 `throw new Error('복원한 라이브러리를 열 수 없습니다. 폴더 권한을 확인한 뒤 다시 시도하세요.')`
+    - `new Store(next)`가 실패하면 `nextLock.release()` 뒤 다시 던진다. `recoverImports()`나 위치 파일 쓰기가 실패하면 `replacement.close()` 다음 `nextLock.release()` 순서로 정리하고 다시 던진다.
+    - 성공 처리 순서(이전 Store 닫기가 실패해도 새 잠금이 지역 변수에만 남아 GC로 풀리지 않게 한다)
+      1. `const old=store, previous=libraryLock;`
+      2. `store=replacement; dbPath=next; libraryLock=nextLock;`
+      3. `try{old.close();}finally{previous.release();}`
+  - `ensureDifferent` 목록에 `dbPath+'.lock'`을 더한다.
   - 업데이트 관련 줄은 Task 3에서 고친다. 이 작업에서는 건드리지 않는다.
 
 - [ ] **Step 1: 실패하는 단위 테스트**(`tests/library-open.test.mjs`, 의존성 주입)
@@ -132,25 +146,34 @@
   - '잠금 오류는 사용 중이 아니라 기본 위치 오류로 보인다'
   - '더 새 형식이면 업데이트 안내를 보이고 잠금을 푼다'(release 호출 1회, detail===newerLibraryMessage)
   - '라이브러리를 열지 못하면 다시 시도 전에 잠금을 푼다'
+  - '기본 위치를 얻지 못하면 잠그지 않는다'(`ok:false`일 때 `acquireLock` 호출 0회)
+  - '위치 파일의 경로를 열 때는 폴더를 만들지 않는다'(`locateLibrary`가 문자열을 돌려주는 경우 `mkdir` 호출 0회)
+  - 모든 단위 테스트는 임시 폴더 경로로 만든 합성 `defaultLibrary`, 주입한 `mkdir`·`acquireLock`·`openStore`를 쓴다.
 - [ ] **Step 2: 실패하는 GUI 테스트**(`tests/windows-library-lock.mjs`)
   - 픽스처 `tests/fixtures/record-dialogs.cjs`
-    - `dialog.showMessageBox`를 감싸 호출을 `globalThis.__dialogs`에 `{message,detail,buttons}`로 기록한다.
-    - 응답은 환경 변수 `SCOREFOLIO_TEST_DIALOG_ANSWERS`(쉼표로 구분한 버튼 번호)에서 차례로 꺼낸다. 다 쓰면 마지막 값을 반복한다.
+    - `dialog.showMessageBox`를 감싼다. `(options)`와 `(window, options)` 두 호출 형태를 모두 받는다. 호출을 `globalThis.__dialogs`에 `{message,detail,buttons}`로 기록한다.
+    - 응답은 즉시 돌려주지 않는다. 테스트가 `globalThis.__answerDialog(n)`을 부를 때까지 기다리는 promise를 돌려주고, 그 값으로 `{response:n}`을 resolve한다. 즉시 같은 답을 반복하면 다시 시도 루프가 이벤트 루프에 양보하지 않아 메인 프로세스가 멈추기 때문이다.
     - `app.quit`을 기록만 하는 방식은 `fail-first-load.cjs`를 따른다.
   - '다른 실행이 쓰는 라이브러리는 사용 중 안내를 보이고, 첫 실행을 닫은 뒤 다시 시도하면 연다'(Review Focus)
-    - 첫 앱을 `SCOREFOLIO_DATA_DIR=A`로 띄워 '준비됨'을 기다린다.
-    - 둘째 앱은 `SCOREFOLIO_DATA_DIR=B`로 띄운다. B의 `library-location.json`은 `A\library.sqlite`를 가리킨다. 이 앱은 픽스처를 쓰고 응답은 `0`(다시 시도)이다.
-    - 둘째 앱의 `__dialogs[0].message`가 `'다른 ScoreFolio가 이 라이브러리를 사용 중입니다.'`인지 확인한다.
-    - 첫 앱을 닫은 뒤 둘째 앱이 '준비됨'이 되는지 확인한다.
+    - 첫 앱은 `--js-flags=--expose-gc`를 붙이고 `SCOREFOLIO_DATA_DIR=A`로 띄워 '준비됨'을 기다린다. 메인에서 `globalThis.gc()`를 두 번 부른다(강한 참조 확인, Review Focus).
+    - 둘째 앱은 `SCOREFOLIO_DATA_DIR=B`로 픽스처와 함께 띄운다. B의 `library-location.json`은 `{"path":"A\\library.sqlite"}`이다.
+    - 순서
+      1. 둘째 앱의 `__dialogs`가 1건이 될 때까지 기다린다.
+      2. 그 `message`가 `'다른 ScoreFolio가 이 라이브러리를 사용 중입니다.'`인지 확인한다. 이 시점은 gc 뒤이므로 잠금이 유지된다는 확인도 된다.
+      3. 첫 앱을 닫는다.
+      4. 둘째 앱에서 `__answerDialog(0)`을 부른다.
+      5. 둘째 앱이 '준비됨'이 되고, `__dialogs`가 여전히 1건인지 확인한다.
   - '기본 위치를 열 수 없으면 오류를 보이고 다른 곳에 라이브러리를 만들지 않는다'(Review Focus)
-    - `SCOREFOLIO_DATA_DIR=C` 아래에 `library.sqlite`라는 **폴더**를 미리 만든다. 응답은 `1`(종료)이다.
-    - `__dialogs[0].message==='라이브러리를 열 수 없습니다.'`이고 detail에 `'제어된 폴더 액세스'`가 들어 있는지 확인한다.
-    - `C` 아래에 `.sqlite` 파일이 하나도 생기지 않았는지 확인한다.
+    - `SCOREFOLIO_DATA_DIR=C` 아래에 `library.sqlite`라는 **폴더**를 미리 만든다.
+    - 대화상자 1건을 기다린 뒤 `message==='라이브러리를 열 수 없습니다.'`이고 detail에 `'제어된 폴더 액세스'`가 들어 있는지 확인한다. 그다음 `__answerDialog(1)`(종료)을 부른다.
+    - `C` 아래에 확장자가 `.sqlite`인 **파일**(`isFile()`)이 하나도 없는지 확인한다. 미리 만든 `library.sqlite` 폴더와 잠금 파일 `library.sqlite.lock`은 있어도 정상이다.
   - '복원하면 새 라이브러리를 잠그고 이전 라이브러리의 잠금을 푼다'(Review Focus)
-    - 기존 `windows-startup-load.mjs`의 D037처럼 `dialog.showOpenDialog`를 스텁해 백업 파일과 빈 폴더를 차례로 준다. 복원은 메인 프로세스에서 `folio:restore` 처리기를 직접 불러도 된다.
-    - 복원 뒤 같은 프로세스에서(`app.evaluate`) `acquireLibraryLock`과 같은 방식으로 새 경로의 `.lock`을 열면 busy여야 한다.
-    - 이전 경로의 `.lock`은 locked여야 하고, 확인한 뒤 바로 푼다.
-    - 메인 프로세스에서 모듈을 import하기 어려우면 `node:sqlite`로 같은 절차를 직접 실행한다.
+    - `folio:restore`는 `protect()`가 보낸 창을 검사하므로 메인에서 직접 부를 수 없다. 메인에서 `dialog.showOpenDialog`를 스텁해 백업 파일과 빈 폴더를 차례로 돌려준다. 그 뒤 렌더러에서 `win.evaluate(()=>window.folio.restore())`로 복원한다.
+    - 백업 파일은 먼저 같은 앱으로 저장한 라이브러리를 복사해 만든다(`windows-startup-load.mjs` D037 방식).
+    - 새 경로는 `win.evaluate(()=>window.folio.location())`으로 얻는다.
+    - 잠금 확인은 테스트 러너(Node)에서 `node:sqlite`로 직접 한다. 다른 프로세스가 여는 상황과 같다.
+      - 새 경로의 `.lock`: `new DatabaseSync(file,{timeout:0}).exec('BEGIN EXCLUSIVE')`가 `errcode 5`로 실패해야 한다.
+      - 이전 경로의 `.lock`: 성공해야 하고, 확인한 뒤 바로 닫는다.
 - [ ] **Step 3: 실패 확인**: `node --test tests/library-open.test.mjs`와 `timeout 300 node tests/windows-library-lock.mjs`가 FAIL이어야 한다.
 - [ ] **Step 4: 구현**: Interfaces대로 구현한다. `start()`에서 `home`이라는 변수는 userData를 뜻한다. 혼동되지 않도록 새 코드에서는 `userData`라는 이름으로 받아 쓴다(기존 변수 이름 변경은 하지 않는다).
 - [ ] **Step 5: 통과 확인**
@@ -170,19 +193,19 @@
 
 **Interfaces:**
 - Produces
-  - `createUpdates({currentVersion, updater, home, publish, allowQuit, store=false})`
-    - `updater`가 없고 `store`가 참이면 phase는 `'unsupported'`, `message`는 `'Microsoft Store에서 업데이트를 받습니다.'`다.
-    - `updater`가 없고 `store`가 거짓이면 지금 문구를 그대로 쓴다.
+  - `createUpdates({currentVersion, updater, home, publish, allowQuit, windowsStore=false})`. main의 `store` 변수와 헷갈리지 않게 옵션 이름을 `windowsStore`로 한다.
+    - `updater`가 없고 `windowsStore`가 참이면 phase는 `'unsupported'`, `message`는 `'Microsoft Store에서 업데이트를 받습니다.'`다.
+    - `updater`가 없고 `windowsStore`가 거짓이면 지금 문구를 그대로 쓴다.
     - `checkUpdate` 등 다른 호출이 `unsupported`에서 하는 동작은 바꾸지 않는다.
   - `app/main.mjs`
     - `const isStore=process.windowsStore===true;`
     - `updater` 조건에 `&& !isStore`를 더한다.
-    - `createUpdates({…, store:isStore})`
+    - `createUpdates({…, windowsStore:isStore})`
 
 - [ ] **Step 1: 실패하는 테스트**: 'Store판은 업데이트 확인 대신 Store 안내를 보인다'
-  - `createUpdates({currentVersion:'1.0.0', updater:null, home, store:true}).updateState()`가 `{phase:'unsupported', message:'Microsoft Store에서 업데이트를 받습니다.'}`를 포함하는지 확인한다.
+  - `createUpdates({currentVersion:'1.0.0', updater:null, home, windowsStore:true}).updateState()`가 `{phase:'unsupported', message:'Microsoft Store에서 업데이트를 받습니다.'}`를 포함하는지 확인한다.
   - `checkUpdate()` 뒤에도 같은 상태인지 확인한다.
-  - '개발 빌드는 지금 안내를 유지한다'(`store` 생략)
+  - '개발 빌드는 지금 안내를 유지한다'(`windowsStore` 생략)
 - [ ] **Step 2: 실패 확인**: `node --test tests/updates.test.mjs`
 - [ ] **Step 3: 구현**: Interfaces대로 구현한다.
 - [ ] **Step 4: 통과 확인**: `npm test`, `npm run lint`, `timeout 300 node tests/windows-app-update.mjs`가 통과한다.
@@ -218,9 +241,10 @@
 - [ ] **Step 2: 설정 추가**: 위 값을 `package.json`에 넣는다.
 - [ ] **Step 3: 빌드 확인**
   - `npm run dist:store`가 `dist/ScoreFolio-Store-0.2.0.appx`를 만들어야 한다.
-  - 산출물을 `tar -tf`나 `Expand-Archive`로 풀어 `AppxManifest.xml`을 확인한다.
+  - 산출물을 scratchpad에 `tar -xf`로 풀어 `AppxManifest.xml`을 확인한다. `Expand-Archive`는 `.appx`를 거부한다.
     - `Identity Name="ScoreFolioTest.ScoreFolio"`, `Publisher="CN=ScoreFolio Test"`, `MinVersion="10.0.18362.0"`
-    - `Capabilities`에 `runFullTrust`만 있고 제한 기능(`unvirtualizedResources` 등)이 없는지 확인한다.
+    - `rescap:Capability`는 `runFullTrust` 하나뿐이고, 다른 제한 기능(`unvirtualizedResources` 등)은 없는지 확인한다.
+    - `MaxVersionTested` 값을 기록한다. 지정하지 않으면 `minVersion`과 같아진다. 제출 전에 다시 볼 항목으로 Task 5 문서에 적는다.
   - `npm run dist -- --publish never`가 지금처럼 `ScoreFolio-Setup-0.2.0.exe`를 만드는지 확인한다.
   - 빌드에 Windows SDK 도구가 없어 실패하면 오류 전문을 보고하고 BLOCKED로 멈춘다.
 - [ ] **Step 4: 커밋**: `build(store): MSIX(appx) 패키지 설정과 타일 이미지 추가`(`dist/`는 커밋하지 않는다)
@@ -247,13 +271,14 @@
     - 제거 `Get-AppxPackage *ScoreFolio* | Remove-AppxPackage`
     - 인증서 정리(설계 QA 8의 명령)
   - 임시값을 바꿀 곳: `identityName`, `publisher`, `publisherDisplayName`. 값을 바꾸면 패키지 패밀리 이름이 달라져 다른 앱이 된다는 점을 적는다.
+  - 제출 전에 다시 볼 항목: `MaxVersionTested`(Task 4에서 기록한 값)
   - Partner Center 제출 순서: 이름 예약 → 값 반영 → 서명 없이 빌드 → 제출. 개인정보 처리방침 URL로 `docs/privacy.md`를 쓴다.
 - `docs/privacy.md`: 개인정보를 수집·전송하지 않는다. 라이브러리는 사용자 PC에만 저장한다. GitHub판만 업데이트 확인을 위해 GitHub에 접속하며, 그때 GitHub가 받는 정보(IP 등)는 GitHub 정책을 따른다.
 - `docs/decisions/microsoft-store-distribution.md`: 상태를 "진행(2트랙, 2026-12-04)"으로 바꾸고 다음을 적는다.
   - 업데이트를 빼는 대신 `process.windowsStore`로 판을 구분하는 이유
   - `%USERPROFILE%\ScoreFolio`로 정한 경위: 문서 폴더 → OneDrive·CFA 위험, AppData → MSIX 가상화
   - 라이브러리 잠금
-- `README.md`: 설계 "문서" 절의 README 여섯 항목
+- `README.md`: 설계 "문서" 절의 README 여섯 항목. 다만 "다른 위치로 옮긴 라이브러리는 라이브러리 위치 기능으로 다시 연다"는 없는 기능이다(위치 정보는 보여 주기만 한다). 안내는 다음으로 쓴다: "재설치 뒤 다른 위치의 라이브러리를 다시 쓰려면 **백업 및 복원 → 다른 폴더로 복원**에서 원래 `.sqlite` 파일을 백업으로 골라 복원한다. 원래 파일은 그대로 남는다."
 - `docs/backlog.md`: Store 배포 행을 "진행(2트랙)"으로 바꾸고, 남은 일(Partner Center 등록, 제출, CI MSIX)을 적는다.
 - `docs/development.md`: `SCOREFOLIO_DATA_DIR` 없이 `npm start`를 하면 실제 `%USERPROFILE%\ScoreFolio`를 쓴다는 점, 개발 중에는 이 변수를 지정하라는 권고
 
@@ -272,10 +297,15 @@
 - 넓은 화면. 폭에 의존하는 GUI 스크립트 6개(parts, safety, service-details, songbooks, ux-redesign, workflow-flow)를 그 화면에서 돌린다.
 - 실제 로그오프 1회
 - 실제 사용자 폴더 이름 변경 동의. `%APPDATA%\ScoreFolio`와 `%USERPROFILE%\ScoreFolio`를 시각을 붙인 이름으로 옮기고 QA 뒤 되돌린다. 지우지 않는다.
+- 사용자가 0.2.0 이하 설치본으로 만든 실제 데이터가 있는지 확인한다. 이번 변경 뒤에는 새 버전이 그 라이브러리(`%APPDATA%\ScoreFolio`)를 자동으로 열지 않는다(기존 설치자 미고려 결정).
+
+**위임 프롬프트에 넣을 것**: Global Constraints의 `SCOREFOLIO_DATA_DIR` 규칙. 실제 사용자 폴더를 쓰는 실행은 Step 1·2의 설치본 시험뿐이며, 폴더 이름을 바꾼 뒤에만 한다.
 
 - [ ] **Step 1: MSIX QA**: 설계 "검증 > 실제 Windows 수동 QA" 1~8을 그대로 수행한다. 각 단계의 관찰(경로 목록, 대화상자 문구, 스크린샷)을 기록한다.
 - [ ] **Step 2: NSIS QA**: `npm run dist -- --publish never`로 만든 설치 파일로 새로 설치한다. `%USERPROFILE%\ScoreFolio`에 라이브러리가 생기고 업데이트 확인이 지금처럼 동작하는지 확인한다.
-- [ ] **Step 3: 전체 재QA**: [미룬 항목 보완 계획](2026-12-04-deferred-fixes.md)의 "뒤로 옮긴 검증" 절 항목을 모두 수행한다.
+- [ ] **Step 3: 전체 재QA**: [미룬 항목 보완 계획](2026-12-04-deferred-fixes.md)의 "뒤로 옮긴 검증" 절 항목을 모두 수행한다. 다만 "곡이 있는 라이브러리의 업그레이드 보존"은 다음처럼 바꿔 수행한다.
+  - 0.2.0 → 새 버전: 라이브러리가 `%APPDATA%\ScoreFolio`에 남고 사용자 폴더에 빈 라이브러리가 열리는 것이 의도한 동작이다. 관찰만 기록한다.
+  - 보존 검증: 새 위치 체계를 쓰는 두 빌드 사이에서 한다. 이 브랜치의 NSIS 설치 파일로 설치하고 곡 3개, 버전, 악보집 2개, 초안 1개를 만든다. 버전 번호만 올린 같은 코드의 설치 파일로 `/S` 업그레이드한 뒤 목록, 원본 해시, 초안 복구를 대조한다.
 - [ ] **Step 4: 정리**: 패키지·인증서·`.pfx`·암호 파일을 지우고 폴더 이름을 되돌린다. 설계 QA 8의 확인 명령 결과가 비었는지 기록한다.
 - [ ] **Step 5: 기록**
   - 이 계획과 미룬 항목 보완 계획의 진행 기록에 검증 커밋, 환경, 명령, 관찰, 미검증 항목을 적는다.
