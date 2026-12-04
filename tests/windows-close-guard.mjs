@@ -15,14 +15,14 @@ const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 const launched=[];
 const kept='닫기 전 입력',dropped='버릴 입력';
 
-async function launch(){
+async function launch(ready='준비됨'){
   const app=await electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env,timeout:30000});
   const child=app.process();
   const exited=child.exitCode!==null?Promise.resolve():new Promise(resolve=>child.once('exit',resolve));
   launched.push(child);
   const win=await app.firstWindow();
   win.setDefaultTimeout(8000);
-  await win.locator('#status').filter({hasText:'준비됨'}).waitFor();
+  await win.locator('#status').filter({hasText:ready}).waitFor();
   const button=name=>win.getByRole('button',{name,exact:true});
   const prompt=win.getByRole('dialog',{name:'악보집을 저장할까요?',exact:true});
   return {app,win,exited,button,prompt,alive:()=>child.exitCode===null};
@@ -33,11 +33,35 @@ function within(promise,ms,message){
   let timer;
   return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));
 }
-async function typeText(win,button,text){
+async function typeText(win,button,text,position={x:20,y:25}){
   await button('텍스트').click();
-  await win.locator('.score-editor__art').click({position:{x:20,y:25}});
+  await win.locator('.score-editor__art').click({position});
   // 입력을 확정하지 않은 채로 닫기를 요청해야 하므로 Ctrl+Enter를 누르지 않는다.
   await win.getByRole('textbox',{name:'악보 텍스트',exact:true}).fill(text);
+}
+// Windows 로그오프 순서대로 이 테스트가 띄운 개발 빌드 창 하나에만 세션 종료 메시지를 보낸다. 브로드캐스트하지 않는다.
+// 렌더러가 초안 저장을 알린 뒤 WM_ENDSESSION을 보내며, 그 사이 저장 확인 창이 한 번도 뜨지 않았는지 확인한다.
+async function endSession({app,win}){
+  const hwnd=await app.evaluate(({BrowserWindow,ipcMain})=>{
+    const saved=ipcMain._invokeHandlers.get('folio:sessionSaved');
+    globalThis.sessionSaved=false;
+    ipcMain.removeHandler('folio:sessionSaved');
+    ipcMain.handle('folio:sessionSaved',(...args)=>{globalThis.sessionSaved=true;return saved?.(...args);});
+    return BrowserWindow.getAllWindows()[0].getNativeWindowHandle().readBigUInt64LE(0).toString();
+  });
+  await win.evaluate(()=>{
+    window.promptSeen=false;
+    const check=()=>{if(document.getElementById('modal').open&&document.getElementById('modal-heading')?.textContent==='악보집을 저장할까요?')window.promptSeen=true;};
+    new MutationObserver(check).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open']});
+  });
+  const send=(message,wParam)=>spawnSync('powershell.exe',['-NoProfile','-Command',
+    `Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class SessionMessage { [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r); }';`+
+    `$r=[IntPtr]::Zero;[void][SessionMessage]::SendMessageTimeout([IntPtr][Int64]${hwnd},${message},[IntPtr]${wParam},[IntPtr][Int64]0x80000000,2,5000,[ref]$r)`],{timeout:30000});
+  send(0x11,0);
+  for(let i=0;i<30&&!await app.evaluate(()=>globalThis.sessionSaved);i++)await new Promise(r=>setTimeout(r,100));
+  assert.equal(await app.evaluate(()=>globalThis.sessionSaved),true,'세션 종료 알림 뒤 렌더러가 초안 저장을 마쳤다고 알려야 합니다.');
+  assert.equal(await win.evaluate(()=>window.promptSeen),false,'로그오프 중에는 저장 확인 창을 띄우지 않아야 합니다.');
+  send(0x16,1);
 }
 const pageTexts=document=>(document?.pages??[]).flatMap(page=>page.items.filter(item=>item.kind==='text').map(item=>item.text));
 async function savedBook(win){
@@ -196,7 +220,52 @@ try {
     const elapsed=Date.now()-started;
     assert.ok(elapsed>=9500&&elapsed<=13000,'10초 뒤 닫혀야 합니다: '+elapsed+'ms');
   }
-  console.log('Windows 창 닫기 보호 검증 통과 · 입력 확정 후 저장 확인, 중복 요청 무시, 취소·저장·저장 안 함, 변경 없을 때 바로 종료, 목록 미표시, Esc 취소, 진행 중 닫기 안내, 중단된 렌더러 즉시 닫기, 수신 확인 없을 때 10초 뒤 닫기');
+  // 로그오프가 시작되면 묻지 않고 확정 전 입력을 초안으로 저장한 뒤 닫고, 다음 실행에서 복구한다.
+  const loggedOff='로그오프 전 입력',savingText='저장 중 로그오프 입력';
+  session=await launch();
+  {
+    const {win,button,exited}=session;
+    await button('새 악보집').click();
+    await outline(win,'곡 순서');
+    await button('곡 추가').click();
+    await win.getByRole('dialog',{name:'곡 추가',exact:true}).getByRole('button',{name:'빈 곡 추가',exact:true}).click();
+    await typeText(win,button,loggedOff);
+    await endSession(session);
+    await within(exited,4000,'세션 종료 뒤 앱이 종료되어야 합니다');
+  }
+
+  session=await launch('편집 중이던 초안을 복구했습니다.');
+  {
+    const {app,win,button,exited}=session;
+    assert.deepEqual(pageTexts(await win.evaluate(()=>window.folio.loadDraft())),[loggedOff]);
+    await win.locator('.score-editor__art').getByText(loggedOff,{exact:true}).waitFor();
+
+    // 저장 중에 로그오프가 시작돼도 입력은 저장본이나 초안 중 하나에 남는다.
+    await app.evaluate(({ipcMain})=>{
+      const save=ipcMain._invokeHandlers.get('folio:saveService');
+      ipcMain.removeHandler('folio:saveService');
+      ipcMain.handle('folio:saveService',async(...args)=>{
+        await new Promise(resolve=>setTimeout(resolve,1000));
+        return save(...args);
+      });
+    });
+    await typeText(win,button,savingText,{x:20,y:90});
+    await button('악보집 저장').click();
+    await endSession(session);
+    await within(exited,4000,'저장 중 세션 종료 뒤 앱이 종료되어야 합니다');
+  }
+
+  session=await launch(/준비됨|편집 중이던 초안을 복구했습니다\./);
+  {
+    const {win}=session;
+    const kept=await win.evaluate(async()=>{
+      const {services}=await window.folio.list();
+      return {draft:await window.folio.loadDraft(),saved:await Promise.all(services.map(service=>window.folio.service(service.id)))};
+    });
+    const places=[kept.draft,...kept.saved].filter(document=>pageTexts(document).includes(savingText));
+    assert.ok(places.length>0,'저장 중 로그오프한 입력이 저장본이나 초안에 남아야 합니다.');
+  }
+  console.log('Windows 창 닫기 보호 검증 통과 · 입력 확정 후 저장 확인, 중복 요청 무시, 취소·저장·저장 안 함, 변경 없을 때 바로 종료, 목록 미표시, Esc 취소, 진행 중 닫기 안내, 중단된 렌더러 즉시 닫기, 수신 확인 없을 때 10초 뒤 닫기, 로그오프 때 묻지 않고 초안 저장·복구, 저장 중 로그오프 입력 보존');
 } finally {
   // 닫기 확인이 남아 app.close()가 끝나지 않을 수 있으므로 남은 프로세스는 강제로 정리한다.
   for(const child of launched)if(child.exitCode===null)spawnSync('taskkill',['/pid',String(child.pid),'/T','/F']);

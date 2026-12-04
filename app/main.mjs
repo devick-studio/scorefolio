@@ -22,7 +22,7 @@ app.on('second-instance',()=>{
 let store, windowRef, dbPath;
 // 자동화 스크립트의 app.close()가 저장 확인에 막히지 않도록 시작할 때 한 번만 읽는다.
 const quitWithoutPrompt=process.env.SCOREFOLIO_TEST_ALLOW_QUIT==='1';
-let quitAllowed=false,closeRequested=false,closeAckTimer;
+let quitAllowed=false,closeRequested=false,closeAckTimer,sessionEnding=false;
 function resetCloseRequest() {
   clearTimeout(closeAckTimer);
   closeRequested=false;
@@ -123,6 +123,7 @@ async function start() {
     quitAllowed=true;
     windowRef.close();
   });
+  protect('sessionSaved',()=>{sessionEnding=false;});
   Menu.setApplicationMenu(null);
   windowRef=new BrowserWindow({icon:path.join(root,'assets/scorefolio.ico'),width:1360,height:900,minWidth:920,minHeight:640,backgroundColor:nativeTheme.shouldUseDarkColors?'#15181C':'#ECEFF2',title:'ScoreFolio',autoHideMenuBar:true,webPreferences:{preload:path.join(root,'app/preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
   windowRef.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -139,8 +140,18 @@ async function start() {
     closeAckTimer=setTimeout(()=>{quitAllowed=true;if(!windowRef.isDestroyed()) windowRef.destroy();},10000);
     windowRef.webContents.send('folio:closeRequested');
   });
+  // Windows 로그오프·종료는 WM_QUERYENDSESSION(query-session-end) 뒤 WM_ENDSESSION(session-end)을 보낸다.
+  // Electron은 session-end 처리기가 끝나면 close 없이 곧바로(실측 약 30ms) 프로세스를 끝내므로 저장 확인을 거칠 수 없다.
+  // 그래서 query-session-end에서 묻지 않고 바로 렌더러에 입력 확정과 초안 저장을 맡긴다. 이를 막으면 Windows가 종료 차단 화면을 띄운다.
+  // session-end에서는 이후 닫기를 묻지 않게만 한다. 기다리면 메인 스레드가 막혀 렌더러의 저장 요청을 처리할 수 없으므로 제한 시간을 두고 기다리지 않는다.
+  windowRef.on('query-session-end',()=>{
+    if(sessionEnding) return;
+    sessionEnding=true;
+    windowRef.webContents.send('folio:sessionEnding');
+  });
+  windowRef.on('session-end',()=>{quitAllowed=true;});
   // 화면을 다시 읽거나 렌더러가 중단되면 진행 중이던 닫기 요청에 답할 수 없으므로 새 요청을 받는다.
-  for(const name of ['did-start-loading','render-process-gone']) windowRef.webContents.on(name,resetCloseRequest);
+  for(const name of ['did-start-loading','render-process-gone']) windowRef.webContents.on(name,()=>{resetCloseRequest();sessionEnding=false;});
   // 첫 로드의 loadURL 거부는 코드(-2, -3 등)와 발생 순서가 탐색 시점에 좌우되어 그 자체로는 시작 실패를 뜻하지 않는다.
   // 첫 로드가 끝나기 전에 다시 읽기가 일어나도 새 탐색이 화면을 띄우므로, 주 프레임의 did-fail-load가 중단(-3)이 아닌 실제 오류로
   // 보고되었고 index.html에 대한 다른 탐색이 시작되지 않은 경우에만 시작 오류로 처리한다. 판정에 필요한 이벤트는 거부보다 먼저 도착한다.

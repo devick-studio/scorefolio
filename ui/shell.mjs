@@ -1083,6 +1083,15 @@ api.onCloseRequested(()=>{
   api.ackClose().catch(()=>{});
   void confirmWindowClose();
 });
+// Windows 로그오프·종료 때는 묻지 않는다. 열린 확인·대화상자는 그대로 두고 입력을 확정해 초안으로 남기며, 다음 실행에서 복구한다.
+async function persistForSessionEnd(){
+  try{
+    await settleDocument();
+    if(doc&&session.dirty)await api.saveDraft(structuredClone(doc));
+  }catch(error){status(error.message,true);}
+  finally{api.sessionSaved().catch(()=>{});}
+}
+api.onSessionEnding(()=>{void persistForSessionEnd();});
 async function prepareUpdateInstall(){
   if(isActionPending()||pendingEntryHold)throw new Error('진행 중인 작업이 끝난 뒤 다시 시도하세요.');
   await settleDocument();
