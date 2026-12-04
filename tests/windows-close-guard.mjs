@@ -169,8 +169,34 @@ try {
     await app.evaluate(()=>globalThis.releaseDiscard());
     await win.locator('.book-results .book-open').first().waitFor();
     assert.equal(alive(),true);
+    // 같은 데이터 폴더의 단일 인스턴스 잠금을 풀기 위해 이전 앱을 닫는다.
+    await app.evaluate(({app:electronApp})=>electronApp.exit(0)).catch(()=>{});
+    await within(session.exited,10000,'이전 앱이 종료되어야 합니다.');
   }
-  console.log('Windows 창 닫기 보호 검증 통과 · 입력 확정 후 저장 확인, 중복 요청 무시, 취소·저장·저장 안 함, 변경 없을 때 바로 종료, 목록 미표시, Esc 취소, 진행 중 닫기 안내');
+
+  session=await launch();
+  {
+    const {app,exited}=session;
+    // 중단된 렌더러는 확인에 답할 수 없으므로 저장 확인 없이 바로 닫혀야 한다.
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer());
+    for(let i=0;i<50&&!await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.isCrashed());i++)await new Promise(r=>setTimeout(r,100));
+    await requestClose(app);
+    await within(exited,3000,'중단된 창이 바로 닫혀야 합니다');
+  }
+
+  session=await launch();
+  {
+    const {app,win,exited}=session;
+    // 렌더러가 멈춰 수신 확인을 못 보내면 10초 뒤 강제로 닫는다.
+    await win.evaluate(()=>{setTimeout(()=>{const e=Date.now()+15000;while(Date.now()<e);},0);});
+    await new Promise(r=>setTimeout(r,300));
+    const started=Date.now();
+    await requestClose(app);
+    await within(exited,15000,'수신 확인이 없으면 창이 닫혀야 합니다');
+    const elapsed=Date.now()-started;
+    assert.ok(elapsed>=9500&&elapsed<=13000,'10초 뒤 닫혀야 합니다: '+elapsed+'ms');
+  }
+  console.log('Windows 창 닫기 보호 검증 통과 · 입력 확정 후 저장 확인, 중복 요청 무시, 취소·저장·저장 안 함, 변경 없을 때 바로 종료, 목록 미표시, Esc 취소, 진행 중 닫기 안내, 중단된 렌더러 즉시 닫기, 수신 확인 없을 때 10초 뒤 닫기');
 } finally {
   // 닫기 확인이 남아 app.close()가 끝나지 않을 수 있으므로 남은 프로세스는 강제로 정리한다.
   for(const child of launched)if(child.exitCode===null)spawnSync('taskkill',['/pid',String(child.pid),'/T','/F']);

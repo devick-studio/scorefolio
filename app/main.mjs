@@ -130,6 +130,8 @@ async function start() {
   // 렌더러가 편집 내용을 확정하고 저장 여부를 확인한 뒤에만 창을 닫는다.
   windowRef.on('close',event=>{
     if(quitWithoutPrompt || quitAllowed) return;
+    // 중단된 렌더러는 확인에 답할 수 없으므로 막지 않고 바로 닫는다.
+    if(windowRef.webContents.isCrashed()){quitAllowed=true;return;}
     event.preventDefault();
     if(closeRequested) return;
     closeRequested=true;
@@ -147,10 +149,22 @@ async function start() {
   const onStart=details=>{if(details.isMainFrame && !details.isSameDocument && details.url===origin+'/ui/index.html') navigations++;};
   windowRef.webContents.on('did-fail-load',onFail);
   windowRef.webContents.on('did-start-navigation',onStart);
-  try {await windowRef.loadURL(origin+'/ui/index.html');}
-  catch(err) {if(realFailure && navigations<2) throw err;}
+  // 첫 로드 중 렌더러가 중단되면 loadURL이 끝나지 않거나 모호한 거부로 끝나므로 중단을 먼저 시작 오류로 알린다.
+  const crashed=new Error('화면을 표시하는 프로세스가 중단되었습니다. 앱을 다시 실행하세요.');
+  let onGone;
+  const gone=new Promise((_resolve,reject)=>{
+    onGone=()=>reject(crashed);
+    windowRef.webContents.once('render-process-gone',onGone);
+  });
+  try {await Promise.race([windowRef.loadURL(origin+'/ui/index.html'),gone]);}
+  catch(err) {
+    if(err===crashed || (realFailure && navigations<2)) throw err;
+    // 중단은 loadURL 거부보다 몇 ms 늦게 보고된다. 다시 읽기가 아닌 거부라면 잠시 더 기다려 중단 여부를 확인한다.
+    if(navigations<2) await Promise.race([gone,new Promise(resolve=>setTimeout(resolve,1000))]);
+  }
   finally {
     if(!windowRef.isDestroyed()) {
+      windowRef.webContents.off('render-process-gone',onGone);
       windowRef.webContents.off('did-fail-load',onFail);
       windowRef.webContents.off('did-start-navigation',onStart);
     }

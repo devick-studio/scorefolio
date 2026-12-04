@@ -13,6 +13,9 @@ const messages = {
   unsupported: '설치된 Windows 앱에서 업데이트를 확인할 수 있습니다.',
 };
 
+// quitAndInstall()이 예외 없이 반환했는데도 앱이 끝나지 않으면 닫기 확인을 되돌리는 시간(ms).
+const installTimeoutMs = 30000;
+
 function newerStableVersion(value, currentVersion) {
   const version = semver.valid(value);
   return version && !semver.prerelease(version) && semver.gt(version, currentVersion) ? version : null;
@@ -133,6 +136,11 @@ export function createUpdates({ currentVersion, updater, home, publish = () => {
       allowQuit(false);
       return fail('installUpdate', '설치를 시작하지 못했습니다. 다시 시도하세요.');
     }
+    setTimeout(() => {
+      if (state.phase !== 'installing') return;
+      allowQuit(false);
+      fail('installUpdate', '설치를 시작하지 못했습니다. 다시 시도하세요.');
+    }, installTimeoutMs).unref?.();
     return state;
   }
 

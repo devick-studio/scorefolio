@@ -11,7 +11,7 @@ const currentVersion = '0.2.0';
 const version = '0.3.0';
 const release = (number = version) => ({ isUpdateAvailable: true, updateInfo: { version: number, tag: `v${number}` } });
 
-function setup(t, overrides = {}, home) {
+function setup(t, { allowQuit, ...overrides } = {}, home) {
   if (!home) {
     home = mkdtempSync(join(tmpdir(), 'scorefolio-updates-'));
     t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -31,7 +31,7 @@ function setup(t, overrides = {}, home) {
     },
     quitAndInstall() { calls.push('install'); },
   }, overrides);
-  const updates = createUpdates({ currentVersion, updater, home, publish: snapshot => sent.push(snapshot) });
+  const updates = createUpdates({ currentVersion, updater, home, publish: snapshot => sent.push(snapshot), allowQuit });
   return { updates, updater, home, calls, sent, installer };
 }
 
@@ -251,4 +251,20 @@ test('공개 GitHub 공급자는 초안과 사전 배포를 건너뛰고 다운�
   const prereleaseOnly = await updates.checkUpdate();
   assert.equal(prereleaseOnly.phase, 'current');
   assert.match(prereleaseOnly.message, /공개된 버전/);
+});
+
+test('설치 프로그램이 앱을 끝내지 않으면 30초 뒤 창 닫기 확인을 되돌리고 오류를 알린다', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const allowed = [];
+  const { updates } = setup(t, { allowQuit: value => allowed.push(value) });
+  await updates.checkUpdate();
+  await updates.downloadUpdate();
+  assert.equal(updates.installUpdate().phase, 'installing');
+  assert.deepEqual(allowed, [true]);
+  t.mock.timers.tick(30000);
+  assert.deepEqual(allowed, [true, false]);
+  const state = updates.updateState();
+  assert.equal(state.phase, 'error');
+  assert.equal(state.retryAction, 'installUpdate');
+  assert.equal(state.message, '설치를 시작하지 못했습니다. 다시 시도하세요.');
 });
