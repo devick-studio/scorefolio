@@ -385,10 +385,10 @@ api.onProgress(({task,done,total})=>{
 // fromSongbook은 내보낸 페이지가 열려 있는 악보집의 페이지일 때만 참이다. 그때만 누락 글자 위치에서 해당 페이지를 열 수 있다.
 async function exportPages(pages,name,marginMm=0,fromSongbook=false){
   editor.flush();
-  const layout=readPdfLayout();
-  const result=await withBusy('export','PDF 만드는 중…',()=>api.exportPdf(pages,name,marginMm,layout));
+  const pdfLayout=readPdfLayout();
+  const result=await withBusy('export','PDF 만드는 중…',()=>api.exportPdf(pages,name,marginMm,pdfLayout));
   if(!result)return;
-  if(!result.missingGlyphs.length)return status(layout==='spread'?'PDF 내보내기 완료 · 두 쪽씩':'PDF 내보내기 완료');
+  if(!result.missingGlyphs.length)return status(pdfLayout==='spread'?'PDF 내보내기 완료 · 두 쪽씩':'PDF 내보내기 완료');
   status('PDF를 저장했습니다. 일부 글자는 표시되지 않습니다.');
   const ids=pages.map(page=>page.id);
   showMissingGlyphs({file:result.file,missingGlyphs:result.missingGlyphs,
