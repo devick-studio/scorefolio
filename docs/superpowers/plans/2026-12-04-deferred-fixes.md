@@ -106,7 +106,7 @@ Task 3·4·6은 모두 `ui/shell.mjs`를 고치므로 순서를 지킨다.
   - `export function responseBody(stdout: string): string`(`scripts/release-draft.mjs`): `--include` 출력에서 헤더를 뗀 본문을 돌려준다. `createGh`가 이 함수를 쓴다.
   - `export async function runDraft(tag: string, {prepare=prepareDraft, log=console.log}={}): Promise<void>`: 진입점. `if (process.argv[1] …)` 블록은 `await runDraft(...)`만 부른다.
 
-- [ ] **Step 1: 실패하는 테스트 작성**(`tests/release-draft.test.mjs`)
+- [x] **Step 1: 실패하는 테스트 작성**(`tests/release-draft.test.mjs`)
 
 ```js
 test('빈 줄로 나뉘지 않은 --include 응답은 명시적 오류로 끝난다',()=>{
@@ -123,16 +123,16 @@ test('공개한 릴리스를 건너뛰면 그 사실을 로그로 남긴다',asy
 });
 ```
 
-- [ ] **Step 2: 실패 확인**: `node --test tests/release-draft.test.mjs`를 실행한다. `responseBody`·`runDraft`가 없어 import 오류(SyntaxError)로 실패해야 한다.
-- [ ] **Step 3: 구현**
+- [x] **Step 2: 실패 확인**: `node --test tests/release-draft.test.mjs`를 실행한다. `responseBody`·`runDraft`가 없어 import 오류(SyntaxError)로 실패해야 한다.
+- [x] **Step 3: 구현**
   - `responseBody`: `search(/\r?\n\r?\n/)`가 -1이면 위 문구로 throw한다. 아니면 그 뒤를 `trim()`한다.
   - `runDraft`: `prepare(tag)` 결과가 `{skipped:true}`이면 `log('이미 공개한 릴리스라 자산을 올리지 않았습니다: '+tag)`를 남긴다.
-- [ ] **Step 4: 통과 확인**: `node --test tests/release-draft.test.mjs`가 모두 PASS여야 한다.
-- [ ] **Step 5: 워크플로 수정**
+- [x] **Step 4: 통과 확인**: `node --test tests/release-draft.test.mjs`가 모두 PASS여야 한다.
+- [x] **Step 5: 워크플로 수정**
   - `windows-release.yml`의 `- run: npm ci` 바로 뒤에 `- run: npm run lint`를 넣는다.
   - `ci.yml`의 `push:`를 `push:\n    branches: ['**']`로 바꾼다.
   - 원격 실행 전에는 검증할 수 없으므로 진행 기록에 "원격 첫 실행에서 확인"으로 남긴다.
-- [ ] **Step 6: 문서·문구 수정**
+- [x] **Step 6: 문서·문구 수정**
   - D006: 세 곳의 조사를 고친다.
   - D084: PRD:45의 "Delete로 삭제하고"는 "Delete로 제거하고"로, "페이지 추가·복제·삭제"는 "페이지 추가·복제·제거"로 바꾼다. 같은 문장의 "한 번에 이동·복사·삭제"(객체)는 둔다.
   - D085: `ui/shell.mjs:1110` 설명을 `'선택한 객체 삭제 · 곡 순서에서는 Delete로 곡 제거 · 페이지 목록에서는 선택한 페이지 제거'`로 바꾼다. README 단축키 표에 같은 행이 있으면 같은 의미로 맞춘다.
@@ -140,12 +140,12 @@ test('공개한 릴리스를 건너뛰면 그 사실을 로그로 남긴다',asy
   - 계획 정리: 2026-12-03 계획 "미룬 항목" 절을 다음처럼 고친다.
     - 첫 문단 뒤에 "보완은 [2026-12-04 미룬 항목 보완 계획](2026-12-04-deferred-fixes.md)에서 다룬다."를 추가한다.
     - "다음 페이지 진행 표시(37 / 200)가 없다." 줄은 "다음 페이지 진행 표시(37 / 200): 이미 구현됨. `ui/shell.mjs`가 'PDF 만드는 중… N / M페이지'를 표시한다(2026-12-04 확인)."로 바꾼다.
-- [ ] **Step 7: 검증**
+- [x] **Step 7: 검증**
   - `npm test`와 `npm run lint`를 통과한다.
   - `grep -rnE "0\.0\.(1|12)으로|0\.0\.14을" docs/releases`의 결과가 0건이어야 한다.
   - `grep -n "Delete로 삭제" docs/PRD.md`의 결과가 0건이어야 한다.
   - 단축키 창 문구를 단언하는 GUI 스크립트가 있으면(`git grep "곡 순서에서는 Delete" tests`) 실행한다.
-- [ ] **Step 8: 커밋**: `docs: 릴리스 노트 조사·페이지 용어·단축키 안내 정정` 커밋과 `fix(release): 공개 릴리스 건너뜀 로그와 응답 파싱 오류 명시, 릴리스 lint 추가` 커밋으로 나눈다. 본문에 D 번호를 적는다.
+- [x] **Step 8: 커밋**: `docs: 릴리스 노트 조사·페이지 용어·단축키 안내 정정` 커밋과 `fix(release): 공개 릴리스 건너뜀 로그와 응답 파싱 오류 명시, 릴리스 lint 추가` 커밋으로 나눈다. 본문에 D 번호를 적는다.
 
 ---
 
@@ -183,7 +183,7 @@ test('공개한 릴리스를 건너뛰면 그 사실을 로그로 남긴다',asy
     - 쓰기를 promise 체인으로 직렬화한다. 임시 파일은 `file+'.'+randomUUID()+'.tmp'`다.
     - 실패해도 체인은 이어진다.
 
-- [ ] **Step 1: 실패하는 테스트 작성**(`tests/main-helpers.test.mjs`)
+- [x] **Step 1: 실패하는 테스트 작성**(`tests/main-helpers.test.mjs`)
 
 ```js
 test('safeFileName은 확장자가 붙은 Windows 예약어도 바꾼다',()=>{
@@ -224,16 +224,16 @@ test('설정 기록은 연속 호출에서 마지막 값만 남기고 임시 파
 });
 ```
 
-- [ ] **Step 2: 실패 확인**: `node --test tests/main-helpers.test.mjs`를 실행한다. 새 export가 없어 import 오류가 나고, 기존 함수의 단언이 FAIL이어야 한다.
-- [ ] **Step 3: 구현**
+- [x] **Step 2: 실패 확인**: `node --test tests/main-helpers.test.mjs`를 실행한다. 새 export가 없어 import 오류가 나고, 기존 함수의 단언이 FAIL이어야 한다.
+- [x] **Step 3: 구현**
   - 예약어 판정은 첫 `.` 앞의 줄기를 `/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])$/i`로 검사한다. 걸리면 줄기 뒤에 `_`를 붙인다.
   - 금지 문자 치환 → `Array.from` 120 코드 포인트 절단 → `[. ]+$` 제거 → 빈 문자열이면 `'ScoreFolio'` 순서로 처리한다.
   - `main.mjs`는 `locateLibrary`, `writeLibraryPointer`, `createPreferenceWriter`를 import해 쓴다. 로직을 중복시키지 않는다.
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
   - `node --test tests/main-helpers.test.mjs`가 PASS여야 한다.
   - `npm test`와 `npm run lint`를 통과한다.
   - `timeout 300 node tests/windows-flow.mjs`와 `timeout 300 node tests/windows-library-import.mjs`가 PASS여야 한다. 시작과 복원 경로 회귀를 본다.
-- [ ] **Step 5: 커밋**: `fix(main): 파일 이름 예약어·절단과 위치 파일 오류 문구 정리, 테마 기록 직렬화`. 본문에 D009, D010, D014, D015, D011, D017을 적는다.
+- [x] **Step 5: 커밋**: `fix(main): 파일 이름 예약어·절단과 위치 파일 오류 문구 정리, 테마 기록 직렬화`. 본문에 D009, D010, D014, D015, D011, D017을 적는다.
 
 ---
 
@@ -274,7 +274,7 @@ test('설정 기록은 연속 호출에서 마지막 값만 남기고 임시 파
   - `session.closing: boolean`(document-session getter): `closingDocument` 값이다.
   - `canReplace({closing=false}={}): Promise<boolean>`: `closing`이 참이고 결과가 허용이면 `setDoc(null)`을 건너뛴다.
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
 
 `tests/windows-safety.mjs`:
 
@@ -291,7 +291,7 @@ test('#modal의 늦은 close 이벤트는 새로 연 창의 close 처리를 소�
   });
   assert.deepEqual(r,{stillOpen:true,fired:1});
 }));
-test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악보집의 초안이 남지 않는다',()=>withApp(async ({app,win,button,book})=>{
+test('악보집 목록에서 삭제를 확인하면 삭제가 끝날 때까지 화면을 잠근다',()=>withApp(async ({app,win,button,book})=>{
   // 메인에서 folio:holdAsset 처리기를 300ms 늦춘다(기존 _invokeHandlers 교체 패턴).
   // 악보집을 열고(변경 없음) 삭제를 확인한 직후:
   assert.equal(await win.evaluate(()=>document.querySelector('main').inert),true);
@@ -324,11 +324,11 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
 - D089: windows-safety '버릴지 묻는 창을 닫은 직후 다시 열어도…'에서 [버리기] 클릭 전에 `assert.equal(await modal.isVisible(),true)`와 `assert.equal(await form.inputValue(),<입력값>)`을 추가한다.
 - D090: windows-safety '라이브러리 악보 편집 창은 Esc를 거듭…'과 '곡 설정 창도 초점이 body로…'에 `assert.equal(await win.evaluate(()=>!document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))),true)`를 추가한다.
 
-- [ ] **Step 2: 실패 확인**
+- [x] **Step 2: 실패 확인**
   - `timeout 300 node tests/windows-safety.mjs`에서 `onModalClose` 미정의, `inert` false, 초안 잔존으로 새 테스트가 FAIL해야 한다.
   - `timeout 300 node tests/windows-close-guard.mjs`에서 목록 표시와 안내 없음이 FAIL해야 한다. Esc 테스트는 이미 통과할 수 있다. 그것도 결과로 기록한다.
   - `timeout 300 node tests/windows-workflow-flow.mjs`에서 확인 창이 없어 FAIL해야 한다.
-- [ ] **Step 3: 구현**
+- [x] **Step 3: 구현**
   - `onModalClose`를 추가하고 D088의 7곳을 이 헬퍼로 바꾼다. `shell.mjs` `confirmWindowClose` 안에서 자신의 close를 기다리는 promise는 예외로 둔다.
   - `deleteBook`: 확인 직후 `main.inert=true`로 잠그고 `finally`에서 푼다. `holdAsset` 반복과 `deleteService`는 `session.enqueue(()=>…)` 안에서 실행한다.
   - `confirmWindowClose`: `canReplace` 호출 전에 `session.closing`이 참이면 `status('진행 중인 작업이 끝난 뒤 다시 닫으세요.')`를 보이고 `allow=false`로 둔다. 다른 경우는 `canReplace({closing:true})`를 부른다.
@@ -337,11 +337,11 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
     - message: `'입력한 버전 정보가 라이브러리에 저장되지 않습니다.'`
   - D091 주석을 "새 확인이 오면 이전 확인은 그때까지의 선택(accepted)으로 끝낸다"로 고친다.
   - DESIGN.md:39 마지막 문장을 "여러 필드를 입력하는 창(곡 설정·버전 설정·악보 편집)에서 입력을 버리는 취소·Esc·창 닫기는 [계속 편집] [버리기]로 한 번 더 확인한다. 이름 하나만 입력하는 창은 바로 닫는다."로 바꾼다.
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
   - windows-safety, windows-close-guard, windows-workflow-flow, windows-workflow-dialogs, windows-songbooks, windows-gui를 각각 포그라운드에서 실행해 PASS를 확인한다. windows-safety와 windows-close-guard는 **3회 연속** 통과해야 한다.
   - `npm test`와 `npm run lint`를 통과한다.
   - `git grep -n "addEventListener('close'" ui/`로 남은 `#modal` once 리스너가 `confirmWindowClose`의 한 곳뿐인지 확인한다.
-- [ ] **Step 5: 커밋**
+- [x] **Step 5: 커밋**
   - `fix(ui): 늦은 대화상자 close 이벤트와 악보집 삭제 중 편집 경쟁 차단`(D088, D097, D020, D021, D091, D089, D090, D093)
   - `feat(library): 버전 설정 입력을 버리기 전에 확인`(D096)
   - 두 커밋으로 나눈다.
@@ -375,7 +375,7 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
   - 진행 문구 갱신: `done===total`이거나 마지막 갱신에서 1000ms가 지났을 때만 `#status`를 바꾼다. 상수는 `progressIntervalMs=1000`이다.
   - 확인 창 본문 `<p id="confirm-message">`를 `aria-describedby="confirm-message"`로 연결한다.
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
 
 `tests/windows-safety.mjs`:
 - '진행 이벤트가 몰려도 상태 문구는 1초에 한 번만 바뀌고 마지막 값을 보인다'
@@ -411,8 +411,8 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
 `tests/windows-library-import.mjs`:
 - 기존 복원 시나리오의 상태 단언을 `'검증된 라이브러리로 전환했습니다. 이전 라이브러리 파일은 그대로 남아 있습니다.'`로 바꾼다.
 
-- [ ] **Step 2: 실패 확인**: 위 스크립트를 각각 `timeout 300 node …`로 실행해 새 단언이 FAIL인지 확인한다. 결과를 진행 기록에 남긴다.
-- [ ] **Step 3: 구현**
+- [x] **Step 2: 실패 확인**: 위 스크립트를 각각 `timeout 300 node …`로 실행해 새 단언이 FAIL인지 확인한다. 결과를 진행 기록에 남긴다.
+- [x] **Step 3: 구현**
   - D032·D035: 위 Interfaces대로 한다.
   - D069: `confirmDialog`가 본문 `<p>`에 `id='confirm-message'`를 주고, `confirmElement`가 `aria-describedby`를 설정한다.
   - D070: `ui/index.html:93`의 `aria-controls="context-menu"`를 지운다.
@@ -424,10 +424,10 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
   - D049: 글자가 `/[\p{White_Space}\p{Cf}]/u`에 맞으면 칩 텍스트는 `'␣'`, `aria-label`은 `'보이지 않는 문자 '+code`로 한다.
   - D067: `noticeUndo`의 제외 조건을 `target?.closest('#editor,#editor-options,#editor-view-controls')`로 바꾼다.
   - D108: 복원 완료 문구를 위 테스트 문구로 바꾼다.
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
   - 변경한 스크립트와 windows-ux-redesign, windows-viewport를 포그라운드에서 실행해 PASS를 확인한다.
   - `npm test`(editor-ui 포함)와 `npm run lint`를 통과한다.
-- [ ] **Step 5: 커밋**
+- [x] **Step 5: 커밋**
   - `fix(ui): 진행 낭독 간격과 작업 중 진행 표시 유지, 확인 창 설명 연결`(D032, D035, D069, D070, D067, D108)
   - `style(ui): 강제 색 hover 링·어두운 그림자·저장 중 버튼 흐림·보이지 않는 글자 칩`(D045, D082, D078, D049)
   - 두 커밋으로 나눈다.
@@ -460,7 +460,7 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
   - 그다음 `prepareSelectionMove([...page.items,...copies], copyIds, {x:0,y:0}, measureMarkText).apply({x:9*n,y:9*n})`로 여백 안까지만 옮긴다.
   - `n`은 같은 페이지에서 붙여넣은 횟수다. `clipboard.pastePage!==page.id`이면 1부터 다시 센다.
 
-- [ ] **Step 1: 실패하는 서브테스트 작성**(`tests/editor-ui.test.mjs`)
+- [x] **Step 1: 실패하는 서브테스트 작성**(`tests/editor-ui.test.mjs`)
   - '창 초점을 잃은 뒤의 방향키 이동은 새 실행 취소 단계가 된다'
     - 객체를 선택하고 `keyboard.down('ArrowRight')`를 누른다.
     - `window.dispatchEvent(new Event('blur'))`를 보낸 뒤 `keyboard.up`, 다시 `press('ArrowRight')`를 누른다.
@@ -483,20 +483,20 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
     - `getAsset` 모의: 첫 호출은 10ms 뒤 PNG, 두 번째 호출은 20ms 뒤 reject.
     - 배율이 다른 두 `renderPage`를 동시에 부른다. 모두 끝난 뒤 같은 악보를 다시 그린다.
     - `getAsset` 호출 수가 2회이고, `URL.revokeObjectURL` 스파이에 첫 href가 없는지 단언한다.
-- [ ] **Step 2: 실패 확인**
+- [x] **Step 2: 실패 확인**
   - `node --test tests/editor-ui.test.mjs`와 `node --test tests/graphics-ui.test.mjs`를 실행해 새 서브테스트가 FAIL인지 확인한다.
   - repaints 단언은 지금도 통과할 수 있다(강화 단언). 그 결과도 기록한다.
-- [ ] **Step 3: 구현**
+- [x] **Step 3: 구현**
   - D055: `window` blur 처리기와 `show()`에서 `nudge=null`로 초기화한다.
   - D056: 위 "붙여넣기 결정"대로 한다.
   - D057: `note.hidden=!page || Boolean(style && !isStroke(mode) && !multi)`.
   - D058: 섞인 값이면 `options.opacity.value=''`, `placeholder='여러 값'`. 아니면 `placeholder=''`.
   - D059: `editStyle` 다중 경로에서 바뀐 항목이 없으면 `applyItems`를 부르지 않는다.
   - D062: 오류 경로에서 `entries.get(k)===entry`일 때만 지운다.
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
   - `node --test --test-concurrency=1 tests/editor-ui.test.mjs`를 **20회 연속** 실행해 실패가 0이어야 한다(화면 맞춤 수정 때와 같은 기준).
   - `npm test`와 `npm run lint`를 통과한다.
-- [ ] **Step 5: 커밋**: `fix(editor): 방향키 묶음·붙여넣기 오프셋·다중 선택 표시 정리와 미리보기 캐시 오류 경로 수정`(D055–D059, D062, D063)
+- [x] **Step 5: 커밋**: `fix(editor): 방향키 묶음·붙여넣기 오프셋·다중 선택 표시 정리와 미리보기 캐시 오류 경로 수정`(D055–D059, D062, D063)
 
 ---
 
@@ -519,7 +519,7 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
   - 근음이 틀리면 `note()`와 같은 오류(`'조와 음이름을 확인하세요.'`)를 던진다.
   - `keyModeMismatch`와 shell이 함께 쓴다.
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
   - `tests/chords.test.mjs` 'isMinorKey는 공백을 무시하고 m으로 끝나는 키를 단조로 본다'
     - `assert.equal(isMinorKey(' Am '),true)`, `assert.equal(isMinorKey('C'),false)`
     - `assert.throws(()=>isMinorKey('H'),{message:'조와 음이름을 확인하세요.'})`
@@ -530,8 +530,8 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
     - 'F2로 곡명을 고치는 중 다른 곡 행을 누르면 이름을 적용하고 누른 행을 선택한다'
       - 1번 행에서 F2를 누르고 이름을 바꾼 뒤 2번 행을 클릭한다.
       - 1번 행 이름이 바뀌고, 2번 행이 선택(`aria-selected="true"` 또는 기존 선택 표시)되고, 초점이 2번 행에 있는지 단언한다.
-- [ ] **Step 2: 실패 확인**: `node --test tests/chords.test.mjs`와 `timeout 300 node tests/windows-workflow-flow.mjs`의 새 테스트가 FAIL이어야 한다.
-- [ ] **Step 3: 구현**
+- [x] **Step 2: 실패 확인**: `node --test tests/chords.test.mjs`와 `timeout 300 node tests/windows-workflow-flow.mjs`의 새 테스트가 FAIL이어야 한다.
+- [x] **Step 3: 구현**
   - `isMinorKey`를 export하고 `keyModeMismatch`가 쓰게 한다.
   - shell의 `minor`를 지우고 `isMinorKey`를 쓴다.
   - 계산기 `show()`
@@ -539,11 +539,11 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
     - 키 해석 오류는 지금처럼 메시지로 보인다.
     - 결과와 복사는 코드가 있을 때만 채운다.
   - F2 blur 적용은 목록 전체를 다시 그리지 않고 해당 행 라벨만 갱신한다. 그게 어렵다면 적용을 `setTimeout(…,0)`으로 미뤄 click이 먼저 처리되게 한다. 구현자는 고른 방식을 커밋 본문에 적는다.
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
   - 위 테스트가 PASS여야 한다.
   - `timeout 300 node tests/windows-workflow-dialogs.mjs`가 PASS여야 한다.
   - `npm test`와 `npm run lint`를 통과한다.
-- [ ] **Step 5: 커밋**: `fix(workflow): 조옮김 키 불일치 경고를 키 선택 시점에 표시하고 F2 적용 중 클릭한 행 선택`(D074, D076, D077)
+- [x] **Step 5: 커밋**: `fix(workflow): 조옮김 키 불일치 경고를 키 선택 시점에 표시하고 F2 적용 중 클릭한 행 선택`(D074, D076, D077)
 
 ---
 
@@ -565,11 +565,11 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
 - Consumes: `toScoreSpace(score, item)`(`domain/geometry.mjs`), `checkDocument(doc)`(`domain/store-document.mjs`). 시그니처는 바꾸지 않는다.
 - Produces: `validMark` 규칙 추가. `item.scoreSpace !== undefined`이면 `item.scoreSpace === true`이고 kind가 `mask`나 `highlight`여야 한다. 아니면 기존 오류 `'마킹의 종류, 좌표 또는 스타일을 확인해 주세요.'`를 던진다.
 
-- [ ] **Step 1: 저장 경로 확인**
+- [x] **Step 1: 저장 경로 확인**
   - `git grep -n scoreSpace domain ui app`을 실행한다.
   - `scoreSpace`를 쓰는 곳이 `true`만 넣고 mask·highlight에만 붙이는지 확인한다(현재 `ui/editor.mjs`의 새 마킹, `domain/editor.mjs` switchParent, `domain/geometry.mjs` toScoreSpace).
   - 다른 경로가 있으면 규칙을 바꾸기 전에 기록하고 멈춘다.
-- [ ] **Step 2: 실패하는 테스트 작성**
+- [x] **Step 2: 실패하는 테스트 작성**
   - `tests/document.test.mjs` '편집기가 만든 scoreSpace 가림·형광펜은 문서 검증을 통과한다'(Review Focus)
     - 기존 `doc` fixture에 `toScoreSpace`로 변환한 mask와 highlight를 넣는다.
     - `assert.doesNotThrow(()=>checkDocument(doc))`.
@@ -580,18 +580,18 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
     - `{kind:'highlight',parentId:score.id,anchor:{x:30,y:40},x:2,y:3,w:20,h:0,size:9}`를 `{...score,w:150,angle:90}`에서 변환한다.
     - 시작점 `(x,y)`와 끝점 `(x+w,y+h)`의 `pagePoint`가 변환 전후에 같은지(기존 `close` 헬퍼) 단언한다.
     - `converted.size===9`, `converted.scoreSpace===true`를 단언한다.
-- [ ] **Step 3: 실패 확인**
+- [x] **Step 3: 실패 확인**
   - `node --test tests/document.test.mjs`에서 'scoreSpace는 true이고…'가 FAIL이어야 한다(지금은 통과시켜 throw가 없다).
   - 나머지 두 테스트는 회귀 고정용이다. 처음부터 PASS인 것이 정상이며 그렇게 기록한다.
-- [ ] **Step 4: 구현**
+- [x] **Step 4: 구현**
   - `validMark`에 위 규칙을 넣는다.
   - `pdf.mjs` `finally`의 정리를 `asset.source.then(source => source.loadingTask.destroy()).catch(() => {})`로 바꾼다. destroy 거부를 재현할 수단이 없으므로 RED는 생략한다. 리뷰어가 코드로 확인하게 진행 기록에 적는다.
   - D050: 결정 기록의 형광펜 굵기 문단 끝에 다음 문장을 덧붙인다. "이미 비균등하게 늘어난 악보에 붙은 기존 형광펜은 scoreSpace로 변환되는 순간(회전·자르기처럼 배율을 바꾸지 않는 편집 포함) 선 굵기가 방향에 따라 달라 보일 수 있다."
-- [ ] **Step 5: 통과 확인**
+- [x] **Step 5: 통과 확인**
   - `node --test tests/document.test.mjs tests/editor.test.mjs tests/graphics.test.mjs`가 PASS여야 한다.
   - `npm test`와 `npm run lint`를 통과한다.
   - `timeout 300 node tests/windows-pages.mjs`와 `timeout 300 node tests/windows-missing-glyphs.mjs`가 PASS여야 한다.
-- [ ] **Step 6: 커밋**: `fix(document): scoreSpace 표시 검증과 PDF 정리 오류가 원래 오류를 가리지 않게 수정`(D031, D052, D053, D050)
+- [x] **Step 6: 커밋**: `fix(document): scoreSpace 표시 검증과 PDF 정리 오류가 원래 오류를 가리지 않게 수정`(D031, D052, D053, D050)
 
 ---
 
@@ -623,7 +623,7 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
     - 시간이 다 되면 `allowQuit(false)` 뒤 `fail('installUpdate','설치를 시작하지 못했습니다. 다시 시도하세요.')`.
   - 시작 오류 문구: `'화면을 표시하는 프로세스가 중단되었습니다. 앱을 다시 실행하세요.'`. 기존 `start().catch`가 `showErrorBox`로 보인다.
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
   - `tests/updates.test.mjs` '설치 프로그램이 앱을 끝내지 않으면 30초 뒤 창 닫기 확인을 되돌리고 오류를 알린다'
     - `setup`에 `allowQuit` override를 넘길 수 있게 한다.
     - `t.mock.timers.enable({apis:['setTimeout']})`.
@@ -649,18 +649,18 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
       - 픽스처 `fail-first-list.cjs`로 `ipcMain.handle`을 감싸 첫 `folio:list`만 실패시킨다.
       - `dialog.showOpenDialog`를 스텁해 [백업 파일], [빈 폴더]를 차례로 돌려준다.
       - [백업에서 복원]을 누른 뒤 '준비됨'과 저장한 악보집 열기 버튼이 보이는지 단언한다.
-- [ ] **Step 2: 실패 확인**
+- [x] **Step 2: 실패 확인**
   - `node --test tests/updates.test.mjs`에서 새 테스트가 FAIL이어야 한다.
   - `timeout 300 node tests/windows-close-guard.mjs`에서 중단 창 닫기가 3초를 넘겨 FAIL이어야 한다. 10초 테스트는 이미 통과할 수 있다(회귀 고정).
   - `timeout 300 node tests/windows-startup-load.mjs`에서 첫 로드 중단 테스트가 FAIL이어야 한다. 시작 실패 복원 테스트는 회귀 고정용이다.
-- [ ] **Step 3: 구현**
+- [x] **Step 3: 구현**
   - close 처리기에서 `quitWithoutPrompt||quitAllowed` 확인 다음에 `if(windowRef.webContents.isCrashed()){quitAllowed=true;return;}`를 넣는다. preventDefault하지 않으므로 바로 닫힌다.
   - 첫 로드: `render-process-gone`을 한 번 기다리는 promise와 `loadURL`을 `Promise.race`로 돌린다. 중단이 먼저 오면 위 시작 오류 문구로 throw한다. `finally`에서 리스너를 해제한다.
   - `installUpdate` 타이머는 Interfaces대로 둔다.
-- [ ] **Step 4: 통과 확인**
+- [x] **Step 4: 통과 확인**
   - 세 스크립트와 `timeout 300 node tests/windows-app-update.mjs`가 PASS여야 한다. windows-close-guard는 3회 연속 통과해야 한다.
   - `npm test`와 `npm run lint`를 통과한다.
-- [ ] **Step 5: 커밋**: `fix(main): 중단된 렌더러 창 즉시 닫기·첫 로드 중단 시작 오류, 업데이트 설치 무응답 복구`(D022, D040, D023, D019, D037)
+- [x] **Step 5: 커밋**: `fix(main): 중단된 렌더러 창 즉시 닫기·첫 로드 중단 시작 오류, 업데이트 설치 무응답 복구`(D022, D040, D023, D019, D037)
 
 ---
 
@@ -693,7 +693,7 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
   - D115: 메인이 `unresponsive`/`responsive`로 `rendererUnresponsive`를 추적한다. `closeRequested` 중 두 번째 `close`가 오고 `rendererUnresponsive`이면 `quitAllowed=true; destroy()`.
   - 이 코드는 업데이트·Store 분기와 무관한 창 이벤트에만 둔다.
 
-- [ ] **Step 1: 실기 진단(코드 변경 없음, scratchpad)**
+- [x] **Step 1: 실기 진단(코드 변경 없음, scratchpad)**
   - 개발 빌드를 띄우고 PowerShell P/Invoke로 창 HWND에 `WM_QUERYENDSESSION`(0x11), `WM_ENDSESSION`(0x16, wParam=1)을 보낸다.
   - 메인 로그로 다음을 기록한다.
     - Electron `query-session-end`·`session-end` 발생 여부
@@ -702,7 +702,7 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
   - 결과를 `.superpowers/sdd/2026-12-04-deferred-fixes/session-end-probe.md`에 남긴다.
   - `close`가 오지 않고 프로세스가 바로 끝나면, Step 3 설계를 "`query-session-end`에서 즉시 `folio:sessionEnding`을 보내고 `session-end`에서 최대 3000ms 동기 대기 없이 `quitAllowed=true`"로 바꾼다. 그 결정을 진행 기록에 적는다.
   - 같은 방식으로 D115 진단도 한다. 렌더러를 수신 확인 뒤 바쁜 루프로 멈췄을 때 Electron 45가 `unresponsive`를 내는지와 그 시간을 기록한다. 이벤트가 오지 않으면 D115는 "재현 수단 없음"으로 기록하고 구현에서 뺀다.
-- [ ] **Step 2: 실패하는 테스트 작성**(`tests/windows-close-guard.mjs`)
+- [x] **Step 2: 실패하는 테스트 작성**(`tests/windows-close-guard.mjs`)
   - '로그오프가 시작되면 묻지 않고 확정 전 입력을 초안으로 저장한 뒤 닫고, 다음 실행에서 복구한다'
     - 텍스트를 확정하지 않은 채(`typeText`) 메인에서 `BrowserWindow.getAllWindows()[0].emit('query-session-end',{preventDefault(){},reasons:['logoff']})` 뒤 `requestClose`를 부른다.
     - `within(exited,4000,…)`, 저장 확인 창이 한 번도 보이지 않았는지 단언한다.
@@ -713,13 +713,13 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
   - (D115, Step 1에서 재현된 경우만) '수신 확인 뒤 렌더러가 응답하지 않으면 두 번째 X로 닫는다'
     - dirty 문서에서 `requestClose`를 부르고 확인 창이 뜬 뒤 렌더러를 바쁜 루프로 멈춘다.
     - `unresponsive`를 기다린 뒤 `requestClose`를 부르고 `within(exited,3000,…)`.
-- [ ] **Step 3: 실패 확인**: `timeout 300 node tests/windows-close-guard.mjs`에서 새 테스트가 FAIL이어야 한다. 저장 확인이 떠서 닫히지 않아야 한다.
-- [ ] **Step 4: 구현**: Interfaces대로 구현한다. Step 1 결과가 다르면 진행 기록에 적은 설계대로 구현한다. 주석에 Windows 세션 종료 순서와 3초 제한의 이유를 적는다.
-- [ ] **Step 5: 통과 확인**
+- [x] **Step 3: 실패 확인**: `timeout 300 node tests/windows-close-guard.mjs`에서 새 테스트가 FAIL이어야 한다. 저장 확인이 떠서 닫히지 않아야 한다.
+- [x] **Step 4: 구현**: Interfaces대로 구현한다. Step 1 결과가 다르면 진행 기록에 적은 설계대로 구현한다. 주석에 Windows 세션 종료 순서와 3초 제한의 이유를 적는다.
+- [x] **Step 5: 통과 확인**
   - windows-close-guard를 3회 연속, windows-app-update와 windows-safety를 한 번 통과시킨다.
   - `npm test`와 `npm run lint`를 통과한다.
   - 실제 로그오프 1회 확인은 Task 11 재QA 항목으로 넘긴다.
-- [ ] **Step 6: 커밋**: `fix(main): 로그오프·종료 때 확인 없이 초안을 저장하고 닫기, 무응답 렌더러 닫기`(D026, D115)
+- [x] **Step 6: 커밋**: `fix(main): 로그오프·종료 때 확인 없이 초안을 저장하고 닫기, 무응답 렌더러 닫기`(D026, D115)
 
 ---
 
@@ -738,15 +738,15 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
 - 테스트만 바꾼다.
 - windows-flow는 `single.close()` 앞뒤와 두 번째 인스턴스 spawn·exit 시각을 `console.log('[timing] …', ms)`로 남긴다. Task 11의 D113 진단 자료로 쓴다.
 
-- [ ] **Step 1: 테스트 수정**
+- [x] **Step 1: 테스트 수정**
   - D016: `await exited`를 `Promise.race([exited, 15초 타이머])`로 바꾼다. 시간이 지나면 `second.kill()` 뒤 `throw new Error('두 번째 인스턴스가 15초 안에 끝나지 않았습니다.')`.
   - D111: windows-missing-glyphs에 두 시나리오를 추가한다.
     - 라이브러리 경로: 곡 라이브러리 → 해당 곡 → [버전 PDF]. 누락 글자 창의 `.missing-glyph-link` 개수가 0이고 위치 글이 `'2페이지 · <곡명>'`인지 단언한다.
     - 미리보기 경로: 악보집 → PDF 미리보기 → PDF 내보내기. 링크가 1개이고, 누르면 미리보기 창이 닫히고 현재 페이지 표시가 `'2 / 2페이지'`인지 단언한다.
-- [ ] **Step 2: 실행**
+- [x] **Step 2: 실행**
   - `timeout 300 node tests/windows-flow.mjs`와 `timeout 300 node tests/windows-missing-glyphs.mjs`를 각각 3회 실행해 모두 PASS인지 확인한다.
   - 회귀 고정용 테스트라 RED 단계는 없다. 대신 D111의 두 단언이 실패할 수 있는지 확인한다. `fromSongbook` 인자를 일시적으로 뒤집어 FAIL을 확인하고 원복한다. 그 사실을 진행 기록에 적는다.
-- [ ] **Step 3: 커밋**: `test(gui): 두 번째 인스턴스 대기 제한과 라이브러리·미리보기 누락 글자 경로 검증 추가`(D016, D111)
+- [x] **Step 3: 커밋**: `test(gui): 두 번째 인스턴스 대기 제한과 라이브러리·미리보기 누락 글자 경로 검증 추가`(D016, D111)
 
 ---
 
@@ -770,7 +770,7 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
 - 결과: `.superpowers/sdd/2026-12-04-deferred-fixes/flake-report.md`, `qa-report.md`
 - D012가 재현되면: Create `ui/theme-boot.js`(동기 classic 스크립트, `<head>`에서 `localStorage['scorefolio.theme']`로 `data-effective-theme` 설정), Modify `ui/index.html`, Test `tests/windows-ux-redesign.mjs`
 
-- [ ] **Step 1: D112 진단**
+- [x] **Step 1: D112 진단**
   - `node --test tests/editor-ui.test.mjs tests/songbooks-ui.test.mjs`(병렬)를 20회 실행한다.
   - `lostpointercapture` 시점에 다음을 기록한다.
     - `event.target.isConnected`
@@ -780,12 +780,12 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
   - 판정
     - 캡처 요소가 교체·제거됐으면 제품 결함이다. 끌기 중 repaint가 캡처 요소를 교체하지 않게 하는 실패 테스트와 수정을 Task 11a로 만든다.
     - 아니면 CDP 입력 간섭으로 결론을 내고 근거를 flake-report.md에 남긴다. `--test-concurrency=1`은 유지한다.
-- [ ] **Step 2: D113·D114 반복 실행**
+- [x] **Step 2: D113·D114 반복 실행**
   - Task 10의 timing 로그를 켠 상태로 windows-flow를 20회 실행한다.
   - 모든 `tests/windows-*.mjs`(헬퍼 제외)를 포그라운드 `timeout 300`으로 5회씩 반복한다.
   - 실패가 나면 이름, 메시지, 커밋, timing을 기록하고 원인을 진단한다.
   - 재현되지 않으면 "재현 안 됨(관찰 N회, 커밋 X)"으로 종결한다.
-- [ ] **Step 3: D012 재현**
+- [x] **Step 3: D012 재현**
   - 보기 > 어두운 테마로 저장한 프로필로 재실행한다.
   - CDP `Page.startScreencast`로 첫 500ms 프레임을 저장해 첫 프레임 배경의 밝기를 잰다.
   - 밝은 프레임이 있으면 다음 순서로 진행한다.
@@ -799,7 +799,7 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
   - 실제 로그오프 1회(Task 9): 편집 중 확정 전 텍스트를 두고 로그오프한다. 종료 차단 화면이 뜨지 않았는지, 재로그인·재실행 뒤 초안이 복구됐는지 기록한다.
   - 수용 기준과 화면 설계 1–9번을 밝은·어두운 테마에서 직접 확인한다.
   - `quitAndInstall` 실교체는 로컬 업데이트 서버(`dev-app-update.yml`)로 시험할 수 있을 때만 하고, 못 하면 "미검증"으로 남긴다.
-- [ ] **Step 5: 기록**
+- [x] **Step 5: 기록**
   - 2026-12-03 계획과 이 계획의 진행 기록에 다음을 적는다: 검증 커밋, 환경(Windows·Node·Electron 버전), 명령, 관찰 결과, 미검증 항목.
   - 미해결 차단 결함이 있으면 해당 완료 조건은 보류로 표시한다.
 
@@ -825,3 +825,83 @@ SKIP 47건과 FIXED 13건의 항목별 근거는 triage.md에 있다. 범위 판
   - `signExecutable` 키 유효성(dist 빌드 성공)
   - 진행 쪽수 표시
   - 편집 창 blob URL 누적(QA 확인)
+
+---
+
+## 진행 기록
+
+### 실행 요약 (2026-12-04)
+
+- 브랜치 `fix/deferred-fixes`, 기준 `ef074c8`. 작업마다 구현 서브 에이전트 하나, 구현에 참여하지 않은 리뷰어 하나를 두었다. 마지막에 브랜치 전체 리뷰(Opus)와 수정 1회, 범위 재리뷰를 거쳤다.
+- 환경: Windows 11 Pro 10.0.26300, Node 26.13.0, Electron 45.5.0, playwright-core 1.65.1. 개발 빌드(`electron .`)로 시험했다.
+- 공통 검증: 각 작업 커밋에서 `npm test`(직렬)와 `npm run lint`(오류 0)를 통과했다. 각 작업이 고친 영역의 `tests/windows-*.mjs`는 포그라운드 `timeout 300`으로 실행해 통과했다. 창 닫기 계열(`windows-close-guard`)은 3회 연속 통과했다.
+
+| 작업 | 커밋 | 리뷰 | 비고 |
+| --- | --- | --- | --- |
+| 1 문서·릴리스 스크립트 | 5ecaf8d, 9111c9c | Sonnet, 승인 | |
+| 2 메인 입출력 | 3d16553, 79fab91 | Sonnet, 수정 1회 뒤 승인 | 읽기 오류 때 위치 파일을 손상으로 개명하던 문제를 고쳤다. |
+| 3 대화상자 수명주기 | 9dee24d, e694b51, 5f4cf0d | Opus, 수정 1회 뒤 승인 | 회귀 테스트가 가드 제거를 잡도록 보강했다. |
+| 4 상태·접근성 | 08eab65, d2e1678 | Sonnet, 승인 | |
+| 5 편집기 다중 선택 | bad5967 | Sonnet, 승인 | |
+| 6 F2·조옮김 | 229c824 | Sonnet, 승인 | |
+| 7 좌표·PDF·문서 검증 | 2dc0d5d | Opus, 승인 | 앱의 모든 `scoreSpace` 쓰기 경로가 가림·형광펜에만 `true`를 쓰는 것을 확인했다. 기존 문서는 계속 열린다. |
+| 8 창 수명주기·업데이트 | 230a2d3 | Opus, 승인 | 첫 로드 중 중단은 `loadURL` 거부가 중단 알림보다 약 4ms 먼저 와서, 거부가 묻히는 경우에만 중단 알림을 최대 1초 더 기다린다. |
+| 9 로그오프·종료 | 7f54cf5 | Opus, 승인 | 아래 "Task 9 설계 변경"을 따른다. 커밋 제목의 "무응답 렌더러 닫기"(D115)는 구현하지 않았다. |
+| 10 GUI 테스트 공백 | d8ea2f7 | Sonnet, 승인 | |
+| 11 간헐 실패 진단 | 커밋 없음 | — | 아래 "Task 11 진단 결과". Step 4는 뒤로 옮겼다. |
+| 11a windows-worker 단언 | 61c5f62 | Sonnet, 승인 | Task 4의 진행 문구 1초 간격에 맞췄다(테스트만). |
+| 최종 리뷰 수정 | ff38710, 9847e13, 9267416, 3869241, 51c72b8, 8d9ecde | Sonnet 범위 재리뷰 | 아래 "최종 리뷰 반영". |
+
+### Task 9 설계 변경
+
+- 테스트가 띄운 창 HWND에만 `WM_QUERYENDSESSION`과 `WM_ENDSESSION`을 보내 실측했다.
+  - `WM_ENDSESSION`(wParam=1)을 처리하면 `close`·`before-quit`·`will-quit` 없이 31~34ms 뒤 프로세스가 끝난다.
+  - `session-end` 처리기에서 기다리면 종료가 그만큼 늦어질 뿐이고, 메인 스레드가 막혀 렌더러의 저장 요청도 처리하지 못한다.
+- 그래서 계획 Step 1의 대안 설계를 적용했다.
+  - `query-session-end`에서 막지 않고 곧바로 렌더러에 `folio:sessionEnding`을 보낸다. 렌더러는 입력을 확정하고 초안을 저장한 뒤 `sessionSaved`로 알린다.
+  - `session-end`에서는 기다리지 않고 `quitAllowed=true`만 둔다.
+  - 계획의 `close` 분기와 3000ms 대기는 넣지 않았다.
+- 로그오프 취소(`WM_ENDSESSION` wParam=0)에는 `session-end`가 오지 않음을 3회 실측했다. 취소 뒤 X가 평소처럼 저장 여부를 묻는 회귀 테스트를 `tests/windows-close-guard.mjs`에 두었다(ff38710).
+- 실측에서 초안 저장은 4~6ms에 끝났다. 두 메시지 사이 간격은 Windows가 보장하지 않으므로 실제 로그오프 1회 확인은 재QA 항목으로 남긴다.
+- D115(닫기 수신 확인 뒤 영구히 멈춘 렌더러)는 구현하지 않았다. 7가지 방법으로 40~67초씩 시도했지만 Electron 45가 `unresponsive`를 내지 않아 재현 수단이 없었다. 입력은 모두 Electron 합성 입력이었고 OS 수준 입력은 시도하지 않았다. [백로그](../../backlog.md)에 남긴다.
+
+### Task 11 진단 결과 (Step 1–3, 검증 커밋 d8ea2f7)
+
+- D112 병렬 단위 테스트의 Ctrl 선택 끌기 실패: 제품 결함이 아니다.
+  - 병렬 57회 중 3회 실패했다. 캡처 요소 교체·제거, 끌기 중 repaint, `pointercancel`, blur는 모두 없었다.
+  - 병렬로 실행되는 songbooks 창이 닫힐 때 물리 커서 위치의 실제 OS 마우스 이동이 CDP 끌기 중간에 들어왔다. 직렬 실행에서 그 이동을 한 번 넣으면 같은 값으로 3/3 실패한다.
+  - `--test-concurrency=1`을 유지한다. 병렬 songbooks-ui `dragTo` 실패(57회 중 9회)는 따로 확정하지 않았다.
+- D113 `single.close()` 4분 지연: 재현 안 됨(windows-flow 20회 모두 통과). 닫기는 79~110ms, 두 번째 인스턴스 실행부터 종료까지 139~150ms였다.
+- D114 출처 모를 간헐 실패: 재현 안 됨. GUI 135회 중 실패 25회는 모두 원인을 확인한 결정적 실패였다.
+  - windows-worker 5/5: Task 4의 진행 문구 1초 간격과 낡은 기대값(`length>=5`) 불일치. Task 11a로 고쳤다.
+  - 18:32:48에 Windows 세션 전환이 일어난 뒤 데스크톱이 1080×1920 세로 화면 하나만 남았다. 창 폭이 1064로 줄어 좁은 화면 배치가 적용되면서 폭에 의존하는 6개 스크립트(parts, safety, service-details, songbooks, ux-redesign, workflow-flow)가 20회 모두 실패했다. 같은 스크립트는 넓은 화면에서 10회 모두 통과했다.
+- D012 저장된 어두운 테마의 첫 페인트: 재현 안 됨(8회). 첫 프레임 중앙 휘도는 0.02였다. `applyStoredTheme`(약 70ms)이 첫 페인트(약 180ms)보다 먼저 실행된다. 제품 변경은 없다.
+
+### 최종 리뷰 반영
+
+- 판정은 "수정 후 병합"이었다. Critical은 없었다.
+- 반영한 것
+  - 취소된 로그오프 뒤 닫기 확인을 실측하고 회귀 테스트로 고정했다(ff38710).
+  - 설치 실패 뒤 다시 시도하면 이전 시도의 30초 타이머를 해제한다(9847e13).
+  - 매핑되지 않은 파일 오류 코드를 이해할 수 있는 문구로 감싼다. `EROFS`는 읽기 전용 위치 문구로 보인다(9267416). SQLite 오류는 라이브러리 파일 안내 문구로 보인다(8d9ecde).
+  - 버전 설정의 버리기 확인을 전용 패널에 연결했다(3869241).
+  - D097 테스트 이름을 실제로 검출하는 범위에 맞췄다(51c72b8).
+- 알려진 한계
+  - Task 9의 "저장 중 로그오프" 테스트는 `sessionSaved`를 받은 뒤에 `WM_ENDSESSION`을 보내므로 실제 경합을 재현하지 않는다. 코드상 저장 전에 초안 저장이 먼저 큐에 들어가므로 입력은 남는다.
+  - 저장이 진행되는 동안 새로 입력한 내용의 초안 저장은 진행 중인 저장 뒤에 줄을 선다. 그 사이에 로그오프가 끝나면 마지막 입력이 사라질 수 있다.
+  - [저장 안 함]을 처리하는 도중 로그오프가 오면 버린 변경이 다음 실행에서 초안으로 돌아올 수 있다. 데이터 손실은 아니다.
+  - 업데이트 설치가 성공해 앱이 끝나지 않는 경우의 재시도는 electron-updater가 무시하므로 30초 뒤 같은 오류가 반복된다. 라이브러리 동작이다.
+
+### 뒤로 옮긴 검증 (Task 11 Step 4)
+
+Store 2트랙 구현 뒤 전체 재QA에서 한 번에 한다. 그때 다음을 포함한다.
+
+- `npm test` 3회, `npm run lint`, 모든 `windows-*.mjs` 반복, `npm run dist -- --publish never`
+- 폭에 의존하는 6개 스크립트를 넓은 화면에서 5회씩
+- 실제 로그오프 1회: 확정 전 입력이 초안으로 복구되는지, 종료 차단 화면이 뜨지 않는지
+- 로그오프 취소 뒤 X가 저장 여부를 묻는지
+- 강제 색 모드의 hover·선택 링 실제 렌더
+- D037 복원 경로를 `folio:location`이나 위치 파일로 단언하는 보강
+- 곡이 있는 라이브러리의 업그레이드 보존, `quitAndInstall` 실교체(가능할 때)
+- 수용 기준과 화면 설계 1–9번, 밝은·어두운 테마
+- 원격 CI 첫 실행(원격 푸시 승인 뒤)
