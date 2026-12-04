@@ -103,6 +103,27 @@ export async function withDialogSave(panel,action) {
     if(modal.open)focused?.focus();
   }
 }
+// 여러 필드를 입력하는 창에서 입력을 바꾼 뒤 취소·Esc·창 닫기를 하면 버릴지 묻는다. 되돌린 입력은 바뀌지 않은 것으로 본다.
+// panel의 입력 요소를 모두 채운 뒤 부른다. closeGuards: 창 닫기 요청이 먼저 거치는 확인 목록.
+export function guardModalInput({panel,closeGuards,title,message}){
+  const modal=$('modal');
+  const values=()=>JSON.stringify([...panel.querySelectorAll('input,textarea,select')].map(control=>control.value));
+  const initial=values();
+  const discard=async()=>values()===initial||await confirmDialog({title,message,confirm:'버리기',cancel:'계속 편집',danger:true});
+  const cancel=async()=>{if(await discard())closeDialog();};
+  // 저장 중(panel.inert)에는 withDialogSave가 Esc를 막으므로 여기서는 묻지 않는다.
+  const cancelKey=event=>{if(values()!==initial&&!panel.inert){event.preventDefault();void cancel();}};
+  // Chromium은 거듭된 Esc에서 cancel을 막을 수 없게 보내고 바로 닫으므로 Esc 키를 먼저 막고 묻는다. 창 안에서 이미 처리한 Esc는 둔다.
+  const stopEscape=onModalEscape(cancelKey);
+  modal.addEventListener('cancel',cancelKey);
+  closeGuards.push(discard);
+  onModalClose(()=>{
+    modal.removeEventListener('cancel',cancelKey);
+    stopEscape();
+    closeGuards.splice(closeGuards.indexOf(discard),1);
+  });
+  return {cancel,discard};
+}
 export function pagePreviewKeys(box,previous,next){
   box.onkeydown=event=>{
     if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;

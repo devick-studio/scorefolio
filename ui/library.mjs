@@ -1,4 +1,4 @@
-import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status,lockCommand,createContextMenu,hideContextMenu,moreIcon,confirmDialog,onModalEscape,onModalClose,withDialogSave} from './controls.mjs';
+import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status,lockCommand,createContextMenu,hideContextMenu,moreIcon,confirmDialog,onModalEscape,onModalClose,guardModalInput,withDialogSave} from './controls.mjs';
 import {mountEditor} from './editor.mjs';
 import {enableArrowInput} from './arrow-input.mjs';
 import {assetReader,pageHeaderBottom,renderPage} from './scene.mjs';
@@ -457,9 +457,11 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
       }
       await versionSaved(saved,'update');
     }
-    const actions=row(button('취소',closeDialog),button('변경 저장',save,'primary'));
+    const actions=row(button('취소',()=>cancel()),button('변경 저장',save,'primary'));
     actions.classList.add('library-dialog-actions');
     box.append(fields.group,feedback,actions);
+    const {cancel}=guardModalInput({panel:box,closeGuards,title:'버전 설정 변경을 버릴까요?',
+      message:'입력한 버전 정보가 라이브러리에 저장되지 않습니다.'});
     fields.group.querySelector('input').focus();
   }
   async function versionBody(version) {

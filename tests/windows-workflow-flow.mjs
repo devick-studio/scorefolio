@@ -159,6 +159,41 @@ test('곡 설정은 악보집 적용이 기본이고 라이브러리 저장은 �
   assert.equal(await draft(),null,'버린 입력은 악보집에 반영하지 않습니다.');
 }));
 
+test('라이브러리 버전 설정은 입력을 바꾼 뒤 Esc나 취소를 누르면 버릴지 묻는다',()=>withApp(async ({win,button})=>{
+  const modal=win.locator('#modal');
+  const ask=win.getByRole('dialog',{name:'버전 설정 변경을 버릴까요?',exact:true});
+  const bpm=modal.getByRole('spinbutton',{name:'BPM',exact:true});
+  async function openSettings(){
+    await button('버전 작업').click();
+    await win.getByRole('menuitem',{name:'버전 설정',exact:true}).click();
+    await bpm.waitFor();
+  }
+  await button('곡 라이브러리').click();
+  await button('곡 선택 첫째 노래').click();
+  await openSettings();
+  const original=await bpm.inputValue();
+  await bpm.fill('132');
+  await bpm.press('Escape');
+  await ask.getByText('입력한 버전 정보가 라이브러리에 저장되지 않습니다.',{exact:true}).waitFor();
+  assert.deepEqual(await ask.getByRole('button').allTextContents(),['계속 편집','버리기']);
+  await ask.getByRole('button',{name:'계속 편집',exact:true}).click();
+  await ask.waitFor({state:'hidden'});
+  assert.equal(await modal.isVisible(),true);
+  assert.equal(await bpm.inputValue(),'132');
+  await modal.getByRole('button',{name:'취소',exact:true}).click();
+  await ask.getByRole('button',{name:'버리기',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+
+  // 원래 값으로 되돌린 입력은 바뀌지 않은 것으로 보고 묻지 않고 닫는다.
+  await openSettings();
+  assert.equal(await bpm.inputValue(),original,'버린 입력은 저장하지 않습니다.');
+  await bpm.fill('132');
+  await bpm.fill(original);
+  await bpm.press('Escape');
+  await modal.waitFor({state:'hidden'});
+  assert.equal(await ask.count(),0);
+}));
+
 test('곡 이름 바꾸기는 다른 곳을 누르면 적용하고 Esc만 취소한다',()=>withApp(async ({win,button,draft})=>{
   await openBook(win,button);
   const input=win.locator('#entries').getByRole('textbox',{name:'곡명',exact:true});
