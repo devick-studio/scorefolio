@@ -268,3 +268,24 @@ test('설치 프로그램이 앱을 끝내지 않으면 30초 뒤 창 닫기 확
   assert.equal(state.retryAction, 'installUpdate');
   assert.equal(state.message, '설치를 시작하지 못했습니다. 다시 시도하세요.');
 });
+
+test('설치 실패 뒤 다시 시도하면 이전 시도의 타이머가 새 시도를 일찍 끝내지 않는다', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const allowed = [];
+  const { updates, updater } = setup(t, { allowQuit: value => allowed.push(value) });
+  await updates.checkUpdate();
+  await updates.downloadUpdate();
+  assert.equal(updates.installUpdate().phase, 'installing');
+  updater.emit('error', new Error('spawn'));
+  assert.equal(updates.updateState().phase, 'error');
+  t.mock.timers.tick(10000);
+  assert.equal(updates.installUpdate().phase, 'installing');
+  assert.deepEqual(allowed, [true, false, true]);
+  // 첫 시도의 30초가 지나도 재시도는 자기 30초를 채운다.
+  t.mock.timers.tick(25000);
+  assert.equal(updates.updateState().phase, 'installing');
+  assert.deepEqual(allowed, [true, false, true]);
+  t.mock.timers.tick(5000);
+  assert.equal(updates.updateState().phase, 'error');
+  assert.deepEqual(allowed, [true, false, true, false]);
+});
