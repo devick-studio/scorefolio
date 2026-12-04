@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {copyFile,mkdtemp} from 'node:fs/promises';
+import {copyFile,mkdtemp,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {_electron as electron} from 'playwright-core';
@@ -105,6 +105,13 @@ await reloadDuringFirstLoad('(b) win.reload()',win=>win.reload().catch(()=>{}));
     await win.getByRole('button',{name:'백업에서 복원',exact:true}).click();
     await win.locator('#status').filter({hasText:'준비됨'}).waitFor();
     await win.locator('.book-results .book-open').filter({hasText:'복원 확인 악보집'}).waitFor();
+    // 복원 뒤에도 원래 위치를 계속 쓰는 회귀를 잡도록, 실제로 열린 라이브러리와 위치 파일이 목적지를 가리키는지 단언한다.
+    // 복원 파일 이름은 ScoreFolio-<uuid>.sqlite이므로 폴더와 이름 형식을 확인한다.
+    const opened=path.resolve(await win.evaluate(()=>window.folio.location()));
+    assert.equal(path.dirname(opened).toLowerCase(),path.resolve(destination).toLowerCase(),'(f) 열린 라이브러리가 복원 목적지 폴더에 있어야 합니다: '+opened);
+    assert.match(path.basename(opened),/^ScoreFolio-[0-9a-f-]+\.sqlite$/i);
+    const pointed=path.resolve(JSON.parse(await readFile(path.join(temp,'library-location.json'),'utf8')).path);
+    assert.equal(pointed.toLowerCase(),opened.toLowerCase(),'(f) 위치 파일이 열린 라이브러리를 가리켜야 합니다.');
     console.log('통과: (f) 시작 실패 화면의 백업에서 복원');
   } finally {await app.evaluate(({app:electronApp})=>electronApp.exit(0)).catch(()=>{});}
 }
