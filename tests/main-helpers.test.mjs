@@ -50,6 +50,12 @@ test('friendlyFsError는 읽기 전용과 매핑하지 않은 오류 코드도 �
   assert.equal(friendlyFsError({code:'toString'}).message,'파일을 처리하지 못했습니다. 다시 시도하세요. (toString)');
 });
 
+test('friendlyFsError는 SQLite 오류를 라이브러리 파일 안내 문구로 감싸고 code를 유지한다',()=>{
+  const sqlite=friendlyFsError(Object.assign(new Error('file is not a database'),{code:'ERR_SQLITE_ERROR'}));
+  assert.equal(sqlite.message,'라이브러리 파일을 읽지 못했습니다. 손상되었거나 ScoreFolio 라이브러리 파일이 아닙니다.');
+  assert.equal(sqlite.code,'ERR_SQLITE_ERROR');
+});
+
 test('isWebUrl은 http와 https만 허용한다',()=>{
   assert.ok(isWebUrl('https://example.org/a'));
   assert.ok(isWebUrl('http://example.org'));

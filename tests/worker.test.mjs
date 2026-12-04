@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFDocument, PDFName, rgb } from 'pdf-lib';
@@ -84,6 +84,13 @@ test('백업 워커는 VACUUM INTO 결과를 검증한 뒤 이름을 바꾼다',
   mkdirSync(destination);
   await assert.rejects(restoreFile(broken, join(destination, 'next.sqlite')), /「broken\.sqlite」 복원 실패 · 지원하는 ScoreFolio 라이브러리 형식이 아닙니다\./);
   assert.deepEqual(readdirSync(destination), []);
+  // SQLite가 아닌 파일은 SQLite 오류(ERR_SQLITE_ERROR)가 나므로 영문 날 메시지 대신 라이브러리 파일 안내를 보인다.
+  const junk = join(dir, 'junk.sqlite');
+  writeFileSync(junk, 'not a database '.repeat(20));
+  await assert.rejects(restoreFile(junk, join(destination, 'next.sqlite')),
+    { message: '「junk.sqlite」 복원 실패 · 라이브러리 파일을 읽지 못했습니다. 손상되었거나 ScoreFolio 라이브러리 파일이 아닙니다.' });
+  assert.deepEqual(readdirSync(destination), []);
+  rmSync(junk);
   rmSync(destination, { recursive: true });
 
   // 앱처럼 WAL 연결이 열려 있고 체크포인트 전 변경이 있어도 별도 읽기 연결로 최신 내용을 백업한다.

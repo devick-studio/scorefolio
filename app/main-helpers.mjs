@@ -47,7 +47,10 @@ const fsMessages={
 export function friendlyFsError(error) {
   const code=error?.code;
   if(typeof code!=='string') return error instanceof Error ? error : new Error(String(error));
-  const message=Object.hasOwn(fsMessages,code) ? fsMessages[code] : `파일을 처리하지 못했습니다. 다시 시도하세요. (${code})`;
+  // 백업·복원 워커의 node:sqlite 오류(손상 파일, SQLite가 아닌 파일)는 다시 시도해도 같으므로 파일 자체의 문제로 안내한다.
+  const message=Object.hasOwn(fsMessages,code) ? fsMessages[code] :
+    code.startsWith('ERR_SQLITE_') ? '라이브러리 파일을 읽지 못했습니다. 손상되었거나 ScoreFolio 라이브러리 파일이 아닙니다.' :
+    `파일을 처리하지 못했습니다. 다시 시도하세요. (${code})`;
   return Object.assign(new Error(message),{code});
 }
 
