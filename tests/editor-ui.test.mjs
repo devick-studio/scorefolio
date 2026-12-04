@@ -4,6 +4,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
+import { createEntry, newService } from '../domain/document.mjs';
+import { checkDocument } from '../domain/store-document.mjs';
 
 test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변환을 수행한다',{timeout:55000},async t=>{
   const dir=await mkdtemp(join(tmpdir(),'scorefolio-editor-'));
@@ -825,6 +827,31 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal(pasted.parentId,null);
       const pastedBox=await (await markNode()).locator('rect').boundingBox();
       assert.ok(Math.abs(pastedBox.width/pastedBox.height-beforeCopy.width/beforeCopy.height)<0.04);
+    });
+
+    await t.test('편집기가 그리거나 변환한 scoreSpace 가림·형광펜은 문서 검증을 통과한다',async()=>{
+      const piece={...initial.items[0],w:200,h:200};
+      // 표시 없이 저장된 기존 연결 마킹은 악보 크기 조절 직전에 scoreSpace로 바뀐다.
+      const legacy=[
+        {id:'legacy-mask',kind:'mask',parentId:piece.id,anchor:{x:85,y:90},x:0,y:0,w:10,h:5},
+        {id:'legacy-stroke',kind:'highlight',parentId:piece.id,anchor:{x:20,y:30},points:[[0,0],[10,2]],size:4},
+        {id:'legacy-segment',kind:'highlight',parentId:piece.id,anchor:{x:20,y:60},x:0,y:0,w:15,h:0,size:4},
+      ];
+      await show({...initial,id:'score-space-check',items:[piece,...legacy]});
+      await score.waitFor();
+      await viewport.press('m');
+      await drag(150,200,190,220);
+      await viewport.press('h');
+      await drag(150,260,220,265);
+      await viewport.press('v');
+      await click(260,290);
+      await drag(300,240,500,240);
+      const page=await current();
+      assert.ok(page.items[0].w>390);
+      assert.deepEqual(page.items.slice(1).map(item=>[item.kind,item.scoreSpace]),
+        [['mask',true],['highlight',true],['highlight',true],['mask',true],['highlight',true]]);
+      const entry={...createEntry('곡',piece.assetId),id:piece.entryId};
+      assert.doesNotThrow(()=>checkDocument({...newService(),entries:[entry],pages:[page]}));
     });
 
     await t.test('도장 도구의 기존 도장 클릭은 유지하고 끌면 한 단계로 이동한다',async()=>{

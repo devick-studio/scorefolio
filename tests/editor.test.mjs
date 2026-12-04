@@ -414,6 +414,18 @@ test('toScoreSpace는 페이지 위치를 보존한다',()=>{
   assert.equal(toScoreSpace(stretched,converted),converted);
 });
 
+test('toScoreSpace는 점 없이 저장된 선분형 형광펜의 페이지 위치를 보존한다',()=>{
+  const stretched={...score,w:150,angle:90};
+  const highlight={kind:'highlight',parentId:score.id,anchor:{x:30,y:40},x:2,y:3,w:20,h:0,size:9};
+  const converted=toScoreSpace(stretched,highlight);
+  assert.equal(converted.size,9);
+  assert.equal(converted.scoreSpace,true);
+  const ends=({x,y,w,h})=>[{x,y},{x:x+w,y:y+h}];
+  for (const [index,end] of ends(highlight).entries()) {
+    close(pagePoint(stretched,ends(converted)[index],converted),pagePoint(stretched,end,highlight));
+  }
+});
+
 test('연결된 텍스트는 자르기 경계로 잘리지 않는다',()=>{
   assert.equal(itemCrop(score,{kind:'text',anchor:{x:40,y:50},x:0,y:0}),null);
 });

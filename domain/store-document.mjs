@@ -25,6 +25,8 @@ function validMark(item) {
   if (item.opacity != null && !(Number.isFinite(item.opacity) && item.opacity >= 0 && item.opacity <= 1)) return false;
   if (item.color != null && !(typeof item.color === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(item.color))) return false;
   if ([item.x, item.y, item.w, item.h].some(value => value !== undefined && !Number.isFinite(value))) return false;
+  // scoreSpace는 악보의 비균등 배율을 그대로 따르므로 원본 영역을 덮는 가림·형광펜에만 허용한다.
+  if (item.scoreSpace !== undefined && !(item.scoreSpace === true && (item.kind === 'mask' || item.kind === 'highlight'))) return false;
   const positioned = Number.isFinite(item.x) && Number.isFinite(item.y);
   if (item.kind === 'part') return positioned && item.points == null && validPartText(item.text) &&
     ['outline','filled','plain'].includes(item.stampStyle) && ['letters','sections'].includes(item.notation);

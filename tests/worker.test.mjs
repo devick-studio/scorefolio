@@ -52,6 +52,24 @@ test('PDF 내보내기 워커는 같은 원본 PDF를 한 번만 연다', async 
   assert.deepEqual(progress, [1, 2, 3, 4, 5].map(done => ({ done, total: 5 })));
 });
 
+test('PDF 내보내기는 원본 문서 정리가 실패해도 결과나 원래 오류를 가리지 않는다', async () => {
+  const bytes = await annotatedPdf(2);
+  const pages = [0, 1].map(n => scene('pdf', n));
+  const getAsset = async () => ({ bytes, mime: 'application/pdf' });
+  // 실제 pdfjs 문서를 닫은 뒤 destroy를 거부시켜 정리 실패를 재현한다.
+  const opener = failPage => async data => {
+    const doc = await openSourcePdf(data), task = doc.loadingTask, destroy = task.destroy.bind(task);
+    task.destroy = async () => { await destroy(); throw new Error('정리 오류'); };
+    if (failPage) doc.getPage = async () => { throw new Error('원래 오류'); };
+    return doc;
+  };
+  for (const layout of ['single', 'spread']) {
+    await assert.rejects(exportPdf(pages, getAsset, 0, { openPdf: opener(true), layout }), { message: '원래 오류' }, layout);
+    const { bytes: out } = await exportPdf(pages, getAsset, 0, { openPdf: opener(false), layout });
+    assert.equal((await PDFDocument.load(out)).getPageCount(), layout === 'single' ? 2 : 1, layout);
+  }
+});
+
 test('백업 워커는 VACUUM INTO 결과를 검증한 뒤 이름을 바꾼다', async t => {
   const dir = folder(t);
   const broken = join(dir, 'broken.sqlite');
