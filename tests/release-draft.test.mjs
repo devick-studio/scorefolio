@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createGh,prepareDraft} from '../scripts/release-draft.mjs';
+import {createGh,prepareDraft,responseBody,runDraft} from '../scripts/release-draft.mjs';
 
 const tag='v0.2.0';
 const files=['ScoreFolio-Setup-0.2.0.exe','ScoreFolio-Setup-0.2.0.exe.blockmap','latest.yml'];
@@ -78,4 +78,17 @@ test('릴리스가 없음은 오류 문구가 아니라 HTTP 404 상태로 판�
   assert.equal(createGh(spawn(0,'HTTP/2.0 200 OK\r\nContent-Type: x\r\n\r\n'+body,''))(api),body);
   assert.throws(()=>createGh(spawn(1,'HTTP/2.0 500 Server Error\r\n\r\n{}','release not found'))(api),/release not found/);
   assert.throws(()=>createGh(spawn(1,'','연결 실패'))(api),/연결 실패/);
+});
+
+test('빈 줄로 나뉘지 않은 --include 응답은 명시적 오류로 끝난다',()=>{
+  assert.throws(()=>responseBody('HTTP/2.0 200 OK\n{"a":1}'),{message:'GitHub CLI 응답 형식을 확인할 수 없습니다.'});
+  assert.equal(responseBody('HTTP/2.0 200 OK\r\nX-A: b\r\n\r\n{"a":1}\n'),'{"a":1}');
+});
+test('공개한 릴리스를 건너뛰면 그 사실을 로그로 남긴다',async()=>{
+  const logs=[];
+  await runDraft(tag,{prepare:async()=>({skipped:true}),log:m=>logs.push(m)});
+  assert.deepEqual(logs,['이미 공개한 릴리스라 자산을 올리지 않았습니다: v0.2.0']);
+  const quiet=[];
+  await runDraft(tag,{prepare:async()=>undefined,log:m=>quiet.push(m)});
+  assert.deepEqual(quiet,[]);
 });

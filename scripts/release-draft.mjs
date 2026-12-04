@@ -3,6 +3,13 @@ import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
+// --include 출력에서 HTTP 헤더를 떼고 본문만 돌려준다. 빈 줄 구분이 없으면 본문을 짐작하지 않고 실패한다.
+export function responseBody(stdout) {
+  const boundary = stdout.search(/\r?\n\r?\n/);
+  if (boundary === -1) throw new Error('GitHub CLI 응답 형식을 확인할 수 없습니다.');
+  return stdout.slice(boundary).trim();
+}
+
 export function createGh(spawn = spawnSync) {
   return args => {
     const result = spawn('gh', args, {encoding:'utf8'});
@@ -14,7 +21,7 @@ export function createGh(spawn = spawnSync) {
       throw new Error(result.stderr.trim() || 'GitHub CLI 실행 실패');
     }
     if (!args.includes('--include')) return stdout;
-    return stdout.slice(stdout.search(/\r?\n\r?\n/)).trim();
+    return responseBody(stdout);
   };
 }
 
@@ -58,6 +65,11 @@ export async function prepareDraft(tag, command = gh, digest = artifactDigest) {
   }
 }
 
+export async function runDraft(tag, {prepare = prepareDraft, log = console.log} = {}) {
+  const result = await prepare(tag);
+  if (result?.skipped) log('이미 공개한 릴리스라 자산을 올리지 않았습니다: '+tag);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await prepareDraft(process.env.RELEASE_TAG ?? process.env.GITHUB_REF_NAME);
+  await runDraft(process.env.RELEASE_TAG ?? process.env.GITHUB_REF_NAME);
 }
