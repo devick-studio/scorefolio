@@ -42,7 +42,7 @@ async function openPdf(bytes) {
     return await task.promise;
   } catch (error) {
     await task.destroy();
-    if (error instanceof pdfjs.PasswordException) throw new Error(protectedPdfMessage);
+    if (error instanceof pdfjs.PasswordException) throw new Error(protectedPdfMessage,{cause:error});
     throw error;
   }
 }

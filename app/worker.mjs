@@ -92,7 +92,7 @@ export async function terminateWorkers() {
   await Promise.all([...workers].map(async ([worker, cleanup]) => {
     await worker.terminate();
     for (const file of cleanup) {
-      try { rmSync(file, { force: true }); } catch {}
+      try { rmSync(file, { force: true }); } catch { /* 임시 파일 정리 실패는 작업 결과에 영향이 없다 */ }
     }
   }));
 }

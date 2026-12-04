@@ -5,6 +5,8 @@ const reserved=/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
 // Windows 파일 이름 금지 문자·예약어·끝의 점/공백을 정리하고 120자로 제한한다.
 export function safeFileName(name) {
+  // 제어 문자를 파일 이름 금지 문자로 걸러내는 것이 의도이므로 규칙을 끈다.
+  // eslint-disable-next-line no-control-regex
   let safe=String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/,'').slice(0,120);
   if(reserved.test(safe)) safe+='_';
   return safe;

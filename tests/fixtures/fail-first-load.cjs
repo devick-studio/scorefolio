@@ -6,4 +6,4 @@ dialog.showErrorBox=(title,message)=>{globalThis.__errors.push(title+': '+messag
 // 시작 오류 뒤 호출되는 app.quit()으로 프로세스가 사라지면 기록을 읽을 수 없으므로 종료도 막고 호출만 기록한다.
 app.quit=()=>{globalThis.__quits=(globalThis.__quits||0)+1;};
 const handle=protocol.handle.bind(protocol);
-protocol.handle=(scheme,handler)=>handle(scheme,()=>{throw new Error('시험용 로드 실패');});
+protocol.handle=(scheme)=>handle(scheme,()=>{throw new Error('시험용 로드 실패');});

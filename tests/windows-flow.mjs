@@ -421,7 +421,7 @@ try {
 // 두 번째 실행은 기존 창을 복원·활성화하고 스스로 종료한다.
 const single=await launch(path.join(folder,'single'));
 try {
-  const win=await single.firstWindow();
+  await single.firstWindow();
   await single.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].minimize());
   assert.equal(await single.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isMinimized()),true);
   const exe=await single.evaluate(()=>process.execPath);

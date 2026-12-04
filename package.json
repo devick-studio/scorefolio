@@ -10,6 +10,7 @@
     "start": "electron .",
     "test": "node --test tests/*.test.mjs",
     "dist": "electron-builder --win nsis --x64",
+    "lint": "eslint .",
     "test:gui": "node tests/windows-flow.mjs"
   },
   "dependencies": {
@@ -20,8 +21,11 @@
     "semver": "7.7.3"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "electron": "45.5.0",
     "electron-builder": "26.18.0",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
     "js-yaml": "4.3.2",
     "playwright-core": "1.65.1"
   },

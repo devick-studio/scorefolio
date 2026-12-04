@@ -303,7 +303,8 @@ export async function exportPdf(pages, getAsset, marginMm=0, {openPdf=openSource
         // pdf-lib 1.17은 EncryptedPDFError의 프로토타입을 일반 Error로 반환한다.
         if (error.message === new EncryptedPDFError().message) {
           throw new Error(
-            '악보집에 암호화된 PDF가 있습니다. 보호 설정이 없는 원본으로 교체한 후 다시 내보내세요.'
+            '악보집에 암호화된 PDF가 있습니다. 보호 설정이 없는 원본으로 교체한 후 다시 내보내세요.',
+            { cause: error }
           );
         }
         throw error;

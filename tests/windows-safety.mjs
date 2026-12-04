@@ -471,7 +471,7 @@ test('악보집 복구 저장이 실패하면 보류를 유지하고 되돌리�
   await app.evaluate(({ipcMain})=>{
     const save=ipcMain._invokeHandlers.get('folio:saveService');
     ipcMain.removeHandler('folio:saveService');
-    ipcMain.handle('folio:saveService',(event,...args)=>{
+    ipcMain.handle('folio:saveService',()=>{
       ipcMain.removeHandler('folio:saveService');
       ipcMain.handle('folio:saveService',save);
       throw new Error('저장 공간이 부족합니다.');

@@ -1152,7 +1152,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       const darkBlue=catalog.getByRole('button',{name:'진한 파랑',exact:true});
       assert.equal(await darkBlue.evaluate(node=>document.activeElement===node),true);
       await darkBlue.press('ArrowRight');
-      const next=await picker.evaluate(node=>document.activeElement.getAttribute('aria-label'));
+      const next=await picker.evaluate(()=>document.activeElement.getAttribute('aria-label'));
       assert.notEqual(next,'진한 파랑');
       await win.keyboard.press('Escape');
       await picker.waitFor({state:'hidden'});

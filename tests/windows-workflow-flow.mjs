@@ -263,7 +263,7 @@ test('빈 페이지는 페이지 관리 창과 도구 메뉴에서 현재 페이
   assert.deepEqual(saved.pages.slice(1,3).map(page=>page.items.length),[0,0]);
 }));
 
-test('폴더 행의 더보기 버튼은 이름 변경과 삭제 메뉴를 연다',()=>withApp(async ({win,button})=>{
+test('폴더 행의 더보기 버튼은 이름 변경과 삭제 메뉴를 연다',()=>withApp(async ({win})=>{
   const folders=win.getByRole('group',{name:'폴더',exact:true});
   await folders.getByRole('button',{name:'찬양팀',exact:true}).click();
   await folders.getByRole('button',{name:'「찬양팀」 폴더 작업',exact:true}).click();
