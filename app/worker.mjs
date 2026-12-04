@@ -10,13 +10,14 @@ import { friendlyFsError } from './main-helpers.mjs';
 // 이 모듈은 메인 프로세스에서 작업을 맡기는 쪽과 워커 스레드에서 실행하는 쪽을 함께 둔다.
 
 const tasks = {
-  async exportPdf({ pages, assets, marginMm }) {
+  async exportPdf({ pages, assets, marginMm, layout }) {
     const { exportPdf } = await import('./pdf.mjs');
     const getAsset = id => {
       if (!Object.hasOwn(assets, id)) throw new Error('악보 원본을 찾을 수 없습니다.');
       return assets[id];
     };
     const { bytes, missingGlyphs } = await exportPdf(pages, getAsset, marginMm, {
+      layout,
       onProgress: progress => parentPort.postMessage({ type: 'progress', ...progress })
     });
     return { result: { bytes, missingGlyphs }, transfer: [bytes.buffer] };
@@ -102,7 +103,7 @@ function failure(file, action, error) {
   return new Error('「' + basename(file) + '」 ' + action + ' 실패 · ' + friendly.message);
 }
 
-export async function exportPdfFile(file, pages, getAsset, marginMm, onProgress) {
+export async function exportPdfFile(file, pages, getAsset, marginMm, onProgress, layout = 'single') {
   try {
     const assets = {}, transferList = [];
     for (const scene of pages) for (const item of scene.items) {
@@ -113,7 +114,7 @@ export async function exportPdfFile(file, pages, getAsset, marginMm, onProgress)
       assets[item.assetId] = { bytes: own, mime };
       transferList.push(own.buffer);
     }
-    const { bytes, missingGlyphs } = await runWorker('exportPdf', { pages, assets, marginMm }, { transferList, onProgress });
+    const { bytes, missingGlyphs } = await runWorker('exportPdf', { pages, assets, marginMm, layout }, { transferList, onProgress });
     const temp = file + '.' + randomUUID() + '.tmp';
     try {
       await writeFile(temp, bytes, { flag: 'wx' });

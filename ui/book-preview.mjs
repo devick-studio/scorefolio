@@ -1,6 +1,7 @@
 import {$,button,dialog,el,pagePreviewKeys,row,status,svg,lockCommand,withDialogSave} from './controls.mjs';
 import {dialogError} from './version-settings.mjs';
 import {renderPage} from './scene.mjs';
+import {openPdfLayoutSettings} from './pdf-layout.mjs';
 
 export async function openBookPreview({pages,index,marginMm,getAsset,onExport}){
   if(!pages.length)return status('먼저 악보를 추가하세요.');
@@ -89,7 +90,8 @@ export async function openBookPreview({pages,index,marginMm,getAsset,onExport}){
     await renderPageInStage();
   }
 
-  const tools=row(previous,counter,next,fitPage,fitWidth,send);
+  const exportSettings=button('내보내기 설정',openPdfLayoutSettings);
+  const tools=row(previous,counter,next,fitPage,fitWidth,send,exportSettings);
   tools.classList.add('book-preview-tools');
   stage.append(sheet,problem);
   viewport.append(stage);

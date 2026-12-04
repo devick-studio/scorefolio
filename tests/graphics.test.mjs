@@ -427,3 +427,82 @@ test('PDF에서 늘린 악보의 scoreSpace 가림이 원본 영역을 덮는다
     assert.deepEqual([...ctx.getImageData(250, 400, 1, 1).data].slice(0, 3), [0, 0, 0]);
   } finally {await pdf.loadingTask.destroy();}
 });
+
+test('두 쪽 모아찍기는 A4 가로 장 하나에 두 쪽을 70.71%로 배치한다', async () => {
+  const text = (str, x) => ({ kind: 'text', text: str, size: 18, x, y: 180 });
+  const pages = [
+    { entryId: 'a', items: [text('P1', 60)] },
+    { entryId: 'a', items: [text('P2', 80)] },
+    { entryId: 'b', items: [text('P3', 100)] }
+  ];
+  async function read(options, mm) {
+    const progress = [];
+    const { bytes } = await exportPdf(pages, () => {}, mm, { ...options, onProgress: p => progress.push(p) });
+    const loading = getDocument({ data: bytes });
+    const pdf = await loading.promise;
+    try {
+      const sheets = [];
+      for (let n = 1; n <= pdf.numPages; n++) {
+        const page = await pdf.getPage(n);
+        const [, , width, height] = page.view;
+        const found = {};
+        for (const item of (await page.getTextContent()).items) if (item.str) found[item.str] = item.transform;
+        sheets.push({ width, height, found });
+      }
+      return { sheets, progress };
+    } finally { await loading.destroy(); }
+  }
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.01, actual + ' != ' + expected);
+  const ratio = 595.28 / 841.89;
+  for (const mm of [0, 18]) {
+    const single = (await read({ layout: 'single' }, mm)).sheets;
+    const { sheets, progress } = await read({ layout: 'spread' }, mm);
+    assert.equal(sheets.length, 2);
+    for (const sheet of sheets) { near(sheet.width, 841.89); near(sheet.height, 595.28); }
+    const left = single[0].found.P1, right = single[1].found.P2, lone = single[2].found.P3;
+    near(sheets[0].found.P1[4], left[4] * ratio);
+    near(sheets[0].found.P1[5], left[5] * ratio);
+    near(sheets[0].found.P2[4], 420.945 + right[4] * ratio);
+    near(sheets[0].found.P2[5], right[5] * ratio);
+    near(sheets[1].found.P3[4], lone[4] * ratio);
+    assert.deepEqual(progress.at(-1), { done: 3, total: 3 });
+  }
+});
+
+test('layout을 생략하면 쪽마다 A4 세로 장을 만든다', async () => {
+  const pages = [{ entryId: 'a', items: [] }, { entryId: 'a', items: [] }, { entryId: 'b', items: [] }];
+  const pdf = await PDFDocument.load((await exportPdf(pages, () => {})).bytes);
+  assert.equal(pdf.getPageCount(), 3);
+  const { width, height } = pdf.getPage(0).getSize();
+  assert.ok(Math.abs(width - 595.28) < 0.01 && Math.abs(height - 841.89) < 0.01);
+});
+
+test('두 쪽 모드에서도 누락 글자 기록은 원래 쪽 번호를 쓴다', async () => {
+  // 장 1의 오른쪽 칸(칸 번호 1)이 원래 쪽 2다. 칸 번호를 기록하면 index 1이 되어 실패한다.
+  const pages = [
+    { entryId: 'a', items: [] },
+    { entryId: 'b', items: [] },
+    { entryId: 'b', items: [{ kind: 'text', text: '✓', size: 18, x: 40, y: 60 }] }
+  ];
+  const { missingGlyphs } = await exportPdf(pages, () => {}, 0, { layout: 'spread' });
+  assert.deepEqual(missingGlyphs, [{ char: '✓', code: 'U+2713', pages: [{ index: 2, entryId: 'b' }] }]);
+});
+
+test('두 쪽 모드에서 오른쪽 칸 쪽의 넘침은 왼쪽 칸을 침범하지 않는다', async () => {
+  const raster = createCanvas(100, 100), ink = raster.getContext('2d');
+  ink.fillStyle = 'black';
+  ink.fillRect(0, 0, 100, 100);
+  // 오른쪽 칸 쪽의 악보가 x<0까지 넘친다.
+  const wide = { ...score, x: -300, y: 100, w: 700, h: 200, nativeWidth: 100, nativeHeight: 100, crop: { x: 0, y: 0, w: 100, h: 100 } };
+  const pages = [{ entryId: 'a', items: [] }, { entryId: 'b', items: [] }, { entryId: 'b', items: [wide] }];
+  // 장 1은 [a|빈칸], 장 2가 [b1|b2]이며 넘치는 쪽 b2가 오른쪽 칸이다.
+  const { bytes } = await exportPdf(pages, async () => ({ bytes: raster.toBuffer('image/png'), mime: 'image/png' }), 0, { layout: 'spread' });
+  const pdf = await getDocument({ data: bytes }).promise;
+  try {
+    const page = await pdf.getPage(2), ctx = createCanvas(842, 596).getContext('2d');
+    await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: 1 }) }).promise;
+    const white = (x, y) => [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3).every(v => v > 250);
+    assert.ok(white(415, 100) && white(380, 100), '오른쪽 칸 내용이 왼쪽 칸으로 넘어왔다');
+    assert.ok(!white(430, 100), '오른쪽 칸에 악보가 그려지지 않았다');
+  } finally { await pdf.loadingTask.destroy(); }
+});

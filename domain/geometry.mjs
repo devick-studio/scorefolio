@@ -9,6 +9,38 @@ export function bookPageLayout(millimetres=0) {
   return {scale,x,y:A4.height*(1-scale)/2};
 }
 
+// 악보 항목이 한 곡에만 속하면 그 곡, 여러 곡(메들리)이거나 없으면 undefined다.
+function scoreOwner(page) {
+  const owners = new Set((page.items ?? []).filter(item => item.kind === 'score' && item.entryId).map(item => item.entryId));
+  return owners.size === 1 ? [...owners][0] : undefined;
+}
+
+// 두 쪽 모아찍기용 장 구성이다. 표지·공용(shared)·곡 정보 없는 쪽은 다른 쪽과 묶이지 않는 단위다.
+export function spreadSheets(pages) {
+  const units = [];
+  let last;
+  pages.forEach((page, index) => {
+    const owner = page.kind === 'cover' || page.shared
+      ? undefined
+      : page.entryId ?? scoreOwner(page);
+    if (owner !== undefined && owner === last) units.at(-1).push(index);
+    else units.push([index]);
+    last = owner;
+  });
+  const sheets = [];
+  let sheet = [];
+  for (const unit of units) {
+    // 2쪽 이상 곡은 왼쪽이 차 있으면 새 장에서 시작해 곡의 첫 쪽이 왼쪽에 놓이게 한다.
+    if (unit.length > 1 && sheet.length === 1) { sheets.push(sheet); sheet = []; }
+    for (const index of unit) {
+      sheet.push(index);
+      if (sheet.length === 2) { sheets.push(sheet); sheet = []; }
+    }
+  }
+  if (sheet.length) sheets.push(sheet);
+  return sheets;
+}
+
 export function sourceCrop(score) {
   return score.crop ?? { x: 0, y: 0, w: score.nativeWidth, h: score.nativeHeight };
 }

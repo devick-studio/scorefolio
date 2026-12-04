@@ -106,12 +106,13 @@ async function start() {
   const progress=task=>({done,total})=>{
     if(windowRef && !windowRef.isDestroyed()) windowRef.webContents.send('folio:progress',{task,done,total});
   };
-  protect('exportPdf',exclusive('exportPdf',async(pages,name,marginMm)=>{
+  protect('exportPdf',exclusive('exportPdf',async(pages,name,marginMm,layout='single')=>{
     if(!pages.length) throw new Error('내보낼 페이지를 추가하세요.');
+    if(layout!=='single'&&layout!=='spread') throw new Error('PDF 배치를 확인하세요.');
     const result=await pick('save',{defaultPath:safeFileName(name)+'.pdf',filters:[{name:'PDF',extensions:['pdf']}]});
     if(result.canceled) return false;
     ensureDifferent(result.filePath);
-    const {file,missingGlyphs}=await exportPdfFile(result.filePath,pages,id=>store.asset(id),marginMm,progress('exportPdf'));
+    const {file,missingGlyphs}=await exportPdfFile(result.filePath,pages,id=>store.asset(id),marginMm,progress('exportPdf'),layout);
     return {saved:true,file:path.basename(file),missingGlyphs};
   }));
   protect('backup',exclusive('backup',async()=>{

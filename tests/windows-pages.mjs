@@ -76,6 +76,19 @@ try {
   await command(win,'파일','PDF 내보내기');
   await win.getByRole('status').filter({hasText:'PDF 내보내기 완료'}).waitFor();
   assert.equal((await PDFDocument.load(await readFile(exportPath))).getPageCount(),5);
+  // 설정을 두 쪽씩으로 바꾸면 같은 악보집이 A4 가로 장으로 묶여 나온다.
+  await command(win,'파일','PDF 내보내기 설정');
+  const layoutDialog=win.getByRole('dialog',{name:'PDF 내보내기 설정'});
+  await layoutDialog.getByRole('radio',{name:'두 쪽씩 (A4 가로)'}).check();
+  await layoutDialog.getByRole('button',{name:'닫기',exact:true}).click();
+  const spreadPath=join(dir,'cover-book-spread.pdf');
+  await app.evaluate(({dialog},filePath)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath});},spreadPath);
+  await command(win,'파일','PDF 내보내기');
+  await win.getByRole('status').filter({hasText:'PDF 내보내기 완료'}).waitFor();
+  const spreadPdf=await PDFDocument.load(await readFile(spreadPath));
+  const firstSheet=spreadPdf.getPage(0).getSize();
+  assert.ok(firstSheet.width>firstSheet.height,'두 쪽씩 PDF의 첫 장은 가로입니다.');
+  assert.ok(spreadPdf.getPageCount()<5&&spreadPdf.getPageCount()>=3,'두 쪽씩 PDF는 쪽을 묶어 장 수가 줄어듭니다: '+spreadPdf.getPageCount());
   await pages.first().getByText(doc.title,{exact:true}).waitFor();
   await button('악보집 저장').click();
   await win.getByRole('status').filter({hasText:'악보집 저장됨'}).waitFor();

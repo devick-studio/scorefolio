@@ -18,6 +18,7 @@ import {
 import fontkit from '@pdf-lib/fontkit';
 import {
   A4, bookPageLayout,
+  spreadSheets,
   FONTS,
   HEADER_FONT,
   headerStyle,
@@ -282,7 +283,7 @@ async function paintMark(page, item, getFont, fit) {
   });
 }
 
-export async function exportPdf(pages, getAsset, marginMm=0, {openPdf=openSourcePdf, onProgress}={}) {
+export async function exportPdf(pages, getAsset, marginMm=0, {openPdf=openSourcePdf, onProgress, layout='single'}={}) {
   const {scale,x,y}=bookPageLayout(marginMm);
   if (!pages.length) throw new Error('내보낼 페이지가 없습니다.');
   const doc = await PDFDocument.create(),
@@ -343,11 +344,27 @@ export async function exportPdf(pages, getAsset, marginMm=0, {openPdf=openSource
   }
   const current = { index: 0, entryId: undefined };
   try {
-    for (const [done, scene] of pages.entries()) {
-      current.index = done;
-      current.entryId = scene.entryId ?? scene.items.find(item => item.kind === 'score' && item.entryId)?.entryId;
-      await paintPage(doc.addPage([A4.width, A4.height]), scene);
-      onProgress?.({ done: done + 1, total: pages.length });
+    if (layout === 'spread') {
+      let done = 0;
+      for (const sheet of spreadSheets(pages)) {
+        const page = doc.addPage([A4.height, A4.width]);
+        for (const [slot, index] of sheet.entries()) {
+          // 쪽 전체를 가로 장 높이에 맞춰 축소하고 칸 경계로 잘라 이웃 칸을 침범하지 않게 한다.
+          page.pushOperators(
+            pushGraphicsState(),
+            matrix(A4.width / A4.height, 0, 0, A4.width / A4.height, slot * A4.height / 2, 0),
+            rectangle(0, 0, A4.width, A4.height), clip(), endPath()
+          );
+          await paintPage(page, pages[index], index);
+          page.pushOperators(popGraphicsState());
+          onProgress?.({ done: ++done, total: pages.length });
+        }
+      }
+    } else {
+      for (const [index, scene] of pages.entries()) {
+        await paintPage(doc.addPage([A4.width, A4.height]), scene, index);
+        onProgress?.({ done: index + 1, total: pages.length });
+      }
     }
   } finally {
     for (const asset of assets.values()) if (asset.source) await asset.source.then(source => source.loadingTask.destroy(), () => {});
@@ -357,7 +374,9 @@ export async function exportPdf(pages, getAsset, marginMm=0, {openPdf=openSource
     char, code, pages: [...pages].map(([index, entryId]) => ({ index, entryId }))
   }));
   return { bytes, missingGlyphs };
-  async function paintPage(page, scene) {
+  async function paintPage(page, scene, index) {
+    current.index = index;
+    current.entryId = scene.entryId ?? scene.items.find(item => item.kind === 'score' && item.entryId)?.entryId;
     page.pushOperators(matrix(scale, 0, 0, -scale, x, A4.height-y));
     if(scale!==1)page.pushOperators(rectangle(0,0,A4.width,A4.height),clip(),endPath());
     for (const part of ['form', 'key']) {
