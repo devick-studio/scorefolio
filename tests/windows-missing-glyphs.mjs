@@ -51,5 +51,15 @@ try {
   await link.click();
   await win.waitForFunction(()=>!document.getElementById('modal').open);
   await win.waitForFunction(()=>document.getElementById('page-state').textContent.startsWith('2 / 2페이지'));
+
+  // NBSP처럼 보이지 않는 글자는 빈 칩 대신 기호와 설명을 보인다.
+  await win.evaluate(async()=>{
+    const {showMissingGlyphs}=await import('scorefolio://local/ui/missing-glyphs.mjs');
+    showMissingGlyphs({file:'x.pdf',missingGlyphs:[{char:' ',code:'U+00A0',pages:[{index:0}]}],songName:()=>'곡'});
+  });
+  const invisible=modal.locator('.missing-glyph-chip');
+  await invisible.waitFor();
+  assert.equal(await invisible.innerText(),'␣');
+  assert.equal(await invisible.getAttribute('aria-label'),'보이지 않는 문자 U+00A0');
   console.log('누락 글자 대화상자 · 글자 칩 · U+2713 · 위치 링크로 2페이지 열기 확인');
 } finally {await app.close();}

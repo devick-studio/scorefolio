@@ -1097,6 +1097,31 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       }
     });
 
+    await t.test('강제 색 모드에서는 밝은·어두운 테마 모두 색상표 hover 링이 시스템 색이다',async()=>{
+      await show({...initial,id:'tool-colors-hover'});
+      await viewport.press('h');
+      const swatch=win.getByRole('group',{name:'빠른 색상',exact:true}).getByRole('button',{name:'주황',exact:true});
+      await win.emulateMedia({forcedColors:'active'});
+      try {
+        await swatch.hover();
+        for (const theme of ['light','dark']) {
+          const ring=await swatch.locator('.color-palette__chip').evaluate((node,effectiveTheme)=>{
+            const root=document.documentElement,previous=root.dataset.effectiveTheme;
+            root.dataset.effectiveTheme=effectiveTheme;
+            const probe=document.createElement('i');
+            probe.style.color='CanvasText';
+            node.append(probe);
+            const result={shadow:getComputedStyle(node).boxShadow,text:getComputedStyle(probe).color};
+            probe.remove();
+            if (previous===undefined) delete root.dataset.effectiveTheme; else root.dataset.effectiveTheme=previous;
+            return result;
+          },theme);
+          assert.ok(ring.shadow.includes(ring.text),`강제 색 모드의 hover 링은 CanvasText입니다(${theme}). ${JSON.stringify(ring)}`);
+        }
+      } finally {
+        await win.emulateMedia({forcedColors:null});
+      }
+    });
     await t.test('색상표에서 고른 색을 키보드와 마우스로 마킹에 적용한다',async()=>{
       await show({...initial,id:'tool-colors'});
       const palette=win.getByRole('group',{name:'빠른 색상',exact:true});
