@@ -652,7 +652,7 @@ test('변경이 있는 악보집에서 악보집 작업 창을 닫자마자 복�
   assert.equal((await savedBook(win,book.id)).title,'복제 전 수정','저장 확인에서 고른 [저장]이 반영됩니다.');
 }));
 
-test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악보집의 초안이 남지 않는다',()=>withApp(async ({app,win,button,book})=>{
+test('악보집 목록에서 삭제를 확인하면 삭제가 끝날 때까지 화면을 잠근다',()=>withApp(async ({app,win,button,book})=>{
   const open=button(book.title+' 열기');
   await open.click();
   await outline(win,'곡 순서');
@@ -670,6 +670,7 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
   assert.notEqual(await savedBook(win,book.id),null,'삭제를 확인한 직후 삭제가 끝나기 전에 편집 화면을 잠급니다.');
   await undoNotice(win).getByText(/악보집을 삭제했습니다\.$/).waitFor();
   assert.equal(await savedBook(win,book.id),null);
+  // 삭제 중에 편집을 끼워 넣지 않으므로 아래 초안 단언은 최종 상태 확인일 뿐이다. 회귀 검출은 위의 inert 단언이 맡는다.
   assert.equal(await win.evaluate(()=>window.folio.loadDraft()),null);
   assert.equal(await win.evaluate(()=>document.querySelector('main').inert),false);
 }));
