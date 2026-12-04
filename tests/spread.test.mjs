@@ -31,3 +31,11 @@ test('쪽의 곡은 page.entryId, 없으면 첫 악보 항목의 entryId다', ()
   assert.deepEqual(spreadSheets([page, page]), [[0, 1]]);
   assert.deepEqual(spreadSheets([{ entryId: 'x', items: [] }, page, page]), [[0], [1, 2]]);
 });
+
+test('서로 다른 곡의 악보가 함께 있는 메들리 쪽은 shared가 없어도 혼자인 단위이고 항목 순서와 무관하다', () => {
+  const score = entryId => ({ kind: 'score', entryId });
+  const single = entryId => ({ entryId, items: [] });
+  // 한 쪽짜리 단위 셋이 차례로 칸을 채운다.
+  assert.deepEqual(spreadSheets([single('A'), { items: [score('B'), score('A')] }, single('B')]), [[0, 1], [2]]);
+  assert.deepEqual(spreadSheets([single('A'), { items: [score('A'), score('B')] }, single('B')]), [[0, 1], [2]]);
+});

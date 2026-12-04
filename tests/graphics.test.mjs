@@ -478,10 +478,31 @@ test('layout을 생략하면 쪽마다 A4 세로 장을 만든다', async () => 
 });
 
 test('두 쪽 모드에서도 누락 글자 기록은 원래 쪽 번호를 쓴다', async () => {
+  // 장 1의 오른쪽 칸(칸 번호 1)이 원래 쪽 2다. 칸 번호를 기록하면 index 1이 되어 실패한다.
   const pages = [
     { entryId: 'a', items: [] },
-    { entryId: 'a', items: [{ kind: 'text', text: '✓', size: 18, x: 40, y: 60 }] }
+    { entryId: 'b', items: [] },
+    { entryId: 'b', items: [{ kind: 'text', text: '✓', size: 18, x: 40, y: 60 }] }
   ];
   const { missingGlyphs } = await exportPdf(pages, () => {}, 0, { layout: 'spread' });
-  assert.deepEqual(missingGlyphs, [{ char: '✓', code: 'U+2713', pages: [{ index: 1, entryId: 'a' }] }]);
+  assert.deepEqual(missingGlyphs, [{ char: '✓', code: 'U+2713', pages: [{ index: 2, entryId: 'b' }] }]);
+});
+
+test('두 쪽 모드에서 오른쪽 칸 쪽의 넘침은 왼쪽 칸을 침범하지 않는다', async () => {
+  const raster = createCanvas(100, 100), ink = raster.getContext('2d');
+  ink.fillStyle = 'black';
+  ink.fillRect(0, 0, 100, 100);
+  // 오른쪽 칸 쪽의 악보가 x<0까지 넘친다.
+  const wide = { ...score, x: -300, y: 100, w: 700, h: 200, nativeWidth: 100, nativeHeight: 100, crop: { x: 0, y: 0, w: 100, h: 100 } };
+  const pages = [{ entryId: 'a', items: [] }, { entryId: 'b', items: [] }, { entryId: 'b', items: [wide] }];
+  // 장 1은 [a|빈칸], 장 2가 [b1|b2]이며 넘치는 쪽 b2가 오른쪽 칸이다.
+  const { bytes } = await exportPdf(pages, async () => ({ bytes: raster.toBuffer('image/png'), mime: 'image/png' }), 0, { layout: 'spread' });
+  const pdf = await getDocument({ data: bytes }).promise;
+  try {
+    const page = await pdf.getPage(2), ctx = createCanvas(842, 596).getContext('2d');
+    await page.render({ canvasContext: ctx, viewport: page.getViewport({ scale: 1 }) }).promise;
+    const white = (x, y) => [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3).every(v => v > 250);
+    assert.ok(white(415, 100) && white(380, 100), '오른쪽 칸 내용이 왼쪽 칸으로 넘어왔다');
+    assert.ok(!white(430, 100), '오른쪽 칸에 악보가 그려지지 않았다');
+  } finally { await pdf.loadingTask.destroy(); }
 });
