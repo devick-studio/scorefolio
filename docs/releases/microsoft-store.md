@@ -1,0 +1,94 @@
+# Microsoft Store 패키지
+
+Store판은 MSIX(`.appx`) 패키지다. GitHub판(NSIS 설치 파일, 앱 안 업데이트)과 한 코드로 만들고, 실행 중 `process.windowsStore`로 판을 구분한다. 결정 근거는 [Store 배포 결정](../decisions/microsoft-store-distribution.md)에 있다.
+
+## 패키지 만들기
+
+```powershell
+npm run dist:store
+```
+
+산출물은 `dist\ScoreFolio-Store-<버전>.appx`이다(예: `ScoreFolio-Store-0.2.0.appx`). 서명은 하지 않는다. 이 파일을 그대로 Store에 제출하면 Store가 다시 서명한다. GitHub판 설치 파일은 `npm run dist -- --publish never`로 따로 만든다.
+
+## 로컬 테스트
+
+서명하지 않은 패키지는 설치되지 않는다. 테스트 인증서로 서명해 설치하고, 끝나면 인증서를 반드시 정리한다. 인증서 Subject는 `package.json`의 `build.appx.publisher`(`CN=ScoreFolio Test`)와 정확히 같아야 한다.
+
+1. 자체 서명 인증서를 만든다.
+
+   ```powershell
+   New-SelfSignedCertificate -Type Custom -Subject "CN=ScoreFolio Test" -KeyUsage DigitalSignature -FriendlyName "ScoreFolio Test" -CertStoreLocation Cert:\CurrentUser\My -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3","2.5.29.19={text}")
+   ```
+
+2. `.pfx`로 내보낸다. 저장소 밖의 임시 폴더에 두고 커밋하지 않는다.
+
+   ```powershell
+   $cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ScoreFolio Test'
+   $pw = Read-Host -AsSecureString '암호'
+   Export-PfxCertificate -Cert $cert -FilePath $env:TEMP\scorefolio-test.pfx -Password $pw
+   ```
+
+3. 관리자 PowerShell에서 신뢰할 수 있는 게시자 저장소로 가져온다.
+
+   ```powershell
+   Import-PfxCertificate -FilePath $env:TEMP\scorefolio-test.pfx -CertStoreLocation Cert:\LocalMachine\TrustedPeople -Password $pw
+   ```
+
+4. 패키지에 서명한다(`signtool`은 Windows SDK에 들어 있다).
+
+   ```powershell
+   signtool sign /fd SHA256 /f <pfx> /p <암호> dist\ScoreFolio-Store-<버전>.appx
+   ```
+
+5. 설치한다.
+
+   ```powershell
+   Add-AppxPackage dist\ScoreFolio-Store-<버전>.appx
+   ```
+
+6. 제거한다.
+
+   ```powershell
+   Get-AppxPackage *ScoreFolio* | Remove-AppxPackage
+   ```
+
+7. 인증서를 정리한다. 설치한 저장소(`Cert:\LocalMachine\TrustedPeople`, Root에도 넣었다면 Root)와 `Cert:\CurrentUser\My`에서 지문으로 지운다.
+
+   ```powershell
+   $thumb = (Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ScoreFolio Test').Thumbprint
+   Remove-Item "Cert:\LocalMachine\TrustedPeople\$thumb"   # 관리자 PowerShell
+   Remove-Item "Cert:\CurrentUser\My\$thumb"
+   Get-ChildItem Cert:\LocalMachine\TrustedPeople | ? Subject -eq 'CN=ScoreFolio Test'   # 결과가 비어야 한다
+   Remove-Item $env:TEMP\scorefolio-test.pfx
+   ```
+
+테스트 전에는 실제 `%APPDATA%\ScoreFolio`와 `%USERPROFILE%\ScoreFolio`를 다른 이름으로 옮겨 두고, 끝나면 되돌린다. 개발용 `npm start`도 같은 `%USERPROFILE%\ScoreFolio`를 쓰기 때문이다.
+
+## 임시값을 바꿀 곳
+
+Partner Center 계정이 없는 동안 `package.json`의 `build.appx`에는 임시값이 들어 있다. 이름을 예약한 뒤 Partner Center의 제품 ID 화면 값으로 바꾼다.
+
+| 항목 | 임시값 | Partner Center 값 |
+| --- | --- | --- |
+| `identityName` | `ScoreFolioTest.ScoreFolio` | 패키지/ID/이름 |
+| `publisher` | `CN=ScoreFolio Test` | 패키지/ID/게시자 |
+| `publisherDisplayName` | `ScoreFolio` | 게시자 표시 이름 |
+
+`identityName`은 3~50자의 영숫자·마침표·하이픈만 쓴다. 값을 바꾸면 패키지 패밀리 이름이 달라지므로 임시값으로 설치한 앱과 다른 앱이 된다. 임시 설치본은 제거하고 새로 설치한다. 라이브러리는 `%USERPROFILE%\ScoreFolio`에 있어 그대로 남는다.
+
+## 제출 전에 다시 볼 항목
+
+- `MaxVersionTested`: 지금 매니페스트에는 `minVersion`과 같은 `10.0.18362.0`이 들어 있다. 제출 전에 의도한 값인지 확인한다. 매니페스트는 `C:\Windows\System32\tar.exe -xf dist\ScoreFolio-Store-<버전>.appx AppxManifest.xml`로 풀어 본다(Git Bash의 `tar`와 `Expand-Archive`는 `.appx`를 풀지 못한다).
+- 타일 이미지(`build/appx/`의 PNG 4종): 투명한 부분 뒤에 `backgroundColor`(`#15181C`)가 깔린다. 시작 메뉴와 Store 목록에서 보이는 모습을 눈으로 확인한다.
+- 제한 기능은 `runFullTrust` 하나다. 다른 제한 기능이 늘지 않았는지 본다.
+
+## Partner Center 제출 순서
+
+Partner Center 계정 등록과 신원 확인, 이름 예약, 제출은 사용자가 직접 한다.
+
+1. 앱 이름을 예약한다.
+2. 위 표의 값을 `package.json`에 반영한다.
+3. `npm run dist:store`로 서명 없이 빌드한다.
+4. 패키지를 올려 제출한다. 개인정보 처리방침 URL은 저장소가 공개된 뒤의 [`docs/privacy.md`](../privacy.md) 주소를 쓴다.
+
+CI에서 MSIX를 만드는 일은 Partner Center 값이 정해진 뒤 따로 정한다.

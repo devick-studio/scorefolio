@@ -10,6 +10,6 @@
 | 송폼·코드 | 예정. 송폼 복제, 파트별 코드 진행 보관 및 구간 조옮김을 다룬다. |
 | 메들리·출력 | 0.0.13에서 실제 표지 페이지를 제공한다. 후속으로 두 곡 자동 배치, 독립 메들리 라이브러리, 인도자 메모와 전용 PDF를 다룬다. |
 | 개인화·통계 | 라이트·다크 테마와 편집 패널 표시·숨김은 0.1.0에서 제공한다. 이력 통계는 예정이다. |
-| Microsoft Store 배포 | 보류(2026-12-04). 무료 조건에서 서명 경고를 없애는 방안이다. 영향과 진행 순서는 [Store 배포 검토](decisions/microsoft-store-distribution.md)에 있다. |
+| Microsoft Store 배포 | 진행(2트랙, 2026-12-04). GitHub판과 Store판을 함께 낸다. 남은 일은 Partner Center 등록, 제출, CI에서 MSIX 만들기다. 결정은 [Store 배포 결정](decisions/microsoft-store-distribution.md), 절차는 [Store 패키지](releases/microsoft-store.md)에 있다. |
 | 멈춘 화면 닫기(D115) | 재현 수단 없음(2026-12-04). 닫기 수신 확인 뒤 렌더러가 영구히 멈추면 두 번째 X가 무시되어 작업 관리자로 끝내야 한다. Electron 45가 `unresponsive`를 내지 않아 재현하지 못했다. 실제 사례가 보고되면 OS 수준 입력으로 다시 진단한다. 근거는 [미룬 항목 보완 계획](superpowers/plans/2026-12-04-deferred-fixes.md)의 진행 기록에 있다. |
 | 코드 인식·교체 | 후속 보류. [Windows 인식 실험](decisions/first-release.md)에서 위치와 코드가 모두 맞은 결과가 3/4와 2/4였다. 실제 사용 악보의 표본 및 수동 교정 시간을 확보하면 다시 평가한다. |

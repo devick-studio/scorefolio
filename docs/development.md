@@ -43,6 +43,14 @@
 | 12. 결함 수정 및 회귀 테스트 | Senior Developer · QA Engineer | 재현 절차, 수정과 회귀 테스트 결과 | `systematic-debugging`으로 원인을 확인했고 수정 후 기존 재현 절차와 관련 회귀 검증을 통과했다. 수정 범위는 필요한 독립 리뷰를 거쳤다. |
 | 13. 최종 검증 및 Windows 패키징 | Release Engineer · 메인 오케스트레이터 | 버전·빌드 식별자, Windows 패키지, 릴리스 노트, 최종 검증 기록 | 대상 Windows 환경에서 후보 패키지의 설치·실행·제거와 범위에 포함된 업그레이드·데이터 보존을 확인했다. 배포 대상에서 요구하는 서명도 검증했고 `verification-before-completion`을 적용했다. |
 
+## 개발 중 라이브러리 위치
+
+`SCOREFOLIO_DATA_DIR` 없이 `npm start`를 하면 실제 `%USERPROFILE%\ScoreFolio` 라이브러리를 쓴다. 개발 중에는 이 변수에 임시 폴더를 지정해 실제 라이브러리를 건드리지 않는다. GUI 테스트(`tests/windows-*.mjs`)는 이미 이 변수를 쓴다.
+
+```powershell
+$env:SCOREFOLIO_DATA_DIR = "$env:TEMP\scorefolio-dev"; npm start
+```
+
 ## 기록 관리
 
 - 사양과 계획은 Superpowers가 사용하는 `docs/superpowers/specs/`와 `docs/superpowers/plans/`에 둔다. 기술 결정 기록은 `docs/decisions/`에 두고 사양이나 계획에서 참조한다. 릴리스 기록은 패키지와 검증 근거를 식별할 수 있게 남긴다.
