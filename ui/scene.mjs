@@ -203,8 +203,9 @@ function preview(score, getAsset, scale) {
     }
     return result;
   }, error => {
-    entries.delete(scaledKey);
-    entries.delete(imageKey);
+    // 다른 요청이 같은 키에 등록한 성공 항목은 지우지 않는다. 지우면 blob URL을 revoke하지 못하고 잃는다.
+    if (entries.get(scaledKey) === entry) entries.delete(scaledKey);
+    if (entries.get(imageKey) === entry) entries.delete(imageKey);
     throw error;
   });
   entries.set(key, entry);

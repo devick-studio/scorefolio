@@ -277,7 +277,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       optionTitle.textContent=target?`선택 객체 · ${target}`
         :style && !multi?`도구 · ${labels[mode]}`:`선택 객체 · ${selectedIds.size}개`;
     }
-    note.hidden=!page || Boolean(style && !isStroke(mode));
+    note.hidden=!page || Boolean(style && !isStroke(mode) && !multi);
     note.textContent=mode==='crop'?'남길 범위를 드래그하세요.'
       :mode==='pan'?'종이를 드래그해 화면을 이동합니다.'
       :editingScore?'Shift를 누르고 핸들을 드래그해 자르거나 자른 영역을 복원합니다.'
@@ -302,7 +302,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     palette.update(multi && !sharedKind?'symbol':paletteKind(kind),multi && !sharedColor?'':visual.color);
     options.size.parentElement.hidden=kind==='mask' || mixed;
     options.size.value=Math.round(visual.size*markingScale(owner(mark ?? marks[0]))*100)/100;
-    options.opacity.value=Math.round(visual.opacity*100);
+    const sharedOpacity=!multi || marks.every(other=>markStyle(other).opacity===visual.opacity);
+    options.opacity.value=sharedOpacity?Math.round(visual.opacity*100):'';
+    options.opacity.placeholder=sharedOpacity?'':'여러 값';
     options.font.parentElement.hidden=kind!=='text' || mixed;
     options.font.value=fontName(style);
     if (kind==='part') {
@@ -584,6 +586,12 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     releaseSpace();
   }
 
+  // 초점을 잃으면 keyup을 받지 못하므로 방향키 이동 묶음도 끝낸다.
+  function windowBlur() {
+    cancelPan();
+    nudge=null;
+  }
+
   function applyItems(items,{record=true,message,onReplay}={}) {
     if (!page || items===page.items) return;
     if (drag?.type==='move') cancelDrag();
@@ -712,11 +720,17 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       report('가림이나 텍스트의 모양을 유지하려면 연결된 악보와 함께 복사하세요.');
       return;
     }
-    clipboard.pastes=(clipboard.pastes ?? 0)+1;
-    const copies=pasteItems(clipboard,page.items,undefined,clipboard.pastes);
+    // 붙여넣기 횟수는 페이지마다 처음부터 센다.
+    clipboard.pastes=clipboard.pastePage===page.id?(clipboard.pastes ?? 0)+1:1;
+    clipboard.pastePage=page.id;
+    const copies=pasteItems(clipboard,page.items,undefined,0);
     selectedIds=new Set(copies.filter((_,i)=>clipboard.selection.has(clipboard.items[i].id)).map(item=>item.id));
+    // 누적 오프셋도 이동과 같은 여백 제한을 받도록 사본을 제자리에 만든 뒤 옮긴다.
+    const placed=[...page.items,...copies];
+    const shift=9*clipboard.pastes;
+    const moved=prepareSelectionMove(placed,selectedIds,{x:0,y:0},measureMarkText)?.apply({x:shift,y:shift}) ?? placed;
     mode='select';
-    applyItems([...page.items,...copies],{message:'복사한 객체를 붙여넣었습니다.'});
+    applyItems(moved,{message:'복사한 객체를 붙여넣었습니다.'});
   }
 
   function selectAll() {
@@ -1014,7 +1028,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
             const next=property==='size'?value/markingScale(owner(other)):value;
             return other[property]!==next?{...other,[property]:next}:other;
           };
-          applyItems(page.items.map(other=>ids.has(other.id)?change(other):other));
+          const items=page.items.map(other=>ids.has(other.id)?change(other):other);
+          if (items.some((other,i)=>other!==page.items[i])) applyItems(items);
         }
         syncControls();
         return;
@@ -1206,7 +1221,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   viewport.addEventListener('pointermove',updatePan);
   for (const type of ['pointerup','pointercancel','lostpointercapture']) viewport.addEventListener(type,endPan);
   viewport.addEventListener('blur',releaseSpace);
-  window.addEventListener('blur',cancelPan);
+  window.addEventListener('blur',windowBlur);
   window.addEventListener('keyup',releasePanKey);
   window.addEventListener('keyup',endNudge);
   function releasePanKey(event) {
@@ -1327,6 +1342,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     }
     if (!next && !page) return;
     const same=next?.id===page?.id;
+    nudge=null;
     flush();
     if (page && (next || keepHistory)) {
       pageHistories.set(page.id,{items:page.items,history});
@@ -1376,7 +1392,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     pixelRatioQuery?.query.removeEventListener('change',pixelRatioQuery.changed);
     document.removeEventListener('pointerdown',dismissSymbols,true);
     document.removeEventListener('keydown',dismissTooltip,true);
-    window.removeEventListener('blur',cancelPan);
+    window.removeEventListener('blur',windowBlur);
     window.removeEventListener('keyup',releasePanKey);
     window.removeEventListener('keyup',endNudge);
     rendering?.abort();

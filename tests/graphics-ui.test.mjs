@@ -172,6 +172,31 @@ async function checkWindow() {
     return {calls,live:live.size,same:assetReader(api)===assetReader(api)};
   })()`);
   assert.deepEqual(reopened, { calls: 1, live: 1, same: true });
+  const partialFailure = await win.webContents.executeJavaScript(`(async()=>{
+    const {renderPage}=await import(${JSON.stringify(moduleUrl)});
+    const first=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    const second=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    const again=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=10;
+    const bytes=new Uint8Array(await (await (await fetch(canvas.toDataURL())).blob()).arrayBuffer());
+    const revoked=[],revoke=URL.revokeObjectURL.bind(URL);
+    URL.revokeObjectURL=href=>{revoked.push(href);revoke(href);};
+    let calls=0;
+    const provide=()=>{
+      const call=++calls;
+      return new Promise((resolve,reject)=>setTimeout(
+        call===1?()=>resolve({bytes,mime:'image/png'}):()=>reject(new Error('read failed')),call===1?10:20));
+    };
+    const score={id:'partial',kind:'score',assetId:'partial-asset',sourcePage:0,nativeWidth:10,nativeHeight:10,
+      x:0,y:0,w:100,h:100,angle:0,crop:{x:0,y:0,w:10,h:10}};
+    await Promise.allSettled([renderPage(first,{items:[score]},provide,{scale:1}),renderPage(second,{items:[score]},provide,{scale:4})]);
+    const href=first.querySelector('image')?.getAttribute('href');
+    await renderPage(again,{items:[score]},provide,{scale:1});
+    URL.revokeObjectURL=revoke;
+    return {calls,revoked:revoked.includes(href),href:Boolean(href)};
+  })()`);
+  assert.deepEqual(partialFailure, { calls: 2, revoked: false, href: true });
   await writeFile(join(process.env.GRAPHICS_TEST_DIR, 'ok'), 'ok');
   win.destroy();
   app.quit();

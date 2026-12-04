@@ -207,7 +207,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       const single=await burst(-100,1);
       assert.ok(Math.abs(many.width/single.width-1)<0.01,JSON.stringify({many,single,base}));
       assert.ok(many.width>base*1.1);
-      assert.ok(many.repaints<=1,'연속 휠 이벤트는 한 번만 다시 그린다 '+many.repaints);
+      assert.equal(many.repaints,1,'연속 휠 이벤트는 정확히 한 번만 다시 그린다 '+many.repaints);
     });
 
     await t.test('devicePixelRatio가 바뀌면 다시 렌더링한다',async()=>{
@@ -397,6 +397,79 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal((await itemOf('linked')).scoreSpace,true);
       assert.ok(Math.abs((moved.x-anchor.x)*3.6-10)<1e-6,'악보 배율을 거쳐 페이지에서 10pt 이동합니다.');
       assert.equal(moved.y,anchor.y);
+    });
+
+    await t.test('창 초점을 잃은 뒤의 방향키 이동은 새 실행 취소 단계가 된다',async()=>{
+      const free={id:'free',kind:'mask',parentId:null,x:250,y:180,w:30,h:20};
+      await show({...initial,id:'nudge-blur',items:[...initial.items,free]});
+      await canvas.locator('[data-id="free"]').waitFor();
+      await click(265,190);
+      const x=async()=>(await current()).items.find(item=>item.id==='free').x;
+      await win.keyboard.down('ArrowRight');
+      await win.evaluate(()=>window.dispatchEvent(new Event('blur')));
+      await win.keyboard.down('ArrowRight');
+      await win.keyboard.up('ArrowRight');
+      assert.equal(await x(),252);
+      await viewport.press('Control+z');
+      assert.equal(await x(),251);
+    });
+
+    await t.test('붙여넣기 오프셋은 여백 안에서 멈추고 다른 페이지에서는 처음부터 센다',async()=>{
+      const free={id:'free',kind:'mask',parentId:null,x:250,y:180,w:30,h:20};
+      await show({...initial,id:'paste-margin',items:[...initial.items,free]});
+      await canvas.locator('[data-id="free"]').waitFor();
+      await click(265,190);
+      await win.locator('[data-act="copy"]').click();
+      await win.evaluate(()=>{for (let i=0;i<70;i++) document.querySelector('[data-act="paste"]').click();});
+      const last=(await current()).items.at(-1);
+      assert.equal((await current()).items.length,72);
+      assert.ok(last.x+last.w<=595.28+1e-6,'붙여넣은 객체가 종이 밖으로 나가지 않는다 '+(last.x+last.w));
+      await show({...initial,id:'paste-other',items:[...initial.items,free]});
+      await win.locator('[data-act="paste"]').click();
+      const copy=(await current()).items.at(-1);
+      assert.deepEqual([copy.x,copy.y],[free.x+9,free.y+9]);
+    });
+
+    await t.test('Ctrl로 마킹 두 개를 고르면 N개 선택 안내를 보인다',async()=>{
+      const marks=[{id:'a',kind:'mask',parentId:null,x:250,y:180,w:30,h:20},{id:'b',kind:'mask',parentId:null,x:350,y:180,w:30,h:20}];
+      await show({...initial,id:'multi-note',items:[...initial.items,...marks]});
+      await canvas.locator('[data-id="b"]').waitFor();
+      await canvas.locator('[data-id="a"]').click();
+      await canvas.locator('[data-id="b"]').click({modifiers:['Control']});
+      const note=win.locator('[data-note]');
+      assert.equal(await note.isVisible(),true);
+      assert.equal((await note.textContent()).trim(),'2개 선택 · Ctrl 또는 Shift를 누른 채 클릭해 선택을 바꾸세요.');
+    });
+
+    await t.test('불투명도가 다른 마킹을 함께 고르면 빈 값으로 보이고 바꾸면 한 번에 실행 취소된다',async()=>{
+      const marks=[{id:'a',kind:'mask',parentId:null,x:250,y:180,w:30,h:20,opacity:0.4},
+        {id:'b',kind:'mask',parentId:null,x:350,y:180,w:30,h:20,opacity:0.7}];
+      const items=[...initial.items,...marks];
+      await show({...initial,id:'multi-opacity',items});
+      await canvas.locator('[data-id="b"]').waitFor();
+      await canvas.locator('[data-id="a"]').click();
+      await canvas.locator('[data-id="b"]').click({modifiers:['Control']});
+      const opacity=win.getByRole('spinbutton',{name:'불투명도 (%)',exact:true});
+      assert.equal(await opacity.inputValue(),'');
+      assert.equal(await opacity.getAttribute('placeholder'),'여러 값');
+      await opacity.fill('50');
+      await opacity.press('Tab');
+      assert.deepEqual((await current()).items.slice(1).map(item=>item.opacity),[0.5,0.5]);
+      await viewport.press('Control+z');
+      assert.deepEqual((await current()).items,items);
+    });
+
+    await t.test('값이 바뀌지 않는 다중 속성 편집은 실행 취소 기록을 남기지 않는다',async()=>{
+      const marks=[{id:'a',kind:'mask',parentId:null,x:250,y:180,w:30,h:20,opacity:1},
+        {id:'b',kind:'mask',parentId:null,x:350,y:180,w:30,h:20,opacity:1}];
+      await show({...initial,id:'multi-noop',items:[...initial.items,...marks]});
+      await canvas.locator('[data-id="b"]').waitFor();
+      await canvas.locator('[data-id="a"]').click();
+      await canvas.locator('[data-id="b"]').click({modifiers:['Control']});
+      const opacity=win.getByRole('spinbutton',{name:'불투명도 (%)',exact:true});
+      assert.equal(await opacity.inputValue(),'100');
+      await opacity.evaluate(input=>{input.value='100'; input.dispatchEvent(new Event('change',{bubbles:true}));});
+      assert.equal(await button('실행 취소').isDisabled(),true);
     });
 
     await t.test('Ctrl+A는 현재 페이지의 모든 객체를 선택한다',async()=>{
