@@ -1,5 +1,5 @@
 import {serviceDisplayName} from '../domain/document.mjs';
-import {$,el,button,row,dialog,closeDialog} from './controls.mjs';
+import {el,button,row,dialog,closeDialog,onModalClose} from './controls.mjs';
 
 // 열린 악보집의 변경 여부, 초안 자동 저장 순서, 저장과 교체 전 확인을 맡는다. 화면 갱신은 콜백으로 넘긴다.
 export function createDocumentSession({api,editor,status,onDocument,onSaveState,onBusyChange,onSaved}){
@@ -78,10 +78,11 @@ export function createDocumentSession({api,editor,status,onDocument,onSaveState,
     box.append(el('p','「'+title+'」에 저장하지 않은 변경 사항이 있습니다. 저장 안 함을 선택하면 이번 변경 사항이 사라집니다.'),actions);
     cancel.focus();
     // Esc나 창 닫기 흐름처럼 버튼 없이 닫히면 취소로 본다. 이미 고른 뒤라면 결과는 바뀌지 않는다.
-    $('modal').addEventListener('close',()=>resolveChoice('cancel'),{once:true});
+    onModalClose(()=>resolveChoice('cancel'));
     return result;
   }
-  async function canReplace(){
+  // closing: 창 닫기처럼 허용하면 화면이 곧 사라지는 경우다. 이때는 문서를 비우지 않아 닫히기 직전에 목록이 그려지지 않게 한다.
+  async function canReplace({closing=false}={}){
     if(closingDocument)return false;
     closingDocument=true;
     onBusyChange();
@@ -105,7 +106,7 @@ export function createDocumentSession({api,editor,status,onDocument,onSaveState,
           status('저장하지 않은 변경 사항을 버렸습니다.');
         }
       }
-      setDoc(null);
+      if(!closing)setDoc(null);
       return true;
     }finally{
       if(discardingDocument){
@@ -133,6 +134,7 @@ export function createDocumentSession({api,editor,status,onDocument,onSaveState,
     get doc(){return doc;},
     get dirty(){return dirty;},
     get busy(){return Boolean(saving)||closingDocument;},
+    get closing(){return closingDocument;},
     get generation(){return generation;},
     get discarding(){return discardingDocument;},
     get failedDraftRevision(){return failedDraftRevision;},

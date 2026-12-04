@@ -114,7 +114,63 @@ try {
     await requestClose(app);
     await within(session.exited,5000,'변경이 없으면 바로 종료되어야 합니다.');
   }
-  console.log('Windows 창 닫기 보호 검증 통과 · 입력 확정 후 저장 확인, 중복 요청 무시, 취소·저장·저장 안 함, 변경 없을 때 바로 종료');
+
+  session=await launch();
+  {
+    const {app,win,button,prompt,alive}=session;
+    // 렌더러의 응답만 기록하고 창은 닫지 않는다. 원래 처리기에 거절로 넘겨 다음 닫기 요청을 받을 수 있게 한다.
+    await app.evaluate(({ipcMain})=>{
+      const answer=ipcMain._invokeHandlers.get('folio:answerClose');
+      globalThis.closeAnswers=[];
+      ipcMain.removeHandler('folio:answerClose');
+      ipcMain.handle('folio:answerClose',(event,allow)=>{globalThis.closeAnswers.push(allow);return answer(event,false);});
+    });
+    const answers=()=>app.evaluate(()=>globalThis.closeAnswers);
+    async function answered(count){
+      for(let i=0;i<50&&(await answers()).length<count;i++)await win.waitForTimeout(100);
+      return answers();
+    }
+
+    // (g) 변경 없는 문서를 닫을 때 목록을 그리지 않고 허용으로 응답한다.
+    await win.locator('.book-results .book-open').first().click();
+    await win.locator('.score-editor__art').getByText(kept,{exact:true}).waitFor();
+    await requestClose(app);
+    assert.deepEqual(await answered(1),[true]);
+    assert.equal(await win.locator('#workspace').isVisible(),true,'닫기를 허용해도 편집 화면을 유지합니다.');
+    assert.equal(await win.locator('#service-home').isHidden(),true,'닫히기 직전에 악보집 목록을 그리지 않습니다.');
+
+    // (h) 저장 확인을 Esc로 닫으면 문서와 편집 가능 상태를 유지한다.
+    await typeText(win,button,dropped);
+    await requestClose(app);
+    await prompt.waitFor();
+    await win.keyboard.press('Escape');
+    await prompt.waitFor({state:'hidden'});
+    assert.deepEqual(await answered(2),[true,false]);
+    assert.equal(await win.evaluate(()=>document.querySelector('main').inert),false);
+    assert.equal(alive(),true);
+    await win.locator('.score-editor__art').getByText(dropped,{exact:true}).waitFor();
+
+    // (i) 다른 흐름이 저장 안 함을 처리하는 중의 닫기 요청은 안내를 남긴다.
+    await app.evaluate(({ipcMain})=>{
+      const discard=ipcMain._invokeHandlers.get('folio:discardDraft');
+      ipcMain.removeHandler('folio:discardDraft');
+      ipcMain.handle('folio:discardDraft',async(...args)=>{
+        await new Promise(resolve=>{globalThis.releaseDiscard=resolve;});
+        return discard(...args);
+      });
+    });
+    await button('악보집 목록으로').click();
+    await prompt.getByRole('button',{name:'저장 안 함',exact:true}).click();
+    await requestClose(app);
+    await win.locator('#status').filter({hasText:'진행 중인 작업이 끝난 뒤 다시 닫으세요.'}).waitFor();
+    assert.deepEqual(await answered(3),[true,false,false]);
+    assert.equal(alive(),true);
+    for(let i=0;i<50&&!await app.evaluate(()=>Boolean(globalThis.releaseDiscard));i++)await win.waitForTimeout(100);
+    await app.evaluate(()=>globalThis.releaseDiscard());
+    await win.locator('.book-results .book-open').first().waitFor();
+    assert.equal(alive(),true);
+  }
+  console.log('Windows 창 닫기 보호 검증 통과 · 입력 확정 후 저장 확인, 중복 요청 무시, 취소·저장·저장 안 함, 변경 없을 때 바로 종료, 목록 미표시, Esc 취소, 진행 중 닫기 안내');
 } finally {
   // 닫기 확인이 남아 app.close()가 끝나지 않을 수 있으므로 남은 프로세스는 강제로 정리한다.
   for(const child of launched)if(child.exitCode===null)spawnSync('taskkill',['/pid',String(child.pid),'/T','/F']);

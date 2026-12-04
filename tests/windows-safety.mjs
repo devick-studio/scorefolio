@@ -530,6 +530,13 @@ async function holdOnRepeatedEscape(win,modal,ask,check){
   }
 }
 
+// Chromium의 cancel 처리 규칙과 무관하게, body에 온 Esc를 문서 단계 처리기가 막고 버릴지 묻는지 직접 본다.
+async function bodyEscapeIsHandled(win,ask){
+  assert.equal(await win.evaluate(()=>!document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))),true);
+  await ask.getByRole('button',{name:'계속 편집',exact:true}).click();
+  await ask.waitFor({state:'hidden'});
+}
+
 test('라이브러리 악보 편집 창은 Esc를 거듭 눌러도 명시적으로 버리기 전에는 편집 내용을 지킨다',()=>withApp(async ({win,button})=>{
   const modal=win.locator('#modal');
   const discard=win.getByRole('dialog',{name:'변경 사항을 버릴까요?',exact:true});
@@ -539,6 +546,7 @@ test('라이브러리 악보 편집 창은 Esc를 거듭 눌러도 명시적으�
   await button('악보 편집').click();
   await form.fill('바꾼 송폼');
   await holdOnRepeatedEscape(win,modal,discard,async()=>assert.equal(await form.inputValue(),'바꾼 송폼'));
+  await bodyEscapeIsHandled(win,discard);
   await win.keyboard.press('Escape');
   await discard.getByRole('button',{name:'버리기',exact:true}).click();
   await modal.waitFor({state:'hidden'});
@@ -554,6 +562,7 @@ test('곡 설정 창도 초점이 body로 빠진 뒤 Esc를 거듭 눌러도 버
   await menuItem('곡 설정').click();
   await title.fill('바꾼 곡명');
   await holdOnRepeatedEscape(win,modal,discard,async()=>assert.equal(await title.inputValue(),'바꾼 곡명'));
+  await bodyEscapeIsHandled(win,discard);
   await win.keyboard.press('Escape');
   await discard.getByRole('button',{name:'버리기',exact:true}).click();
   await modal.waitFor({state:'hidden'});
@@ -603,6 +612,44 @@ test('버릴지 묻는 창을 닫은 직후 다시 열어도 새 확인의 [버�
     [...document.querySelectorAll('#confirm-modal button')].find(node=>node.textContent==='계속 편집').click();
     input.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
   });
+  await discard.waitFor();
+  assert.equal(await modal.isVisible(),true);
+  assert.equal(await form.inputValue(),'바꾼 송폼');
   await discard.getByRole('button',{name:'버리기',exact:true}).click();
   await modal.waitFor({state:'hidden'});
+}));
+
+test('#modal의 늦은 close 이벤트는 새로 연 창의 close 처리를 소비하지 않는다',()=>withApp(async ({win})=>{
+  const r=await win.evaluate(async()=>{
+    const c=await import('scorefolio://local/ui/controls.mjs');
+    c.dialog('A');c.closeDialog();c.dialog('B');
+    let fired=0;c.onModalClose(()=>fired++);
+    await new Promise(r=>setTimeout(r,50));
+    const stillOpen=document.getElementById('modal').open;
+    c.closeDialog();await new Promise(r=>setTimeout(r,50));
+    return {stillOpen,fired};
+  });
+  assert.deepEqual(r,{stillOpen:true,fired:1});
+}));
+
+test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악보집의 초안이 남지 않는다',()=>withApp(async ({app,win,button,book})=>{
+  const open=button(book.title+' 열기');
+  await open.click();
+  await outline(win,'곡 순서');
+  await button('악보집 목록으로').click();
+  await open.waitFor();
+  // 원본 보류를 늦춰 삭제가 진행되는 동안의 화면을 본다.
+  await app.evaluate(({ipcMain})=>{
+    const hold=ipcMain._invokeHandlers.get('folio:holdAsset');
+    ipcMain.removeHandler('folio:holdAsset');
+    ipcMain.handle('folio:holdAsset',async(...args)=>{await new Promise(resolve=>setTimeout(resolve,300));return hold(...args);});
+  });
+  await (await deleteBook(win,button,book.title)).getByRole('button',{name:'삭제',exact:true}).click();
+  // 확인 창의 close 이벤트가 비동기로 오므로 잠금을 기다리되, 삭제가 끝나기 전(저장본이 남아 있을 때)인지 함께 본다.
+  await win.waitForFunction(()=>document.querySelector('main').inert,null,{timeout:2000});
+  assert.notEqual(await savedBook(win,book.id),null,'삭제를 확인한 직후 삭제가 끝나기 전에 편집 화면을 잠급니다.');
+  await undoNotice(win).getByText(/악보집을 삭제했습니다\.$/).waitFor();
+  assert.equal(await savedBook(win,book.id),null);
+  assert.equal(await win.evaluate(()=>window.folio.loadDraft()),null);
+  assert.equal(await win.evaluate(()=>document.querySelector('main').inert),false);
 }));

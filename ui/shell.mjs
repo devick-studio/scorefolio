@@ -23,7 +23,7 @@ import {openBookPreview} from './book-preview.mjs';
 import {openPdfLayoutSettings,readPdfLayout} from './pdf-layout.mjs';
 import {showMissingGlyphs} from './missing-glyphs.mjs';
 import {$,el,button,field,row,dialog,closeDialog,tags,status,handle,isActionPending,isCommandBusy,lockCommand,setCommandBusy,
-  confirmDialog,dismissConfirmDialog,undoNotice,hasUndoNotice,runUndoNotice,dismissUndoNotice} from './controls.mjs';
+  confirmDialog,dismissConfirmDialog,onModalClose,undoNotice,hasUndoNotice,runUndoNotice,dismissUndoNotice} from './controls.mjs';
 
 const api=window.folio;
 applyStoredTheme();
@@ -411,7 +411,7 @@ function chooseSong(){
   editor.flush();
   // 곡 추가 창은 추가한 뒤에도 열려 있으므로 창을 닫을 때 마지막에 추가한 곡에 초점을 둔다.
   let last;
-  $('modal').addEventListener('close',()=>{if(last&&editingService)focusEntry(last);},{once:true});
+  onModalClose(()=>{if(last&&editingService)focusEntry(last);});
   openSongPicker({songs:catalog.songs,getAsset,onAdd:async(song,a,v)=>{last=await addVersion(song,a,v,{keepDialog:true});},onImport:()=>pickFiles(null,'song',{closeOnSuccess:true}),onBlank:addBlankSong});
 }
 function fileDestination(mode,song,point,anchor){
@@ -584,7 +584,7 @@ function newSongName(count){
   };
   name.control.oninput=()=>name.control.setCustomValidity('');
   name.control.focus();
-  return new Promise(resolve=>$('modal').addEventListener('close',()=>resolve(title),{once:true}));
+  return new Promise(resolve=>onModalClose(()=>resolve(title)));
 }
 async function movePagesToEntry(entry){
   if(entry){editSequence(()=>sequence.moveToEntry(entry));return;}
@@ -640,7 +640,7 @@ function entrySettings(){
   if(!entry)return;
   const target=doc;
   const restoreFocus=()=>{if(doc===target&&editingService)focusEntry(entry.id);};
-  $('modal').addEventListener('close',restoreFocus,{once:true});
+  onModalClose(restoreFocus);
   openEntrySettings({entry,songs:catalog.songs,closeGuards,
     onApply(patch){
       Object.assign(entry,patch);
@@ -824,9 +824,9 @@ function chooseVersion(entry){
   if(!song)return;
   const versions=arrangementsFor(song);
   if(!versions.some(group=>group.headVersionId!==entry.versionId))return;
-  $('modal').addEventListener('close',()=>{
+  onModalClose(()=>{
     if(doc===target&&editingService)focusEntry(entry.id);
-  },{once:true});
+  });
   pickEntryVersion(entry,song,versions,getAsset,async versionId=>{
     await session.flushPending();
     if(pendingEntryHold)await pendingEntryHold;
@@ -904,27 +904,35 @@ async function deleteBook(id){
     message:'곡 라이브러리의 악보는 보존됩니다. 삭제한 뒤 화면 아래쪽의 되돌리기 또는 편집 > 실행 취소(Ctrl+Z)로 복구할 수 있습니다.'}))return false;
   // 되돌리기는 저장본만 복구하므로 편집 중인 변경은 삭제 전에 저장 여부를 정한다.
   if(doc?.id===id&&session.dirty&&!await canReplace())return false;
-  editor.flush();
-  await session.flushPending();
-  const snapshot=await api.service(id);
-  if(!snapshot){await refresh();return false;}
-  const tokens=[];
+  // 삭제가 끝나기 전에 같은 악보집을 열어 편집하면 그 초안이 삭제 뒤에 남아 다음 실행에서 복구된다.
+  // 확인을 마친 뒤부터 편집 화면을 잠그고, 보류와 삭제를 초안 저장과 같은 줄에서 실행한다.
+  const main=document.querySelector('main');
+  main.inert=true;
   try{
-    for(const assetId of documentAssets(snapshot)){
-      const token='undo-book:'+id+':'+assetId;
-      await api.holdAsset(assetId,token);tokens.push(token);
+    editor.flush();
+    await session.flushPending();
+    const snapshot=await api.service(id);
+    if(!snapshot){await refresh();return false;}
+    const tokens=[];
+    try{
+      await session.enqueue(async()=>{
+        for(const assetId of documentAssets(snapshot)){
+          const token='undo-book:'+id+':'+assetId;
+          await api.holdAsset(assetId,token);tokens.push(token);
+        }
+        await api.deleteService(id);
+      });
+    }catch(error){
+      await releaseHolds(tokens).catch(()=>{});
+      throw error;
     }
-    await api.deleteService(id);
-  }catch(error){
-    await releaseHolds(tokens).catch(()=>{});
-    throw error;
-  }
-  if(doc?.id===id)setDoc(null);
-  await refresh();
-  const message='「'+targetName+'」 악보집을 삭제했습니다.';
-  undoNotice(message,()=>restoreBook(snapshot,tokens,message),{
-    onExpire:()=>releaseHolds(tokens).catch(error=>status('복구용 원본 보관 해제 실패 · '+error.message,true))});
-  return true;
+    if(doc?.id===id)setDoc(null);
+    await refresh();
+    const message='「'+targetName+'」 악보집을 삭제했습니다.';
+    undoNotice(message,()=>restoreBook(snapshot,tokens,message),{
+      onExpire:()=>releaseHolds(tokens).catch(error=>status('복구용 원본 보관 해제 실패 · '+error.message,true))});
+    return true;
+  }finally{main.inert=false;}
 }
 async function restoreBook(snapshot,tokens,message){
   try{
@@ -1050,8 +1058,15 @@ async function confirmWindowClose(){
       closeDialog();
       await closed;
     }
+    // 다른 흐름이 저장·폐기하는 중이면 그 흐름을 끊지 않고, 닫기를 거절한 이유를 알린다.
+    const busy=()=>{
+      if(session.closing)status('진행 중인 작업이 끝난 뒤 다시 닫으세요.');
+      return session.closing;
+    };
+    if(busy())return;
     await settleDocument();
-    allow=await canReplace();
+    if(busy())return;
+    allow=await canReplace({closing:true});
   }catch(error){status(error.message,true);}
   finally{api.answerClose(allow).catch(()=>{});}
 }

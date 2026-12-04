@@ -1,4 +1,4 @@
-import {$,button,dialog,el,pagePreviewKeys,row,status,svg,lockCommand,withDialogSave} from './controls.mjs';
+import {button,dialog,el,onModalClose,pagePreviewKeys,row,status,svg,lockCommand,withDialogSave} from './controls.mjs';
 import {dialogError} from './version-settings.mjs';
 import {renderPage} from './scene.mjs';
 import {openPdfLayoutSettings} from './pdf-layout.mjs';
@@ -98,11 +98,11 @@ export async function openBookPreview({pages,index,marginMm,getAsset,onExport}){
   body.append(thumbs,viewport);
   preview.append(body,tools,feedback);
   box.append(preview);
-  $('modal').addEventListener('close',()=>{
+  onModalClose(()=>{
     lifetime.abort();
     render?.abort();
     thumbnailObserver.disconnect();
-  },{once:true});
+  });
   pagePreviewKeys(box,previous,next);
   fitPage.setAttribute('aria-pressed','true');
   fitWidth.setAttribute('aria-pressed','false');

@@ -1,4 +1,4 @@
-import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status,lockCommand,createContextMenu,hideContextMenu,moreIcon,confirmDialog,onModalEscape,withDialogSave} from './controls.mjs';
+import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status,lockCommand,createContextMenu,hideContextMenu,moreIcon,confirmDialog,onModalEscape,onModalClose,withDialogSave} from './controls.mjs';
 import {mountEditor} from './editor.mjs';
 import {enableArrowInput} from './arrow-input.mjs';
 import {assetReader,pageHeaderBottom,renderPage} from './scene.mjs';
@@ -270,7 +270,7 @@ function editPages({api,song,a,source,versionSaved,closeGuards}) {
   const footer=row(navigation,hint,actions);
   footer.classList.add('library-editor-footer');
   panel.append(controls,stage,feedback,footer);box.append(panel);
-  modal.addEventListener('close',()=>{
+  onModalClose(()=>{
     modal.removeEventListener('cancel',cancelKey);
     stopEscape();
     closeGuards.splice(closeGuards.indexOf(guard),1);
@@ -278,7 +278,7 @@ function editPages({api,song,a,source,versionSaved,closeGuards}) {
     thumbnailResize.disconnect();
     renderThumbnails.abort();
     editor.destroy();modal.classList.remove('library-editor-dialog');
-  },{once:true});
+  });
   thumbnailResize.observe(thumbs);
   rebuildThumbnails();
   showPage();

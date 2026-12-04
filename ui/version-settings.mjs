@@ -1,4 +1,4 @@
-import {$,button,closeDialog,confirmDialog,dialog,el,field,onModalEscape,row,svg,withDialogSave} from './controls.mjs';
+import {$,button,closeDialog,confirmDialog,dialog,el,field,onModalClose,onModalEscape,row,svg,withDialogSave} from './controls.mjs';
 import {versionName} from './library.mjs';
 import {checkVersionFields,normalizeTitle,versionKey} from '../domain/library-metadata.mjs';
 
@@ -171,11 +171,11 @@ export function openEntrySettings({entry,songs,onApply,onSave,closeGuards=[]}) {
   const stopEscape=onModalEscape(cancelKey);
   modal.addEventListener('cancel',cancelKey);
   closeGuards.push(discard);
-  modal.addEventListener('close',()=>{
+  onModalClose(()=>{
     modal.removeEventListener('cancel',cancelKey);
     stopEscape();
     closeGuards.splice(closeGuards.indexOf(discard),1);
-  },{once:true});
+  });
   input.oninput=()=>{
     if(composing)return;
     feedback.textContent='';

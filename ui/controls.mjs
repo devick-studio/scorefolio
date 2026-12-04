@@ -63,6 +63,18 @@ export function dialog(title,{showClose=true}={}) {
   if(!$('modal').open)$('modal').showModal();
   return box;
 }
+// #modal이 닫혔을 때 handler를 한 번 부르고, 해제 함수를 돌려준다.
+// close 이벤트는 닫은 뒤 비동기로 오므로, 그사이 창이 다시 열렸으면 이전 창의 늦은 이벤트로 보고 무시한 채 다음 close를 기다린다.
+export function onModalClose(handler){
+  const modal=$('modal');
+  const close=()=>{
+    if(modal.open)return;
+    modal.removeEventListener('close',close);
+    handler();
+  };
+  modal.addEventListener('close',close);
+  return ()=>modal.removeEventListener('close',close);
+}
 // #modal이 열린 동안 Esc를 문서 단계에서 받아 handler에 넘기고, 해제 함수를 돌려준다.
 // Chromium은 사용자 활성화 없이 거듭된 Esc에서 취소할 수 없는 cancel을 보내고 바로 닫는데, 초점이 body나 방금 닫힌 확인 창에 남으면
 // #modal의 keydown으로는 그 Esc를 받지 못한다. 확인 창처럼 위에 열린 다른 대화상자의 Esc와 창 안에서 이미 처리한 Esc(페이지 번호 입력 등)는 둔다.
@@ -118,7 +130,7 @@ export function moreIcon(){
   return node;
 }
 
-// 위험 동작 확인. #modal 위에도 겹쳐 열 수 있도록 별도 dialog를 쓰고, 새 확인이 오면 이전 확인은 취소로 끝낸다.
+// 위험 동작 확인. #modal 위에도 겹쳐 열 수 있도록 별도 dialog를 쓰고, 새 확인이 오면 이전 확인은 그때까지의 선택(accepted)으로 끝낸다.
 let confirmState;
 function confirmElement(){
   let node=document.getElementById('confirm-modal');
