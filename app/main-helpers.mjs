@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import {today} from '../domain/document.mjs';
 
 export const themeModes=['system','light','dark'];
@@ -8,15 +9,20 @@ export function readTheme(file) {
   catch {return 'light';}
 }
 
-const reserved=/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+const reserved=/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])$/i;
 
-// Windows 파일 이름 금지 문자·예약어·끝의 점/공백을 정리하고 120자로 제한한다.
+// Windows 파일 이름 금지 문자·예약어·끝의 점/공백을 정리하고 120 코드 포인트로 제한한다.
 export function safeFileName(name) {
   // 제어 문자를 파일 이름 금지 문자로 걸러내는 것이 의도이므로 규칙을 끈다.
   // eslint-disable-next-line no-control-regex
-  let safe=String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/,'').slice(0,120);
-  if(reserved.test(safe)) safe+='_';
-  return safe;
+  const replaced=String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_');
+  // 서로게이트 쌍이 갈라지지 않도록 코드 포인트 단위로 자른다.
+  const safe=Array.from(replaced).slice(0,120).join('').replace(/[. ]+$/,'');
+  if(!safe) return 'ScoreFolio';
+  // 확장자가 붙어도 첫 점 앞의 줄기가 예약어면 Windows가 장치 이름으로 취급한다.
+  const dot=safe.indexOf('.');
+  const stem=dot<0 ? safe : safe.slice(0,dot);
+  return reserved.test(stem.trimEnd()) ? stem+'_'+safe.slice(stem.length) : safe;
 }
 
 // 로컬 시간대 기준 YYYY-MM-DD. 인자가 없으면 문서 모듈의 today()를 그대로 쓴다.
@@ -27,20 +33,72 @@ export function localDate(date) {
 
 export const corruptPointerMessage='라이브러리 위치 파일이 손상되었습니다.';
 
-// 포인터 파일이 없으면 null, 손상되었으면 오류를 던진다.
-export function readLibraryPointer(file) {
-  if(!fs.existsSync(file)) return null;
-  let value;
-  try {value=JSON.parse(fs.readFileSync(file,'utf8'));} catch {throw new Error(corruptPointerMessage);}
-  if(typeof value?.path!=='string' || !value.path) throw new Error(corruptPointerMessage);
-  return {path:value.path};
-}
-
 export function friendlyFsError(error) {
   if(error?.code==='EPERM' || error?.code==='EBUSY') return new Error('다른 프로그램이 파일을 사용 중입니다. 파일을 닫은 뒤 다시 시도하세요.');
   if(error?.code==='ENOSPC') return new Error('저장 공간이 부족합니다. 공간을 확보한 뒤 다시 시도하세요.');
   if(error?.code==='EACCES') return new Error('이 위치에 쓸 권한이 없습니다. 다른 위치를 선택하세요.');
   return error instanceof Error ? error : new Error(String(error));
+}
+
+// 포인터 파일이 없으면 null, 형식이 손상되었으면 손상 오류, 그 밖의 읽기 오류는 원인을 알 수 있는 오류를 던진다.
+export function readLibraryPointer(file) {
+  let text;
+  try {text=fs.readFileSync(file,'utf8');}
+  catch(e) {
+    if(e?.code==='ENOENT') return null;
+    throw friendlyFsError(e);
+  }
+  let value;
+  try {value=JSON.parse(text);} catch {throw new Error(corruptPointerMessage);}
+  if(typeof value?.path!=='string' || !value.path) throw new Error(corruptPointerMessage);
+  return {path:value.path};
+}
+
+// 임시 파일에 쓴 뒤 rename해 포인터가 반쯤 쓰인 상태로 남지 않게 한다.
+export function writeLibraryPointer(pointer,target) {
+  try {
+    fs.writeFileSync(pointer+'.tmp',JSON.stringify({path:target}),{flush:true});
+    fs.renameSync(pointer+'.tmp',pointer);
+  } catch(e) {throw friendlyFsError(e);}
+}
+
+// 위치 파일이 손상되었거나 대상 라이브러리가 없을 때 ask로 복구 방법을 고르게 한다(0 다시 시도, 1 기본 라이브러리, 2 종료). null이면 종료.
+export async function locateLibrary({pointer,fallback,ask,exists=fs.existsSync,rename=fs.renameSync,now=()=>new Date()}) {
+  for(;;) {
+    let problem;
+    try {
+      const saved=readLibraryPointer(pointer);
+      if(!saved) return fallback;
+      if(exists(saved.path)) return saved.path;
+      problem='지정한 라이브러리를 찾을 수 없습니다. 데이터 드라이브를 연결한 뒤 다시 시도하세요.';
+    } catch(e) {problem=e.message;}
+    const response=await ask(problem);
+    if(response===0) continue;
+    if(response===2) return null;
+    // 원래 위치 정보를 복구할 수 있도록 삭제하지 않고 이름만 바꿔 보존한다.
+    rename(pointer,pointer+'.broken-'+now().toISOString().replace(/[:.]/g,'-'));
+    return fallback;
+  }
+}
+
+// 호출마다 고유한 임시 파일을 쓰고 promise 체인으로 직렬화해 연속 호출에도 마지막 값이 남게 한다. 한 번 실패해도 다음 쓰기는 이어진다.
+export function createPreferenceWriter(file) {
+  let chain=Promise.resolve();
+  return mode=>{
+    const run=async()=>{
+      const temp=file+'.'+randomUUID()+'.tmp';
+      try {
+        await fs.promises.writeFile(temp,JSON.stringify({theme:mode}));
+        await fs.promises.rename(temp,file);
+      } catch(e) {
+        await fs.promises.rm(temp,{force:true}).catch(()=>{});
+        throw e;
+      }
+    };
+    const result=chain.then(run);
+    chain=result.catch(()=>{});
+    return result;
+  };
 }
 
 export function isWebUrl(text) {

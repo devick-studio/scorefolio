@@ -6,7 +6,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {Store} from '../domain/store.mjs';
 import {exclusive,exportPdfFile,backupFile,restoreFile,hasWorkers,terminateWorkers} from './worker.mjs';
 import {createUpdates} from './updates.mjs';
-import {themeModes,readTheme,safeFileName,localDate,readLibraryPointer,isWebUrl} from './main-helpers.mjs';
+import {themeModes,readTheme,safeFileName,localDate,locateLibrary,writeLibraryPointer,createPreferenceWriter,isWebUrl} from './main-helpers.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const origin='scorefolio://local';
@@ -28,25 +28,6 @@ function resetCloseRequest() {
   closeRequested=false;
 }
 const maxImportBytes=300*1024*1024;
-// 위치 파일이 손상되었거나 대상 라이브러리가 없을 때 사용자가 복구 방법을 고르게 한다. null이면 종료.
-async function locateLibrary(home,pointer) {
-  const fallback=path.join(home,'library.sqlite');
-  for(;;) {
-    let problem;
-    try {
-      const saved=readLibraryPointer(pointer);
-      if(!saved) return fallback;
-      if(fs.existsSync(saved.path)) return saved.path;
-      problem='지정한 라이브러리를 찾을 수 없습니다. 데이터 드라이브를 연결한 뒤 다시 시도하세요.';
-    } catch(e) {problem=e.message;}
-    const {response}=await dialog.showMessageBox({type:'warning',title:'ScoreFolio',message:'라이브러리를 열 수 없습니다.',detail:problem,buttons:['다시 시도','기본 라이브러리로 열기','종료'],defaultId:0,cancelId:2,noLink:true});
-    if(response===0) continue;
-    if(response===2) return null;
-    // 원래 위치 정보를 복구할 수 있도록 삭제하지 않고 이름만 바꿔 보존한다.
-    fs.renameSync(pointer,pointer+'.broken-'+new Date().toISOString().replace(/[:.]/g,'-'));
-    return fallback;
-  }
-}
 const isAppOrigin=value=>{try {const u=new URL(value);return u.protocol==='scorefolio:' && u.host==='local';} catch {return false;}};
 const allowedPermissions=['clipboard-read','clipboard-sanitized-write'];
 function protect(name,fn) {
@@ -65,7 +46,7 @@ async function start() {
   const pointer=path.join(home,'library-location.json');
   const preferences=path.join(home,'preferences.json');
   nativeTheme.themeSource=readTheme(preferences);
-  dbPath=await locateLibrary(home,pointer);
+  dbPath=await locateLibrary({pointer,fallback:path.join(home,'library.sqlite'),ask:async detail=>(await dialog.showMessageBox({type:'warning',title:'ScoreFolio',message:'라이브러리를 열 수 없습니다.',detail,buttons:['다시 시도','기본 라이브러리로 열기','종료'],defaultId:0,cancelId:2,noLink:true})).response});
   if(!dbPath) {app.quit();return;}
   session.defaultSession.setPermissionRequestHandler((_contents,permission,callback,details)=>callback(allowedPermissions.includes(permission) && isAppOrigin(details.requestingUrl)));
   session.defaultSession.setPermissionCheckHandler((_contents,permission,origin)=>allowedPermissions.includes(permission) && isAppOrigin(origin));
@@ -93,12 +74,11 @@ async function start() {
     if(!isWebUrl(url)) throw new Error('웹 주소(http, https)만 열 수 있습니다.');
     return shell.openExternal(url);
   });
+  const writePreference=createPreferenceWriter(preferences);
   protect('setTheme',async mode=>{
     if(!themeModes.includes(mode)) throw new Error('알 수 없는 테마입니다.');
     nativeTheme.themeSource=mode;
-    const temp=preferences+'.tmp';
-    await fs.promises.writeFile(temp,JSON.stringify({theme:mode}));
-    await fs.promises.rename(temp,preferences);
+    await writePreference(mode);
   });
   function ensureDifferent(target) {
     if([dbPath,dbPath+'-wal',dbPath+'-shm',pointer].some(f=>path.resolve(f).toLowerCase()===path.resolve(target).toLowerCase())) throw new Error('현재 라이브러리와 다른 파일을 선택하세요.');
@@ -130,7 +110,7 @@ async function start() {
     const next=path.join(dest.filePaths[0],'ScoreFolio-'+randomUUID()+'.sqlite');
     await restoreFile(input.filePaths[0],next);
     const replacement=new Store(next);
-    try {replacement.recoverImports();fs.writeFileSync(pointer+'.tmp',JSON.stringify({path:next}),{flush:true});fs.renameSync(pointer+'.tmp',pointer);}
+    try {replacement.recoverImports();writeLibraryPointer(pointer,next);}
     catch(e){replacement.close();throw e;}
     const old=store;store=replacement;dbPath=next;old.close();return true;
   }));
