@@ -39,6 +39,17 @@ test('friendlyFsError는 사용 중 오류를 안내 문구로 바꾼다',()=>{
   assert.equal(friendlyFsError(new Error('x')).message,'x');
 });
 
+test('friendlyFsError는 읽기 전용과 매핑하지 않은 오류 코드도 이해할 수 있는 문구로 감싸고 code를 유지한다',()=>{
+  const readOnly=friendlyFsError(Object.assign(new Error('EROFS: read-only file system, open'),{code:'EROFS'}));
+  assert.equal(readOnly.message,'읽기 전용 위치라 쓸 수 없습니다. 다른 위치를 선택하세요.');
+  assert.equal(readOnly.code,'EROFS');
+  const unmapped=friendlyFsError(Object.assign(new Error('EISDIR: illegal operation on a directory, read'),{code:'EISDIR'}));
+  assert.equal(unmapped.message,'파일을 처리하지 못했습니다. 다시 시도하세요. (EISDIR)');
+  assert.equal(unmapped.code,'EISDIR');
+  assert.equal(friendlyFsError({code:'EBUSY'}).code,'EBUSY');
+  assert.equal(friendlyFsError({code:'toString'}).message,'파일을 처리하지 못했습니다. 다시 시도하세요. (toString)');
+});
+
 test('isWebUrl은 http와 https만 허용한다',()=>{
   assert.ok(isWebUrl('https://example.org/a'));
   assert.ok(isWebUrl('http://example.org'));

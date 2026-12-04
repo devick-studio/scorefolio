@@ -33,11 +33,22 @@ export function localDate(date) {
 
 export const corruptPointerMessage='라이브러리 위치 파일이 손상되었습니다.';
 
+const busyFileMessage='다른 프로그램이 파일을 사용 중입니다. 파일을 닫은 뒤 다시 시도하세요.';
+const fsMessages={
+  EPERM:busyFileMessage,
+  EBUSY:busyFileMessage,
+  ENOSPC:'저장 공간이 부족합니다. 공간을 확보한 뒤 다시 시도하세요.',
+  EACCES:'이 위치에 쓸 권한이 없습니다. 다른 위치를 선택하세요.',
+  EROFS:'읽기 전용 위치라 쓸 수 없습니다. 다른 위치를 선택하세요.',
+};
+
+// 날 오류 메시지(경로·영문 설명)를 사용자에게 보이지 않도록 code가 있는 오류는 모두 안내 문구로 감싼다.
+// 호출부가 오류 종류를 판별할 수 있게 원래 code는 새 오류에도 남긴다.
 export function friendlyFsError(error) {
-  if(error?.code==='EPERM' || error?.code==='EBUSY') return new Error('다른 프로그램이 파일을 사용 중입니다. 파일을 닫은 뒤 다시 시도하세요.');
-  if(error?.code==='ENOSPC') return new Error('저장 공간이 부족합니다. 공간을 확보한 뒤 다시 시도하세요.');
-  if(error?.code==='EACCES') return new Error('이 위치에 쓸 권한이 없습니다. 다른 위치를 선택하세요.');
-  return error instanceof Error ? error : new Error(String(error));
+  const code=error?.code;
+  if(typeof code!=='string') return error instanceof Error ? error : new Error(String(error));
+  const message=Object.hasOwn(fsMessages,code) ? fsMessages[code] : `파일을 처리하지 못했습니다. 다시 시도하세요. (${code})`;
+  return Object.assign(new Error(message),{code});
 }
 
 // 포인터 파일이 없으면 null, 형식이 손상되었으면 손상 오류, 그 밖의 읽기 오류는 원인을 알 수 있는 오류를 던진다.
