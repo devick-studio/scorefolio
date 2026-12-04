@@ -99,7 +99,10 @@ try {
   assert.equal(await title.inputValue(),'버릴 변경 사항');
   assert.equal((await win.evaluate(()=>window.folio.loadDraft())).title,'버릴 변경 사항');
   await button('악보집 목록으로').click();
+  // #modal의 close 이벤트는 닫은 뒤 늦게 오므로, 그 이벤트가 올 때 이미 잠겨 있어야 선택 즉시 잠근 것이다.
+  await win.evaluate(()=>{window.inertAtClose=new Promise(resolve=>document.addEventListener('close',()=>resolve(document.querySelector('main').inert),{capture:true,once:true}));});
   await decision.getByRole('button',{name:'저장 안 함',exact:true}).click();
+  assert.equal(await win.evaluate(()=>window.inertAtClose),true,'저장 안 함을 고른 즉시 편집을 잠가야 합니다.');
   await decision.waitFor({state:'hidden'});
   assert.equal(await win.locator('main').evaluate(main=>main.inert),true,'초안을 버리는 동안에는 편집할 수 없어야 합니다.');
   await title.evaluate(input=>input.focus());

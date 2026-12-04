@@ -68,14 +68,18 @@ export function createDocumentSession({api,editor,status,onDocument,onSaveState,
   }
   function askToSave(title){
     const box=dialog('악보집을 저장할까요?',{showClose:false});
-    let choice='cancel';
-    const decide=option=>{choice=option;closeDialog();};
+    let resolveChoice;
+    const result=new Promise(resolve=>{resolveChoice=resolve;});
+    // 고른 즉시 결과를 넘겨 호출부가 같은 작업 안에서 편집을 잠그게 한다. close 이벤트는 닫은 뒤 늦게 오므로 그 사이 편집이 열려 있게 된다.
+    const decide=option=>{resolveChoice(option);closeDialog();};
     const cancel=button('취소',()=>decide('cancel'));
     const actions=row(button('저장 안 함',()=>decide('discard')),cancel,button('저장',()=>decide('save'),'primary'));
     actions.classList.add('document-close-actions');
     box.append(el('p','「'+title+'」에 저장하지 않은 변경 사항이 있습니다. 저장 안 함을 선택하면 이번 변경 사항이 사라집니다.'),actions);
     cancel.focus();
-    return new Promise(resolve=>$('modal').addEventListener('close',()=>resolve(choice),{once:true}));
+    // Esc나 창 닫기 흐름처럼 버튼 없이 닫히면 취소로 본다. 이미 고른 뒤라면 결과는 바뀌지 않는다.
+    $('modal').addEventListener('close',()=>resolveChoice('cancel'),{once:true});
+    return result;
   }
   async function canReplace(){
     if(closingDocument)return false;
