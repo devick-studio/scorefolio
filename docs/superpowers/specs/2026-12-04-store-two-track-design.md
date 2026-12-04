@@ -54,7 +54,7 @@
   - 이 오류 문구에 "다른 판에서 더 새 버전으로 연 라이브러리라면 이 앱을 업데이트하세요."를 덧붙인다. 이 경우에는 B1의 원인 후보(권한·동기화) 대신 실제 오류를 보여 준다.
   - 한 PC에 두 판을 함께 설치하는 것은 막지 않는다. 다만 README에 권하지 않는다고 적는다.
 - 위치 파일, 환경 설정(`preferences.json`), 업데이트 기록은 지금처럼 사용자 데이터 폴더에 둔다.
-  - Store판에서는 새로 만든 파일만 패키지 전용 위치(`%LOCALAPPDATA%\Packages\<PFN>\LocalCache\Roaming\…`)로 가고 제거 때 지워진다. 실제 AppData에 이미 있던 파일은 실제 위치에서 읽고 쓴다(Windows 10 1903 이후, 리뷰 B4).
+  - Store판에서는 새로 만든 파일만 패키지 전용 위치(`%LOCALAPPDATA%\Packages\<PFN>\LocalCache\Roaming\…`)로 가고 제거 때 지워진다. 실제 AppData에 이미 있던 폴더는 실제 위치에서 읽고 쓴다(Windows 10 1903 이후, 리뷰 B4). 그래서 Store판은 userData를 `%APPDATA%\ScoreFolioStore`로 바꿔 GitHub판의 `%APPDATA%\ScoreFolio`와 분리한다(Task 6 QA D1·D2). 두 판은 설정(테마 등)을 공유하지 않는다.
   - 위치 파일이 지워져도 다음 설치에서 기본 위치를 다시 열므로 라이브러리는 이어진다.
   - 사용자가 라이브러리를 다른 곳으로 옮겨 둔 경우에는 재설치 뒤 기본 라이브러리가 열린다. 원래 파일은 그대로 있으므로 **백업 및 복원 → 다른 폴더로 복원**에서 원래 `.sqlite` 파일을 백업으로 골라 복원한다. 이 동작을 README에 적는다. (2026-12-04 계획 리뷰 정정: 위치를 직접 바꾸는 기능은 없고 위치 정보는 보여 주기만 한다.)
   - Store판에서 복원 대상 폴더로 AppData 아래를 고르면 그 라이브러리는 제거 때 지워질 수 있다. 이 점도 README에 적는다.
@@ -112,7 +112,7 @@
 - 기존 GUI 테스트는 `SCOREFOLIO_DATA_DIR`을 쓰므로 그대로 통과해야 한다.
 - 실제 Windows 수동 QA(테스트 인증서)
   - **전제**: 설치 전에 실제 `%APPDATA%\ScoreFolio`와 `%USERPROFILE%\ScoreFolio`를 다른 이름으로 옮겨 둔다. 실제 AppData에 위치 파일이 있으면 Store판이 그 파일을 읽고, 개발용 `npm start`도 같은 home 라이브러리를 쓰기 때문이다. QA가 끝나면 원래 이름으로 되돌린다.
-  1. `npm run dist:store`로 만들고 서명한 `.appx`를 설치해 실행하면 `%USERPROFILE%\ScoreFolio\library.sqlite`와 `library.sqlite.lock`이 생긴다. 위치 파일·환경 설정은 `%LOCALAPPDATA%\Packages\<PFN>\LocalCache\Roaming\ScoreFolio`에 생기고, 실제 `%APPDATA%\ScoreFolio`에는 생기지 않는다.
+  1. `npm run dist:store`로 만들고 서명한 `.appx`를 설치해 실행하면 `%USERPROFILE%\ScoreFolio\library.sqlite`와 `library.sqlite.lock`이 생긴다. 위치 파일·환경 설정은 `%LOCALAPPDATA%\Packages\<PFN>\LocalCache\Roaming\ScoreFolioStore`에 생기고, 실제 `%APPDATA%\ScoreFolio`와 `%APPDATA%\ScoreFolioStore`에는 생기지 않는다. GitHub판의 `%APPDATA%\ScoreFolio`가 있어도 Store판은 그 폴더를 읽거나 쓰지 않는다.
   2. 곡을 하나 추가하고 앱 업데이트 창에 Store 안내가 보이는지 확인한다.
   3. 앱을 제거한 뒤 `%USERPROFILE%\ScoreFolio`의 라이브러리는 남고 `Packages\<PFN>` 폴더는 사라진다.
   4. 다시 설치하면 같은 곡이 보인다.
