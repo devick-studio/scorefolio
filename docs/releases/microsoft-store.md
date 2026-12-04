@@ -34,7 +34,7 @@ npm run dist:store
    Import-PfxCertificate -FilePath $env:TEMP\scorefolio-test.pfx -CertStoreLocation Cert:\LocalMachine\TrustedPeople -Password $pw
    ```
 
-4. 패키지에 서명한다(`signtool`은 Windows SDK에 들어 있다).
+4. 패키지에 서명한다(`signtool`은 Windows SDK에 들어 있다). `/p`에는 앞 단계의 `$pw`(SecureString)를 쓸 수 없고 평문 암호를 직접 적어야 하므로, 테스트용 일회성 암호를 쓰고 셸 기록에 남기지 않는다.
 
    ```powershell
    signtool sign /fd SHA256 /f <pfx> /p <암호> dist\ScoreFolio-Store-<버전>.appx
@@ -49,16 +49,22 @@ npm run dist:store
 6. 제거한다.
 
    ```powershell
-   Get-AppxPackage *ScoreFolio* | Remove-AppxPackage
+   Get-AppxPackage -Name ScoreFolioTest.ScoreFolio | Remove-AppxPackage
    ```
 
-7. 인증서를 정리한다. 설치한 저장소(`Cert:\LocalMachine\TrustedPeople`, Root에도 넣었다면 Root)와 `Cert:\CurrentUser\My`에서 지문으로 지운다.
+7. 인증서를 정리한다. Subject가 정확히 `CN=ScoreFolio Test`인 항목만 지운다. 먼저 대상 목록을 확인한다. 가져온 저장소는 `Cert:\LocalMachine\TrustedPeople` 하나다.
 
    ```powershell
-   $thumb = (Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ScoreFolio Test').Thumbprint
-   Remove-Item "Cert:\LocalMachine\TrustedPeople\$thumb"   # 관리자 PowerShell
-   Remove-Item "Cert:\CurrentUser\My\$thumb"
-   Get-ChildItem Cert:\LocalMachine\TrustedPeople | ? Subject -eq 'CN=ScoreFolio Test'   # 결과가 비어야 한다
+   Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=ScoreFolio Test'
+   Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ScoreFolio Test'
+   ```
+
+   목록이 의도한 인증서뿐이면 지운다. `Cert:\CurrentUser\My`에는 개인 키가 있으므로 `-DeleteKey`로 키까지 지운다(`Remove-Item`만으로는 개인 키가 남는다).
+
+   ```powershell
+   Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=ScoreFolio Test' | Remove-Item   # 관리자 PowerShell
+   Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ScoreFolio Test' | Remove-Item -DeleteKey
+   Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=ScoreFolio Test'   # 결과가 비어야 한다
    Remove-Item $env:TEMP\scorefolio-test.pfx
    ```
 
