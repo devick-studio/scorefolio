@@ -8,7 +8,7 @@ import {PDFDocument} from 'pdf-lib';
 import {_electron as electron} from 'playwright-core';
 import {attachVersion,createEntry,newService,sourcePages} from '../domain/document.mjs';
 import {Store} from '../domain/store.mjs';
-import {outline} from './windows-redesign-helpers.mjs';
+import {command,outline} from './windows-redesign-helpers.mjs';
 
 // 라이브러리 곡 다섯 개(같은 곡의 두 버전 포함), 폴더 하나, 휴지통 곡 두 개와 악보집 둘을 만든다.
 // 「주일 악보집」은 마킹한 저녁 찬양, 아침 찬양, 마킹 없는 저녁 찬양 순서로 담는다.
@@ -530,6 +530,13 @@ async function holdOnRepeatedEscape(win,modal,ask,check){
   }
 }
 
+// Chromium의 cancel 처리 규칙과 무관하게, body에 온 Esc를 문서 단계 처리기가 막고 버릴지 묻는지 직접 본다.
+async function bodyEscapeIsHandled(win,ask){
+  assert.equal(await win.evaluate(()=>!document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))),true);
+  await ask.getByRole('button',{name:'계속 편집',exact:true}).click();
+  await ask.waitFor({state:'hidden'});
+}
+
 test('라이브러리 악보 편집 창은 Esc를 거듭 눌러도 명시적으로 버리기 전에는 편집 내용을 지킨다',()=>withApp(async ({win,button})=>{
   const modal=win.locator('#modal');
   const discard=win.getByRole('dialog',{name:'변경 사항을 버릴까요?',exact:true});
@@ -539,6 +546,7 @@ test('라이브러리 악보 편집 창은 Esc를 거듭 눌러도 명시적으�
   await button('악보 편집').click();
   await form.fill('바꾼 송폼');
   await holdOnRepeatedEscape(win,modal,discard,async()=>assert.equal(await form.inputValue(),'바꾼 송폼'));
+  await bodyEscapeIsHandled(win,discard);
   await win.keyboard.press('Escape');
   await discard.getByRole('button',{name:'버리기',exact:true}).click();
   await modal.waitFor({state:'hidden'});
@@ -554,6 +562,7 @@ test('곡 설정 창도 초점이 body로 빠진 뒤 Esc를 거듭 눌러도 버
   await menuItem('곡 설정').click();
   await title.fill('바꾼 곡명');
   await holdOnRepeatedEscape(win,modal,discard,async()=>assert.equal(await title.inputValue(),'바꾼 곡명'));
+  await bodyEscapeIsHandled(win,discard);
   await win.keyboard.press('Escape');
   await discard.getByRole('button',{name:'버리기',exact:true}).click();
   await modal.waitFor({state:'hidden'});
@@ -603,6 +612,119 @@ test('버릴지 묻는 창을 닫은 직후 다시 열어도 새 확인의 [버�
     [...document.querySelectorAll('#confirm-modal button')].find(node=>node.textContent==='계속 편집').click();
     input.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
   });
+  await discard.waitFor();
+  assert.equal(await modal.isVisible(),true);
+  assert.equal(await form.inputValue(),'바꾼 송폼');
   await discard.getByRole('button',{name:'버리기',exact:true}).click();
   await modal.waitFor({state:'hidden'});
+}));
+
+test('#modal의 늦은 close 이벤트는 새로 연 창의 close 처리를 소비하지 않는다',()=>withApp(async ({win})=>{
+  const r=await win.evaluate(async()=>{
+    const c=await import('scorefolio://local/ui/controls.mjs');
+    c.dialog('A');c.closeDialog();c.dialog('B');
+    let fired=0;c.onModalClose(()=>fired++);
+    await new Promise(r=>setTimeout(r,50));
+    // A의 늦은 close가 B의 처리기를 부르면 before가 1이 된다.
+    const before=fired,stillOpen=document.getElementById('modal').open;
+    c.closeDialog();await new Promise(r=>setTimeout(r,50));
+    return {before,stillOpen,fired};
+  });
+  assert.deepEqual(r,{before:0,stillOpen:true,fired:1});
+}));
+
+test('변경이 있는 악보집에서 악보집 작업 창을 닫자마자 복제를 고르면 저장 확인의 선택이 그대로 반영된다',()=>withApp(async ({win,button,book})=>{
+  const ask=win.getByRole('dialog',{name:'악보집을 저장할까요?',exact:true});
+  await button(book.title+' 열기').click();
+  await button('악보집 정보').click();
+  await win.getByLabel('악보집 이름',{exact:true}).fill('복제 전 수정');
+  await win.waitForFunction(async()=>(await window.folio.loadDraft())?.title==='복제 전 수정');
+  // 보통의 탐색에서는 변경이 있는 문서를 연 채 목록이 보이지 않는다. 악보집 작업 창을 닫은 같은 작업에서
+  // 저장 확인을 여는 처리 경로(closeDialog 직후 canReplace)를 그대로 거치도록 목록만 드러낸다.
+  await win.evaluate(()=>{document.getElementById('service-home').hidden=false;});
+  await button(book.title+' 더보기').click();
+  await button('악보집 복제').click();
+  await ask.waitFor();
+  // 이전 창의 늦은 close가 저장 확인을 취소로 끝냈다면 [저장]을 눌러도 저장하지 않는다.
+  await ask.getByRole('button',{name:'저장',exact:true}).click();
+  await ask.waitFor({state:'hidden'});
+  for(let i=0;i<30&&(await savedBook(win,book.id)).title!=='복제 전 수정';i++)await win.waitForTimeout(100);
+  assert.equal((await savedBook(win,book.id)).title,'복제 전 수정','저장 확인에서 고른 [저장]이 반영됩니다.');
+}));
+
+test('악보집 목록에서 삭제를 확인하면 삭제가 끝날 때까지 화면을 잠근다',()=>withApp(async ({app,win,button,book})=>{
+  const open=button(book.title+' 열기');
+  await open.click();
+  await outline(win,'곡 순서');
+  await button('악보집 목록으로').click();
+  await open.waitFor();
+  // 원본 보류를 늦춰 삭제가 진행되는 동안의 화면을 본다.
+  await app.evaluate(({ipcMain})=>{
+    const hold=ipcMain._invokeHandlers.get('folio:holdAsset');
+    ipcMain.removeHandler('folio:holdAsset');
+    ipcMain.handle('folio:holdAsset',async(...args)=>{await new Promise(resolve=>setTimeout(resolve,300));return hold(...args);});
+  });
+  await (await deleteBook(win,button,book.title)).getByRole('button',{name:'삭제',exact:true}).click();
+  // 확인 창의 close 이벤트가 비동기로 오므로 잠금을 기다리되, 삭제가 끝나기 전(저장본이 남아 있을 때)인지 함께 본다.
+  await win.waitForFunction(()=>document.querySelector('main').inert,null,{timeout:2000});
+  assert.notEqual(await savedBook(win,book.id),null,'삭제를 확인한 직후 삭제가 끝나기 전에 편집 화면을 잠급니다.');
+  await undoNotice(win).getByText(/악보집을 삭제했습니다\.$/).waitFor();
+  assert.equal(await savedBook(win,book.id),null);
+  // 삭제 중에 편집을 끼워 넣지 않으므로 아래 초안 단언은 최종 상태 확인일 뿐이다. 회귀 검출은 위의 inert 단언이 맡는다.
+  assert.equal(await win.evaluate(()=>window.folio.loadDraft()),null);
+  assert.equal(await win.evaluate(()=>document.querySelector('main').inert),false);
+}));
+
+test('진행 이벤트가 몰려도 상태 문구는 1초에 한 번만 바뀌고 마지막 값을 보인다',()=>withApp(async ({app,win,button,book})=>{
+  await app.evaluate(({ipcMain,BrowserWindow})=>{
+    ipcMain.removeHandler('folio:exportPdf');
+    ipcMain.handle('folio:exportPdf',async()=>{
+      const contents=BrowserWindow.getAllWindows()[0].webContents;
+      for(let i=1;i<=200;i++)contents.send('folio:progress',{task:'exportPdf',done:i,total:200});
+      await new Promise(resolve=>{globalThis.releaseExport=resolve;});
+      return false;
+    });
+  });
+  await button(book.title+' 열기').click();
+  await win.evaluate(()=>{
+    window.statusChanges=0;
+    new MutationObserver(()=>{window.statusChanges++;}).observe(document.getElementById('status'),{childList:true,characterData:true,subtree:true});
+  });
+  await command(win,'파일','PDF 내보내기');
+  await win.waitForFunction(()=>document.getElementById('status').textContent==='PDF 만드는 중… 200 / 200페이지');
+  await win.waitForTimeout(300);
+  assert.ok(await win.evaluate(()=>window.statusChanges)<=3,'진행 문구는 1초에 한 번만 바뀝니다.');
+  assert.equal(await statusText(win),'PDF 만드는 중… 200 / 200페이지');
+  assert.equal(await win.locator('#status').evaluate(node=>node.classList.contains('busy')),true);
+  // 작업 중 다른 문구가 와도 진행 표시는 남는다.
+  await showStatus(win,'다른 문구',false);
+  assert.equal(await win.locator('#status').evaluate(node=>node.classList.contains('busy')),true,'작업 중에는 진행 표시를 유지합니다.');
+  await app.evaluate(()=>globalThis.releaseExport());
+  await win.waitForFunction(()=>!document.getElementById('status').classList.contains('busy'));
+}));
+
+test('확인 대화상자는 본문을 설명으로 연결한다',()=>withApp(async ({win,button,book})=>{
+  const confirm=await deleteBook(win,button,book.title);
+  assert.equal(await confirm.getAttribute('aria-describedby'),'confirm-message');
+  assert.equal(await win.locator('#confirm-message').textContent(),await confirm.locator('p').textContent());
+  await confirm.getByRole('button',{name:'취소',exact:true}).click();
+}));
+
+test('편집기 옵션 영역에 초점이 있으면 편집 메뉴 실행 취소가 되돌리기 알림을 실행하지 않는다',()=>withApp(async ({win,button,book})=>{
+  const open=name=>button(name+' 열기');
+  await (await deleteBook(win,button,book.title)).getByRole('button',{name:'삭제',exact:true}).click();
+  await open(book.title).waitFor({state:'hidden'});
+  await undoNotice(win).waitFor();
+  await open('다른 악보집').click();
+  // 옵션 영역은 선택이 있어야 채워지므로 초점을 받을 컨트롤을 직접 둔다.
+  await win.evaluate(()=>{
+    const host=document.getElementById('editor-options');
+    const probe=document.createElement('button');probe.id='options-probe';probe.textContent='옵션';
+    host.hidden=false;host.append(probe);probe.focus();
+  });
+  assert.equal(await win.evaluate(()=>Boolean(document.activeElement?.closest('#editor-options'))),true,'옵션 영역에 초점이 있습니다.');
+  await win.locator('#app-menu').getByRole('button',{name:'편집',exact:true}).click();
+  await win.getByRole('menuitem',{name:/^실행 취소/}).click({force:true});
+  assert.equal(await undoNotice(win).isVisible(),true,'되돌리기 알림은 실행되지 않고 남습니다.');
+  assert.equal(await win.evaluate(()=>[...document.querySelectorAll('button')].some(node=>node.textContent==='「주일 악보집」 열기')),false);
 }));

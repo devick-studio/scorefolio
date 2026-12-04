@@ -367,7 +367,8 @@ export async function exportPdf(pages, getAsset, marginMm=0, {openPdf=openSource
       }
     }
   } finally {
-    for (const asset of assets.values()) if (asset.source) await asset.source.then(source => source.loadingTask.destroy(), () => {});
+    // 정리 실패가 내보내기 결과나 원래 오류를 가리지 않게 열기·닫기 거부를 모두 삼킨다.
+    for (const asset of assets.values()) if (asset.source) await asset.source.then(source => source.loadingTask.destroy()).catch(() => {});
   }
   const bytes = await doc.save();
   const missingGlyphs = [...missing.values()].map(({ char, code, pages }) => ({

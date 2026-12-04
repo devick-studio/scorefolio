@@ -31,10 +31,11 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
     input.addEventListener('compositionend',()=>{composing=false;});
     // 다른 곳으로 초점이 옮겨 가면 입력한 이름을 적용한다. 취소는 Esc만 한다. 비운 이름은 적용하지 않는다.
     // 목록을 다시 그리는 중에 입력란이 빠져도 blur가 오므로, 그리기가 끝난 뒤 적용해 목록을 겹쳐 그리지 않는다.
+    // 다른 곡 행을 눌러서 빠진 경우 목록을 다시 그리면 mouseup 전에 그 행이 사라져 click이 유실되므로, 이 행의 라벨만 갱신한다(redraw:false).
     input.onblur=event=>finishOutsideAppMenu(event,()=>{
       const title=input.value.trim();
       finish();
-      if(title)queueMicrotask(()=>onRename(row.entry.id,title,{focus:false}));
+      if(title)queueMicrotask(()=>onRename(row.entry.id,title,{focus:false,redraw:false}));
     });
     input.onkeydown=handle(event=>{
       if(composing||event.isComposing||event.keyCode===229||!['Enter','Escape'].includes(event.key))return;
@@ -57,6 +58,16 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
       {label:'버전 선택',action:()=>onSwitch(row.entry),hidden:!canSwitch(row.entry),haspopup:'dialog'},
       {label:'제거',action:()=>onRemove(row.entry.id),style:'danger'}
     ],{returnFocus:row.select,label:'곡 작업',event});
+  }
+
+  // 곡명 변경을 목록 전체를 다시 그리지 않고 해당 행의 라벨에만 반영한다.
+  function relabel(id){
+    const row=rows.find(row=>row.entry.id===id);
+    if(!row)return;
+    const index=rows.indexOf(row),title=(index+1)+'. '+row.entry.title;
+    row.select.firstChild.textContent=title;
+    row.select.setAttribute('aria-label',title);
+    row.more.setAttribute('aria-label',row.entry.title+' 더보기');
   }
 
   function draw(entries,id){
@@ -189,5 +200,5 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
     const row=rows.find(row=>row.entry.id===id);
     if(row)rename(row);
   }
-  return {draw,select,focus,startRename};
+  return {draw,select,focus,startRename,relabel};
 }

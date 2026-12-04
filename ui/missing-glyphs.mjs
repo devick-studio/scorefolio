@@ -6,8 +6,10 @@ export function showMissingGlyphs({file,missingGlyphs,songName,openPage}){
   const list=el('ul',null,'missing-glyph-list');
   for(const {char,code,pages} of missingGlyphs){
     const item=el('li',null,'missing-glyph-row');
-    const chip=el('span',char,'missing-glyph-chip');
-    chip.setAttribute('aria-label',char);
+    // 공백·서식 문자는 칩이 비어 보이고 낭독되지 않으므로 기호와 코드를 대신 알린다.
+    const invisible=/[\p{White_Space}\p{Cf}]/u.test(char);
+    const chip=el('span',invisible?'␣':char,'missing-glyph-chip');
+    chip.setAttribute('aria-label',invisible?'보이지 않는 문자 '+code:char);
     const where=el('span',null,'missing-glyph-pages');
     for(const [n,{index,entryId}] of pages.entries()){
       if(n)where.append(', ');

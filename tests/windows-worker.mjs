@@ -69,7 +69,10 @@ try {
   console.log(`왕복 ${result.samples.length}회 · 최대 ${max.toFixed(1)}ms · 중앙값 ${sorted[sorted.length>>1].toFixed(1)}ms · 진행 표시 ${result.progress.length}단계`);
   assert.ok(result.samples.length>=20,'내보내기 동안 충분히 측정해야 합니다: '+result.samples.length);
   assert.ok(max<200,'내보내기 중에도 메인 프로세스가 200ms 안에 응답해야 합니다: '+max.toFixed(1)+'ms');
-  assert.ok(result.progress.length>=5 && result.progress.every(n=>n>=1&&n<=total),'페이지 진행 문구: '+result.progress);
+  // 진행 문구는 1초에 한 번만 갱신되므로 개수 대신 범위·마지막 쪽 표시·중간 값 존재를 확인한다.
+  assert.ok(result.progress.every(n=>n>=1&&n<=total)
+    && result.progress.at(-1)===total
+    && result.progress.some(n=>n<total),'페이지 진행 문구: '+result.progress);
   assert.equal(result.spinning,'status-spin');
   assert.ok(result.disabledDuringExport,'내보내기 중 파일 메뉴의 PDF 내보내기는 비활성화됩니다.');
   assert.ok(result.enabledAfter && !result.busyAfter,'완료 후 메뉴와 상태 표시를 되돌립니다.');

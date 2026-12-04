@@ -6,7 +6,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {Store} from '../domain/store.mjs';
 import {exclusive,exportPdfFile,backupFile,restoreFile,hasWorkers,terminateWorkers} from './worker.mjs';
 import {createUpdates} from './updates.mjs';
-import {themeModes,readTheme,safeFileName,localDate,readLibraryPointer,isWebUrl} from './main-helpers.mjs';
+import {themeModes,readTheme,safeFileName,localDate,locateLibrary,writeLibraryPointer,createPreferenceWriter,isWebUrl} from './main-helpers.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const origin='scorefolio://local';
@@ -22,31 +22,12 @@ app.on('second-instance',()=>{
 let store, windowRef, dbPath;
 // 자동화 스크립트의 app.close()가 저장 확인에 막히지 않도록 시작할 때 한 번만 읽는다.
 const quitWithoutPrompt=process.env.SCOREFOLIO_TEST_ALLOW_QUIT==='1';
-let quitAllowed=false,closeRequested=false,closeAckTimer;
+let quitAllowed=false,closeRequested=false,closeAckTimer,sessionEnding=false;
 function resetCloseRequest() {
   clearTimeout(closeAckTimer);
   closeRequested=false;
 }
 const maxImportBytes=300*1024*1024;
-// 위치 파일이 손상되었거나 대상 라이브러리가 없을 때 사용자가 복구 방법을 고르게 한다. null이면 종료.
-async function locateLibrary(home,pointer) {
-  const fallback=path.join(home,'library.sqlite');
-  for(;;) {
-    let problem;
-    try {
-      const saved=readLibraryPointer(pointer);
-      if(!saved) return fallback;
-      if(fs.existsSync(saved.path)) return saved.path;
-      problem='지정한 라이브러리를 찾을 수 없습니다. 데이터 드라이브를 연결한 뒤 다시 시도하세요.';
-    } catch(e) {problem=e.message;}
-    const {response}=await dialog.showMessageBox({type:'warning',title:'ScoreFolio',message:'라이브러리를 열 수 없습니다.',detail:problem,buttons:['다시 시도','기본 라이브러리로 열기','종료'],defaultId:0,cancelId:2,noLink:true});
-    if(response===0) continue;
-    if(response===2) return null;
-    // 원래 위치 정보를 복구할 수 있도록 삭제하지 않고 이름만 바꿔 보존한다.
-    fs.renameSync(pointer,pointer+'.broken-'+new Date().toISOString().replace(/[:.]/g,'-'));
-    return fallback;
-  }
-}
 const isAppOrigin=value=>{try {const u=new URL(value);return u.protocol==='scorefolio:' && u.host==='local';} catch {return false;}};
 const allowedPermissions=['clipboard-read','clipboard-sanitized-write'];
 function protect(name,fn) {
@@ -65,7 +46,7 @@ async function start() {
   const pointer=path.join(home,'library-location.json');
   const preferences=path.join(home,'preferences.json');
   nativeTheme.themeSource=readTheme(preferences);
-  dbPath=await locateLibrary(home,pointer);
+  dbPath=await locateLibrary({pointer,fallback:path.join(home,'library.sqlite'),ask:async detail=>(await dialog.showMessageBox({type:'warning',title:'ScoreFolio',message:'라이브러리를 열 수 없습니다.',detail,buttons:['다시 시도','기본 라이브러리로 열기','종료'],defaultId:0,cancelId:2,noLink:true})).response});
   if(!dbPath) {app.quit();return;}
   session.defaultSession.setPermissionRequestHandler((_contents,permission,callback,details)=>callback(allowedPermissions.includes(permission) && isAppOrigin(details.requestingUrl)));
   session.defaultSession.setPermissionCheckHandler((_contents,permission,origin)=>allowedPermissions.includes(permission) && isAppOrigin(origin));
@@ -93,12 +74,11 @@ async function start() {
     if(!isWebUrl(url)) throw new Error('웹 주소(http, https)만 열 수 있습니다.');
     return shell.openExternal(url);
   });
+  const writePreference=createPreferenceWriter(preferences);
   protect('setTheme',async mode=>{
     if(!themeModes.includes(mode)) throw new Error('알 수 없는 테마입니다.');
     nativeTheme.themeSource=mode;
-    const temp=preferences+'.tmp';
-    await fs.promises.writeFile(temp,JSON.stringify({theme:mode}));
-    await fs.promises.rename(temp,preferences);
+    await writePreference(mode);
   });
   function ensureDifferent(target) {
     if([dbPath,dbPath+'-wal',dbPath+'-shm',pointer].some(f=>path.resolve(f).toLowerCase()===path.resolve(target).toLowerCase())) throw new Error('현재 라이브러리와 다른 파일을 선택하세요.');
@@ -130,7 +110,7 @@ async function start() {
     const next=path.join(dest.filePaths[0],'ScoreFolio-'+randomUUID()+'.sqlite');
     await restoreFile(input.filePaths[0],next);
     const replacement=new Store(next);
-    try {replacement.recoverImports();fs.writeFileSync(pointer+'.tmp',JSON.stringify({path:next}),{flush:true});fs.renameSync(pointer+'.tmp',pointer);}
+    try {replacement.recoverImports();writeLibraryPointer(pointer,next);}
     catch(e){replacement.close();throw e;}
     const old=store;store=replacement;dbPath=next;old.close();return true;
   }));
@@ -143,6 +123,7 @@ async function start() {
     quitAllowed=true;
     windowRef.close();
   });
+  protect('sessionSaved',()=>{sessionEnding=false;});
   Menu.setApplicationMenu(null);
   windowRef=new BrowserWindow({icon:path.join(root,'assets/scorefolio.ico'),width:1360,height:900,minWidth:920,minHeight:640,backgroundColor:nativeTheme.shouldUseDarkColors?'#15181C':'#ECEFF2',title:'ScoreFolio',autoHideMenuBar:true,webPreferences:{preload:path.join(root,'app/preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
   windowRef.webContents.setWindowOpenHandler(()=>({action:'deny'}));
@@ -150,6 +131,8 @@ async function start() {
   // 렌더러가 편집 내용을 확정하고 저장 여부를 확인한 뒤에만 창을 닫는다.
   windowRef.on('close',event=>{
     if(quitWithoutPrompt || quitAllowed) return;
+    // 중단된 렌더러는 확인에 답할 수 없으므로 막지 않고 바로 닫는다.
+    if(windowRef.webContents.isCrashed()){quitAllowed=true;return;}
     event.preventDefault();
     if(closeRequested) return;
     closeRequested=true;
@@ -157,8 +140,19 @@ async function start() {
     closeAckTimer=setTimeout(()=>{quitAllowed=true;if(!windowRef.isDestroyed()) windowRef.destroy();},10000);
     windowRef.webContents.send('folio:closeRequested');
   });
+  // Windows 로그오프·종료는 WM_QUERYENDSESSION(query-session-end) 뒤 WM_ENDSESSION(session-end)을 보낸다.
+  // Electron은 session-end 처리기가 끝나면 close 없이 곧바로(실측 약 30ms) 프로세스를 끝내므로 저장 확인을 거칠 수 없다.
+  // 그래서 query-session-end에서 묻지 않고 바로 렌더러에 입력 확정과 초안 저장을 맡긴다. 이를 막으면 Windows가 종료 차단 화면을 띄운다.
+  // session-end에서는 이후 닫기를 묻지 않게만 한다. 기다리면 메인 스레드가 막혀 렌더러의 저장 요청을 처리할 수 없으므로 제한 시간을 두고 기다리지 않는다.
+  // 로그오프 취소(WM_ENDSESSION wParam=0)에는 session-end가 오지 않음을 실측(probe)했으므로 취소 뒤 닫기는 평소처럼 묻는다.
+  windowRef.on('query-session-end',()=>{
+    if(sessionEnding) return;
+    sessionEnding=true;
+    windowRef.webContents.send('folio:sessionEnding');
+  });
+  windowRef.on('session-end',()=>{quitAllowed=true;});
   // 화면을 다시 읽거나 렌더러가 중단되면 진행 중이던 닫기 요청에 답할 수 없으므로 새 요청을 받는다.
-  for(const name of ['did-start-loading','render-process-gone']) windowRef.webContents.on(name,resetCloseRequest);
+  for(const name of ['did-start-loading','render-process-gone']) windowRef.webContents.on(name,()=>{resetCloseRequest();sessionEnding=false;});
   // 첫 로드의 loadURL 거부는 코드(-2, -3 등)와 발생 순서가 탐색 시점에 좌우되어 그 자체로는 시작 실패를 뜻하지 않는다.
   // 첫 로드가 끝나기 전에 다시 읽기가 일어나도 새 탐색이 화면을 띄우므로, 주 프레임의 did-fail-load가 중단(-3)이 아닌 실제 오류로
   // 보고되었고 index.html에 대한 다른 탐색이 시작되지 않은 경우에만 시작 오류로 처리한다. 판정에 필요한 이벤트는 거부보다 먼저 도착한다.
@@ -167,10 +161,22 @@ async function start() {
   const onStart=details=>{if(details.isMainFrame && !details.isSameDocument && details.url===origin+'/ui/index.html') navigations++;};
   windowRef.webContents.on('did-fail-load',onFail);
   windowRef.webContents.on('did-start-navigation',onStart);
-  try {await windowRef.loadURL(origin+'/ui/index.html');}
-  catch(err) {if(realFailure && navigations<2) throw err;}
+  // 첫 로드 중 렌더러가 중단되면 loadURL이 끝나지 않거나 모호한 거부로 끝나므로 중단을 먼저 시작 오류로 알린다.
+  const crashed=new Error('화면을 표시하는 프로세스가 중단되었습니다. 앱을 다시 실행하세요.');
+  let onGone;
+  const gone=new Promise((_resolve,reject)=>{
+    onGone=()=>reject(crashed);
+    windowRef.webContents.once('render-process-gone',onGone);
+  });
+  try {await Promise.race([windowRef.loadURL(origin+'/ui/index.html'),gone]);}
+  catch(err) {
+    if(err===crashed || (realFailure && navigations<2)) throw err;
+    // 중단은 loadURL 거부보다 몇 ms 늦게 보고된다. 다시 읽기가 아닌 거부라면 잠시 더 기다려 중단 여부를 확인한다.
+    if(navigations<2) await Promise.race([gone,new Promise(resolve=>setTimeout(resolve,1000))]);
+  }
   finally {
     if(!windowRef.isDestroyed()) {
+      windowRef.webContents.off('render-process-gone',onGone);
       windowRef.webContents.off('did-fail-load',onFail);
       windowRef.webContents.off('did-start-navigation',onStart);
     }

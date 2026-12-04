@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
-import {mkdtemp} from 'node:fs/promises';
+import {copyFile,mkdtemp} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {_electron as electron} from 'playwright-core';
+import {Store} from '../domain/store.mjs';
+import {newService} from '../domain/document.mjs';
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 const failPreload=path.resolve('tests/fixtures/fail-first-load.cjs');
-async function launch(extraArgs=[],stubDialog=true) {
-  const temp=await mkdtemp(path.join(tmpdir(),'scorefolio-startup-load-'));
+const crashPreload=path.resolve('tests/fixtures/crash-first-load.cjs');
+const failListPreload=path.resolve('tests/fixtures/fail-first-list.cjs');
+async function launch(extraArgs=[],stubDialog=true,temp) {
+  temp??=await mkdtemp(path.join(tmpdir(),'scorefolio-startup-load-'));
   const env={...process.env,SCOREFOLIO_DATA_DIR:temp,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
   delete env.ELECTRON_RUN_AS_NODE;
   const app=await electron.launch({...(executablePath?{executablePath,args:extraArgs}:{args:[...extraArgs,'.']}),env,timeout:30000});
@@ -52,6 +56,56 @@ await reloadDuringFirstLoad('(b) win.reload()',win=>win.reload().catch(()=>{}));
     assert.match(errors[0],/^ScoreFolio 시작 오류:/);
     assert.equal(await app.evaluate(()=>globalThis.__quits),1,'(c) 시작 오류 뒤 종료를 요청해야 합니다.');
     console.log('통과: (c) 진짜 로드 실패',errors[0]);
+  } finally {await app.evaluate(({app:electronApp})=>electronApp.exit(0)).catch(()=>{});}
+}
+// 첫 로드 중 렌더러가 중단되면 흰 창으로 남지 않고 시작 오류를 알려야 한다.
+{
+  const app=await launch(['--require',crashPreload],false);
+  try {
+    await app.firstWindow().catch(()=>{});
+    const deadline=Date.now()+15000;
+    let errors=await recorded(app).catch(()=>[]);
+    while(!errors.length && Date.now()<deadline) {await new Promise(r=>setTimeout(r,200));errors=await recorded(app).catch(()=>[]);}
+    assert.deepEqual(errors,['ScoreFolio 시작 오류: 화면을 표시하는 프로세스가 중단되었습니다. 앱을 다시 실행하세요.']);
+    assert.equal(await app.evaluate(()=>globalThis.__quits),1,'(d) 시작 오류 뒤 종료를 요청해야 합니다.');
+    console.log('통과: (d) 첫 로드 중 렌더러 중단');
+  } finally {await app.evaluate(({app:electronApp})=>electronApp.exit(0)).catch(()=>{});}
+}
+// 첫 로드가 끝난 뒤의 중단은 시작 오류가 아니다.
+{
+  const app=await launch();
+  try {
+    const win=await app.firstWindow();
+    win.setDefaultTimeout(15000);
+    await win.locator('#status').filter({hasText:'준비됨'}).waitFor();
+    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer());
+    await new Promise(r=>setTimeout(r,1000));
+    assert.deepEqual(await recorded(app),[],'(e) 로드 뒤 중단은 시작 오류가 아닙니다.');
+    console.log('통과: (e) 로드 뒤 렌더러 중단');
+  } finally {await app.evaluate(({app:electronApp})=>electronApp.exit(0)).catch(()=>{});}
+}
+// 시작 실패 화면의 [백업에서 복원]은 검증된 백업으로 라이브러리를 연다.
+{
+  const temp=await mkdtemp(path.join(tmpdir(),'scorefolio-restore-'));
+  const seed=new Store(path.join(temp,'library.sqlite'));
+  const book=newService();book.title='복원 확인 악보집';
+  seed.saveService(book);
+  seed.close();
+  const backup=path.join(temp,'backup.sqlite');
+  await copyFile(path.join(temp,'library.sqlite'),backup);
+  const destination=await mkdtemp(path.join(tmpdir(),'scorefolio-restore-dest-'));
+  const app=await launch(['--require',failListPreload],true,temp);
+  try {
+    const win=await app.firstWindow();
+    win.setDefaultTimeout(15000);
+    await app.evaluate(({dialog},paths)=>{
+      const answers=[[paths.backup],[paths.destination]];
+      dialog.showOpenDialog=async()=>({canceled:false,filePaths:answers.shift()});
+    },{backup,destination});
+    await win.getByRole('button',{name:'백업에서 복원',exact:true}).click();
+    await win.locator('#status').filter({hasText:'준비됨'}).waitFor();
+    await win.locator('.book-results .book-open').filter({hasText:'복원 확인 악보집'}).waitFor();
+    console.log('통과: (f) 시작 실패 화면의 백업에서 복원');
   } finally {await app.evaluate(({app:electronApp})=>electronApp.exit(0)).catch(()=>{});}
 }
 console.log('windows-startup-load 통과');

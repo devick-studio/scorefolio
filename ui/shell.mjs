@@ -1,7 +1,7 @@
 import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
 import {documentAssets} from '../domain/store-document.mjs';
 import {bookPageLayout} from '../domain/geometry.mjs';
-import {keyModeMismatch,transpose} from '../domain/chords.mjs';
+import {isMinorKey,keyModeMismatch,transpose} from '../domain/chords.mjs';
 import {assetMime} from '../domain/asset-mime.mjs';
 import {inspectAsset,pageHeaderBottom,prepareHeaderFont,renderPage} from './scene.mjs';
 import {mountEditor} from './editor.mjs';
@@ -23,7 +23,7 @@ import {openBookPreview} from './book-preview.mjs';
 import {openPdfLayoutSettings,readPdfLayout} from './pdf-layout.mjs';
 import {showMissingGlyphs} from './missing-glyphs.mjs';
 import {$,el,button,field,row,dialog,closeDialog,tags,status,handle,isActionPending,isCommandBusy,lockCommand,setCommandBusy,
-  confirmDialog,dismissConfirmDialog,undoNotice,hasUndoNotice,runUndoNotice,dismissUndoNotice} from './controls.mjs';
+  confirmDialog,dismissConfirmDialog,onModalClose,undoNotice,hasUndoNotice,runUndoNotice,dismissUndoNotice} from './controls.mjs';
 
 const api=window.folio;
 applyStoredTheme();
@@ -357,6 +357,8 @@ function drawPage(){
 // 실행 중인 명령별 진행 문구. 작업이 겹쳐도 각자의 문구와 잠금을 따로 유지한다.
 const busyTexts=new Map();
 const progressCommands={exportPdf:'export',backup:'backupRestore'};
+const progressIntervalMs=1000;
+let lastProgressAt=-Infinity;
 // 유지 중인 오류 문구가 있으면 status가 진행 문구를 쓰지 않으므로 진행 표시도 붙이지 않는다.
 function showBusy(text){status(text);if($('status').textContent===text)$('status').classList.add('busy');}
 // 실행 중인 명령의 메뉴·버튼을 잠그고 상태 영역에 진행 문구를 둔다. 오류는 호출자의 오류 표시로 그대로 전달한다.
@@ -372,6 +374,8 @@ async function withBusy(command,label,action){
       const other=[...busyTexts.values()].at(-1);
       if(other===undefined)status('');else showBusy(other);
     }
+    // 작업 중 다른 문구로 바뀐 상태에 진행 표시가 남지 않도록 마지막 작업이 끝나면 뗀다.
+    if(!busyTexts.size)$('status').classList.remove('busy');
   }
 }
 api.onProgress(({task,done,total})=>{
@@ -379,6 +383,10 @@ api.onProgress(({task,done,total})=>{
   if(!busyTexts.has(command))return;
   const text=task==='exportPdf'?`PDF 만드는 중… ${done} / ${total}페이지`:'백업 확인 중…';
   busyTexts.set(command,text);
+  // 진행 이벤트마다 aria-live 영역을 바꾸면 낭독이 쏟아지므로 마지막 갱신 뒤 1초가 지났거나 끝났을 때만 보인다.
+  const now=performance.now();
+  if(done!==total&&now-lastProgressAt<progressIntervalMs)return;
+  lastProgressAt=now;
   // 다른 작업의 오류 문구는 진행 문구로 덮지 않는다.
   if(!$('status').classList.contains('error'))showBusy(text);
 });
@@ -411,7 +419,7 @@ function chooseSong(){
   editor.flush();
   // 곡 추가 창은 추가한 뒤에도 열려 있으므로 창을 닫을 때 마지막에 추가한 곡에 초점을 둔다.
   let last;
-  $('modal').addEventListener('close',()=>{if(last&&editingService)focusEntry(last);},{once:true});
+  onModalClose(()=>{if(last&&editingService)focusEntry(last);});
   openSongPicker({songs:catalog.songs,getAsset,onAdd:async(song,a,v)=>{last=await addVersion(song,a,v,{keepDialog:true});},onImport:()=>pickFiles(null,'song',{closeOnSuccess:true}),onBlank:addBlankSong});
 }
 function fileDestination(mode,song,point,anchor){
@@ -584,7 +592,7 @@ function newSongName(count){
   };
   name.control.oninput=()=>name.control.setCustomValidity('');
   name.control.focus();
-  return new Promise(resolve=>$('modal').addEventListener('close',()=>resolve(title),{once:true}));
+  return new Promise(resolve=>onModalClose(()=>resolve(title)));
 }
 async function movePagesToEntry(entry){
   if(entry){editSequence(()=>sequence.moveToEntry(entry));return;}
@@ -628,10 +636,12 @@ function addBlankPage({pageId:anchorId=pageId,after=true}={}){
   const boundary=index<0?doc.pages.length:index+Number(after);
   editSequence(()=>{sequence.insert(boundary,[page],owner);return true;});
 }
-function renameEntry(id,title,{focus=true}={}){
+function renameEntry(id,title,{focus=true,redraw=true}={}){
   const entry=doc?.entries.find(entry=>entry.id===id);
   if(!entry||entry.title===title)return;
-  entry.title=title;changed();drawOutline();
+  entry.title=title;changed();
+  if(redraw)drawOutline();
+  else{entryList.relabel(id);drawSelection();}
   if(focus)focusEntry(id);
 }
 function entrySettings(){
@@ -640,7 +650,7 @@ function entrySettings(){
   if(!entry)return;
   const target=doc;
   const restoreFocus=()=>{if(doc===target&&editingService)focusEntry(entry.id);};
-  $('modal').addEventListener('close',restoreFocus,{once:true});
+  onModalClose(restoreFocus);
   openEntrySettings({entry,songs:catalog.songs,closeGuards,
     onApply(patch){
       Object.assign(entry,patch);
@@ -824,9 +834,9 @@ function chooseVersion(entry){
   if(!song)return;
   const versions=arrangementsFor(song);
   if(!versions.some(group=>group.headVersionId!==entry.versionId))return;
-  $('modal').addEventListener('close',()=>{
+  onModalClose(()=>{
     if(doc===target&&editingService)focusEntry(entry.id);
-  },{once:true});
+  });
   pickEntryVersion(entry,song,versions,getAsset,async versionId=>{
     await session.flushPending();
     if(pendingEntryHold)await pendingEntryHold;
@@ -904,27 +914,35 @@ async function deleteBook(id){
     message:'곡 라이브러리의 악보는 보존됩니다. 삭제한 뒤 화면 아래쪽의 되돌리기 또는 편집 > 실행 취소(Ctrl+Z)로 복구할 수 있습니다.'}))return false;
   // 되돌리기는 저장본만 복구하므로 편집 중인 변경은 삭제 전에 저장 여부를 정한다.
   if(doc?.id===id&&session.dirty&&!await canReplace())return false;
-  editor.flush();
-  await session.flushPending();
-  const snapshot=await api.service(id);
-  if(!snapshot){await refresh();return false;}
-  const tokens=[];
+  // 삭제가 끝나기 전에 같은 악보집을 열어 편집하면 그 초안이 삭제 뒤에 남아 다음 실행에서 복구된다.
+  // 확인을 마친 뒤부터 편집 화면을 잠그고, 보류와 삭제를 초안 저장과 같은 줄에서 실행한다.
+  const main=document.querySelector('main');
+  main.inert=true;
   try{
-    for(const assetId of documentAssets(snapshot)){
-      const token='undo-book:'+id+':'+assetId;
-      await api.holdAsset(assetId,token);tokens.push(token);
+    editor.flush();
+    await session.flushPending();
+    const snapshot=await api.service(id);
+    if(!snapshot){await refresh();return false;}
+    const tokens=[];
+    try{
+      await session.enqueue(async()=>{
+        for(const assetId of documentAssets(snapshot)){
+          const token='undo-book:'+id+':'+assetId;
+          await api.holdAsset(assetId,token);tokens.push(token);
+        }
+        await api.deleteService(id);
+      });
+    }catch(error){
+      await releaseHolds(tokens).catch(()=>{});
+      throw error;
     }
-    await api.deleteService(id);
-  }catch(error){
-    await releaseHolds(tokens).catch(()=>{});
-    throw error;
-  }
-  if(doc?.id===id)setDoc(null);
-  await refresh();
-  const message='「'+targetName+'」 악보집을 삭제했습니다.';
-  undoNotice(message,()=>restoreBook(snapshot,tokens,message),{
-    onExpire:()=>releaseHolds(tokens).catch(error=>status('복구용 원본 보관 해제 실패 · '+error.message,true))});
-  return true;
+    if(doc?.id===id)setDoc(null);
+    await refresh();
+    const message='「'+targetName+'」 악보집을 삭제했습니다.';
+    undoNotice(message,()=>restoreBook(snapshot,tokens,message),{
+      onExpire:()=>releaseHolds(tokens).catch(error=>status('복구용 원본 보관 해제 실패 · '+error.message,true))});
+    return true;
+  }finally{main.inert=false;}
 }
 async function restoreBook(snapshot,tokens,message){
   try{
@@ -988,17 +1006,16 @@ function chords(){
   // 경고와 오류는 입력 아래 같은 상자에 보인다. 오류로 결과를 믿을 수 없으면 결과를 비우고 복사를 막는다.
   const message=el('p',null,'dialog-message');message.setAttribute('aria-live','polite');
   const copy=button('결과 복사',async()=>{if(output.control.value){await navigator.clipboard.writeText(output.control.value);status('코드 진행을 복사했습니다.');}});
-  const minor=key=>key.endsWith('m'),mode=key=>minor(key)?'단조':'장조';
+  const mode=key=>isMinorKey(key)?'단조':'장조';
   const show=()=>{
     const start=from.control.value.trim(),end=to.control.value.trim();
     let result='',notice='';
     try{
-      if(input.control.value.trim()){
-        result=transpose(input.control.value,start,end);
-        // 장·단조가 다르면 계산은 하되, 시작 키와 같은 종류의 목표 키를 예로 든다.
-        if(keyModeMismatch(start,end))notice='시작 키는 '+mode(start)+', 목표 키는 '+mode(end)+'입니다. 같은 종류의 키를 고르세요. 예: '+
-          start+' → '+end.replace(/m$/,'')+(minor(start)?'m':'');
-      }
+      // 코드를 입력하기 전에도 두 키만으로 장·단조 불일치를 알린다. 계산과 복사는 코드가 있을 때만 채운다.
+      // 장·단조가 다르면 계산은 하되, 시작 키와 같은 종류의 목표 키를 예로 든다.
+      if(keyModeMismatch(start,end))notice='시작 키는 '+mode(start)+', 목표 키는 '+mode(end)+'입니다. 같은 종류의 키를 고르세요. 예: '+
+        start+' → '+end.replace(/m$/,'')+(isMinorKey(start)?'m':'');
+      if(input.control.value.trim())result=transpose(input.control.value,start,end);
     }catch(e){result='';notice=e.message;}
     output.control.value=result;copy.disabled=!result;message.textContent=notice;
   };
@@ -1020,7 +1037,7 @@ function settings(){
       dismissUndoNotice();
       session.invalidate();books.reset();closeDialog();await refresh();
       const restored=await api.loadDraft();setDoc(restored,{draft:!!restored});
-      status('검증된 라이브러리로 전환했습니다.');
+      status('검증된 라이브러리로 전환했습니다. 이전 라이브러리 파일은 그대로 남아 있습니다.');
     });}catch(error){
       if(feedback.isConnected&&$('modal').open)feedback.textContent=error.message;
       else status(error.message,true);
@@ -1050,8 +1067,15 @@ async function confirmWindowClose(){
       closeDialog();
       await closed;
     }
+    // 다른 흐름이 저장·폐기하는 중이면 그 흐름을 끊지 않고, 닫기를 거절한 이유를 알린다.
+    const busy=()=>{
+      if(session.closing)status('진행 중인 작업이 끝난 뒤 다시 닫으세요.');
+      return session.closing;
+    };
+    if(busy())return;
     await settleDocument();
-    allow=await canReplace();
+    if(busy())return;
+    allow=await canReplace({closing:true});
   }catch(error){status(error.message,true);}
   finally{api.answerClose(allow).catch(()=>{});}
 }
@@ -1059,6 +1083,15 @@ api.onCloseRequested(()=>{
   api.ackClose().catch(()=>{});
   void confirmWindowClose();
 });
+// Windows 로그오프·종료 때는 묻지 않는다. 열린 확인·대화상자는 그대로 두고 입력을 확정해 초안으로 남기며, 다음 실행에서 복구한다.
+async function persistForSessionEnd(){
+  try{
+    await settleDocument();
+    if(doc&&session.dirty)await api.saveDraft(structuredClone(doc));
+  }catch(error){status(error.message,true);}
+  finally{api.sessionSaved().catch(()=>{});}
+}
+api.onSessionEnding(()=>{void persistForSessionEnd();});
 async function prepareUpdateInstall(){
   if(isActionPending()||pendingEntryHold)throw new Error('진행 중인 작업이 끝난 뒤 다시 시도하세요.');
   await settleDocument();
@@ -1074,7 +1107,7 @@ const editorButton=action=>$('editor').querySelector('[data-act='+action+']');
 const viewButton=action=>$('editor-view-controls').querySelector('[data-act='+action+']');
 const inputTarget=target=>target?.closest('input,textarea,[contenteditable=true]');
 // 편집기·페이지 목록·곡 목록·입력 요소가 맡지 않는 실행 취소는 되돌리기 알림의 동작을 실행한다.
-const noticeUndo=(action,target)=>action==='undo'&&hasUndoNotice()&&!target?.closest('#editor');
+const noticeUndo=(action,target)=>action==='undo'&&hasUndoNotice()&&!target?.closest('#editor,#editor-options,#editor-view-controls');
 function canEdit(action,target){
   if(inputTarget(target))return true;
   if(target?.closest('#pages'))return ['undo','redo','delete'].includes(action);
@@ -1109,7 +1142,7 @@ function shortcuts(){
     ['V / T / M','선택 / 텍스트 / 가림'],['P','파트 도장'],['B / H / E','펜 / 형광펜 / 지우개'],
     ['U / S / X / A','최근 기호 / 슬래시 / X 표시 / 화살표'],['C','선택한 악보의 자르기 모드'],
     ['F2','곡 순서에서 곡 이름 변경'],['Alt+↑ / Alt+↓','곡 순서 변경'],
-    ['Delete / Backspace','선택한 객체 삭제 · 곡 순서에서는 Delete로 곡 제거'],
+    ['Delete / Backspace','선택한 객체 삭제 · 곡 순서에서는 Delete로 곡 제거 · 페이지 목록에서는 선택한 페이지 제거'],
     ['방향키 / Shift+방향키','선택한 객체를 1pt / 10pt 이동'],['Ctrl+A','현재 페이지의 모든 객체 선택'],
     ['Ctrl+휠','포인터를 중심으로 확대·축소'],['Space+드래그','악보 화면 이동']
   ])list.append(el('dt',keys),el('dd',meaning));

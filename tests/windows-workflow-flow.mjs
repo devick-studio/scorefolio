@@ -159,6 +159,41 @@ test('곡 설정은 악보집 적용이 기본이고 라이브러리 저장은 �
   assert.equal(await draft(),null,'버린 입력은 악보집에 반영하지 않습니다.');
 }));
 
+test('라이브러리 버전 설정은 입력을 바꾼 뒤 Esc나 취소를 누르면 버릴지 묻는다',()=>withApp(async ({win,button})=>{
+  const modal=win.locator('#modal');
+  const ask=win.getByRole('dialog',{name:'버전 설정 변경을 버릴까요?',exact:true});
+  const bpm=modal.getByRole('spinbutton',{name:'BPM',exact:true});
+  async function openSettings(){
+    await button('버전 작업').click();
+    await win.getByRole('menuitem',{name:'버전 설정',exact:true}).click();
+    await bpm.waitFor();
+  }
+  await button('곡 라이브러리').click();
+  await button('곡 선택 첫째 노래').click();
+  await openSettings();
+  const original=await bpm.inputValue();
+  await bpm.fill('132');
+  await bpm.press('Escape');
+  await ask.getByText('입력한 버전 정보가 라이브러리에 저장되지 않습니다.',{exact:true}).waitFor();
+  assert.deepEqual(await ask.getByRole('button').allTextContents(),['계속 편집','버리기']);
+  await ask.getByRole('button',{name:'계속 편집',exact:true}).click();
+  await ask.waitFor({state:'hidden'});
+  assert.equal(await modal.isVisible(),true);
+  assert.equal(await bpm.inputValue(),'132');
+  await modal.getByRole('button',{name:'취소',exact:true}).click();
+  await ask.getByRole('button',{name:'버리기',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+
+  // 원래 값으로 되돌린 입력은 바뀌지 않은 것으로 보고 묻지 않고 닫는다.
+  await openSettings();
+  assert.equal(await bpm.inputValue(),original,'버린 입력은 저장하지 않습니다.');
+  await bpm.fill('132');
+  await bpm.fill(original);
+  await bpm.press('Escape');
+  await modal.waitFor({state:'hidden'});
+  assert.equal(await ask.count(),0);
+}));
+
 test('곡 이름 바꾸기는 다른 곳을 누르면 적용하고 Esc만 취소한다',()=>withApp(async ({win,button,draft})=>{
   await openBook(win,button);
   const input=win.locator('#entries').getByRole('textbox',{name:'곡명',exact:true});
@@ -182,6 +217,36 @@ test('곡 이름 바꾸기는 다른 곳을 누르면 적용하고 Esc만 취소
   await input.waitFor({state:'detached'});
   assert.deepEqual(await entryTitles(win),['1. 새 곡 이름']);
   assert.equal((await draft()).entries[0].title,'새 곡 이름');
+}));
+
+test('F2로 곡명을 고치는 중 다른 곡 행을 누르면 이름을 적용하고 누른 행을 선택한다',()=>withApp(async ({win,button,focused})=>{
+  await openBook(win,button);
+  await button('곡 추가').click();
+  const picker=win.getByRole('dialog',{name:'곡 추가',exact:true});
+  await picker.getByRole('button',{name:'곡 선택 둘째 노래',exact:true}).click();
+  await picker.getByRole('button',{name:'악보집에 추가',exact:true}).click();
+  await picker.getByRole('button',{name:'완료',exact:true}).click();
+  await win.locator('#modal').waitFor({state:'hidden'});
+  await win.waitForFunction(()=>document.querySelectorAll('#entries .list-btn').length===2);
+  await button('1. 첫째 노래').click();
+  await win.keyboard.press('F2');
+  await win.locator('#entries').getByRole('textbox',{name:'곡명',exact:true}).fill('바뀐 이름');
+  await win.locator('#entries .list-btn').nth(1).click();
+  await button('1. 바뀐 이름').waitFor();
+  const second=win.locator('#entries .list-btn').nth(1);
+  assert.equal(await second.getAttribute('aria-pressed'),'true','누른 행이 선택됩니다.');
+  assert.equal(await focused(second),true,'초점이 누른 행에 있습니다.');
+}));
+
+test('조옮김 계산기는 코드 없이 키만 골라도 장·단조 불일치를 알린다',()=>withApp(async ({win})=>{
+  await command(win,'도구','조옮김 계산기');
+  const modal=win.locator('#modal');
+  await win.getByLabel('코드 진행').fill('');
+  await win.getByLabel('시작 키').fill('Am');
+  await win.getByLabel('목표 키').fill('C');
+  await modal.locator('.dialog-message').getByText('시작 키는 단조, 목표 키는 장조입니다.',{exact:false}).waitFor();
+  assert.equal(await win.getByLabel('계산 결과').inputValue(),'');
+  assert.equal(await modal.getByRole('button',{name:'결과 복사',exact:true}).isDisabled(),true);
 }));
 
 test('조옮김 계산기는 경고와 오류를 창 안에 보이고 결과를 믿을 수 없으면 비운다',()=>withApp(async ({win})=>{

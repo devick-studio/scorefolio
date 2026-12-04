@@ -55,6 +55,7 @@
   --primary-ink: #182332;
   --error: #f4a7aa;
   --danger-ink: #24272b;
+  --shadow-color: #0009;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -75,6 +76,7 @@ button:where(:hover:enabled) { background: var(--hover); }
 :is(button,input,select,textarea,summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input:is([type=checkbox],[type=radio]) { accent-color: var(--accent); }
 button:disabled { opacity: .45; cursor: default; }
+[aria-busy=true] button { opacity: .45; cursor: default; }
 .primary { background: var(--accent); color: var(--primary-ink); border-color: var(--accent); }
 .primary:hover:enabled { background: var(--accent-hover); }
 /* 되돌릴 수 없는 동작에만 쓰는 채운 위험 버튼. */

@@ -7,7 +7,7 @@ export function el(tag,text,cls) {
 }
 // 오류 문구는 다음 사용자 입력(포인터·키)까지 유지해 뒤따르는 일반 상태 문구가 덮지 않게 한다.
 let errorShown=false,errorWatch=false;
-// 진행 표시(busy)는 진행 문구에만 붙이므로 다른 상태 문구를 쓰면 뗀다.
+// 진행 표시(busy)는 실행 중인 작업이 있는 동안 오류가 아닌 문구에도 유지한다.
 export function status(text,error=false) {
   if(!error&&errorShown)return;
   if(error&&!errorWatch){
@@ -15,7 +15,8 @@ export function status(text,error=false) {
     for(const type of ['pointerdown','keydown'])document.addEventListener(type,()=>{errorShown=false;},true);
   }
   errorShown=error;
-  $('status').textContent=text; $('status').classList.toggle('error',error); $('status').classList.remove('busy');
+  $('status').textContent=text; $('status').classList.toggle('error',error);
+  if(error||!busyCommands.size)$('status').classList.remove('busy');
 }
 // 실행 중인 명령. 같은 data-command를 가진 메뉴·버튼은 이 동안 비활성화한다.
 const busyCommands=new Set();
@@ -63,6 +64,18 @@ export function dialog(title,{showClose=true}={}) {
   if(!$('modal').open)$('modal').showModal();
   return box;
 }
+// #modal이 닫혔을 때 handler를 한 번 부르고, 해제 함수를 돌려준다.
+// close 이벤트는 닫은 뒤 비동기로 오므로, 그사이 창이 다시 열렸으면 이전 창의 늦은 이벤트로 보고 무시한 채 다음 close를 기다린다.
+export function onModalClose(handler){
+  const modal=$('modal');
+  const close=()=>{
+    if(modal.open)return;
+    modal.removeEventListener('close',close);
+    handler();
+  };
+  modal.addEventListener('close',close);
+  return ()=>modal.removeEventListener('close',close);
+}
 // #modal이 열린 동안 Esc를 문서 단계에서 받아 handler에 넘기고, 해제 함수를 돌려준다.
 // Chromium은 사용자 활성화 없이 거듭된 Esc에서 취소할 수 없는 cancel을 보내고 바로 닫는데, 초점이 body나 방금 닫힌 확인 창에 남으면
 // #modal의 keydown으로는 그 Esc를 받지 못한다. 확인 창처럼 위에 열린 다른 대화상자의 Esc와 창 안에서 이미 처리한 Esc(페이지 번호 입력 등)는 둔다.
@@ -91,6 +104,27 @@ export async function withDialogSave(panel,action) {
     if(modal.open)focused?.focus();
   }
 }
+// 여러 필드를 입력하는 창에서 입력을 바꾼 뒤 취소·Esc·창 닫기를 하면 버릴지 묻는다. 되돌린 입력은 바뀌지 않은 것으로 본다.
+// panel의 입력 요소를 모두 채운 뒤 부른다. closeGuards: 창 닫기 요청이 먼저 거치는 확인 목록.
+export function guardModalInput({panel,closeGuards,title,message}){
+  const modal=$('modal');
+  const values=()=>JSON.stringify([...panel.querySelectorAll('input,textarea,select')].map(control=>control.value));
+  const initial=values();
+  const discard=async()=>values()===initial||await confirmDialog({title,message,confirm:'버리기',cancel:'계속 편집',danger:true});
+  const cancel=async()=>{if(await discard())closeDialog();};
+  // 저장 중(panel.inert)에는 withDialogSave가 Esc를 막으므로 여기서는 묻지 않는다.
+  const cancelKey=event=>{if(values()!==initial&&!panel.inert){event.preventDefault();void cancel();}};
+  // Chromium은 거듭된 Esc에서 cancel을 막을 수 없게 보내고 바로 닫으므로 Esc 키를 먼저 막고 묻는다. 창 안에서 이미 처리한 Esc는 둔다.
+  const stopEscape=onModalEscape(cancelKey);
+  modal.addEventListener('cancel',cancelKey);
+  closeGuards.push(discard);
+  onModalClose(()=>{
+    modal.removeEventListener('cancel',cancelKey);
+    stopEscape();
+    closeGuards.splice(closeGuards.indexOf(discard),1);
+  });
+  return {cancel,discard};
+}
 export function pagePreviewKeys(box,previous,next){
   box.onkeydown=event=>{
     if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
@@ -118,13 +152,13 @@ export function moreIcon(){
   return node;
 }
 
-// 위험 동작 확인. #modal 위에도 겹쳐 열 수 있도록 별도 dialog를 쓰고, 새 확인이 오면 이전 확인은 취소로 끝낸다.
+// 위험 동작 확인. #modal 위에도 겹쳐 열 수 있도록 별도 dialog를 쓰고, 새 확인이 오면 이전 확인은 그때까지의 선택(accepted)으로 끝낸다.
 let confirmState;
 function confirmElement(){
   let node=document.getElementById('confirm-modal');
   if(node)return node;
   node=el('dialog',null,'confirm-dialog');
-  node.id='confirm-modal';node.setAttribute('aria-labelledby','confirm-heading');
+  node.id='confirm-modal';node.setAttribute('aria-labelledby','confirm-heading');node.setAttribute('aria-describedby','confirm-message');
   // close 이벤트는 닫은 뒤 비동기로 오므로, 그사이 새 확인이 열렸으면 이전 확인의 늦은 이벤트로 보고 새 확인을 건드리지 않는다.
   node.addEventListener('close',()=>{if(node.open)return;const state=confirmState;confirmState=null;state?.resolve(state.accepted);});
   document.body.append(node);
@@ -140,7 +174,8 @@ export function confirmDialog({title,message,confirm,cancel='취소',danger=fals
   const dismiss=button(cancel,()=>node.close());
   const accept=button(confirm,()=>{state.accepted=true;node.close();},danger?'danger-fill':'primary');
   const actions=row(dismiss,accept);actions.classList.add('confirm-actions');
-  node.replaceChildren(heading,el('p',message),actions);
+  const body=el('p',message);body.id='confirm-message';
+  node.replaceChildren(heading,body,actions);
   if(!node.open)node.showModal();
   dismiss.focus();
   return result;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFDocument, PDFName, rgb } from 'pdf-lib';
@@ -52,6 +52,24 @@ test('PDF 내보내기 워커는 같은 원본 PDF를 한 번만 연다', async 
   assert.deepEqual(progress, [1, 2, 3, 4, 5].map(done => ({ done, total: 5 })));
 });
 
+test('PDF 내보내기는 원본 문서 정리가 실패해도 결과나 원래 오류를 가리지 않는다', async () => {
+  const bytes = await annotatedPdf(2);
+  const pages = [0, 1].map(n => scene('pdf', n));
+  const getAsset = async () => ({ bytes, mime: 'application/pdf' });
+  // 실제 pdfjs 문서를 닫은 뒤 destroy를 거부시켜 정리 실패를 재현한다.
+  const opener = failPage => async data => {
+    const doc = await openSourcePdf(data), task = doc.loadingTask, destroy = task.destroy.bind(task);
+    task.destroy = async () => { await destroy(); throw new Error('정리 오류'); };
+    if (failPage) doc.getPage = async () => { throw new Error('원래 오류'); };
+    return doc;
+  };
+  for (const layout of ['single', 'spread']) {
+    await assert.rejects(exportPdf(pages, getAsset, 0, { openPdf: opener(true), layout }), { message: '원래 오류' }, layout);
+    const { bytes: out } = await exportPdf(pages, getAsset, 0, { openPdf: opener(false), layout });
+    assert.equal((await PDFDocument.load(out)).getPageCount(), layout === 'single' ? 2 : 1, layout);
+  }
+});
+
 test('백업 워커는 VACUUM INTO 결과를 검증한 뒤 이름을 바꾼다', async t => {
   const dir = folder(t);
   const broken = join(dir, 'broken.sqlite');
@@ -66,6 +84,13 @@ test('백업 워커는 VACUUM INTO 결과를 검증한 뒤 이름을 바꾼다',
   mkdirSync(destination);
   await assert.rejects(restoreFile(broken, join(destination, 'next.sqlite')), /「broken\.sqlite」 복원 실패 · 지원하는 ScoreFolio 라이브러리 형식이 아닙니다\./);
   assert.deepEqual(readdirSync(destination), []);
+  // SQLite가 아닌 파일은 SQLite 오류(ERR_SQLITE_ERROR)가 나므로 영문 날 메시지 대신 라이브러리 파일 안내를 보인다.
+  const junk = join(dir, 'junk.sqlite');
+  writeFileSync(junk, 'not a database '.repeat(20));
+  await assert.rejects(restoreFile(junk, join(destination, 'next.sqlite')),
+    { message: '「junk.sqlite」 복원 실패 · 라이브러리 파일을 읽지 못했습니다. 손상되었거나 ScoreFolio 라이브러리 파일이 아닙니다.' });
+  assert.deepEqual(readdirSync(destination), []);
+  rmSync(junk);
   rmSync(destination, { recursive: true });
 
   // 앱처럼 WAL 연결이 열려 있고 체크포인트 전 변경이 있어도 별도 읽기 연결로 최신 내용을 백업한다.

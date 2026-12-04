@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newService,today,serviceDisplayName,servicePdfName,bookLabels,createEntry,sourcePages,attachVersion,duplicateService,
   clonePage,applyForm,fitDefaultScoreBelowHeader,replaceEntryVersion,emptyPage} from '../domain/document.mjs';
-import {restoreScore} from '../domain/editor.mjs';
+import {restoreScore,switchParent} from '../domain/editor.mjs';
+import {toScoreSpace} from '../domain/geometry.mjs';
 import {checkDocument,extractPages} from '../domain/store-document.mjs';
 import {createCover} from '../domain/document.mjs';
 import * as document from '../domain/document.mjs';
@@ -420,4 +421,49 @@ test('페이지 본문이 없는 이력 버전 요약과는 같다고 판정하�
   const version={id:'v1',entry:{...entry,versionId:'v1'},pages:sourcePages(entry,[{width:400,height:600}])};
   const attached=attachVersion(doc,version);
   assert.equal(document.entryMatchesVersion(doc,attached.id,{id:'v1',entry:version.entry,pageCount:1,summary:true}),false);
+});
+
+// 비균등하게 늘리고 회전한 악보에 편집기 변환 경로가 만든 scoreSpace 마킹을 붙인 문서
+function scoreSpaceDocument() {
+  const doc=newService(),entry=createEntry('곡','asset');
+  const [page]=sourcePages(entry,[{width:200,height:300}]);
+  const score={...page.items[0],w:page.items[0].w*1.5,angle:90};
+  const legacy=[
+    {id:'legacy-mask',kind:'mask',parentId:score.id,anchor:{x:40,y:50},x:-5,y:-4,w:20,h:12},
+    {id:'legacy-stroke',kind:'highlight',parentId:score.id,anchor:{x:30,y:40},points:[[0,0],[12,-3],[25,6]],size:9,color:'#ffeb3b',opacity:0.4},
+    {id:'legacy-segment',kind:'highlight',parentId:score.id,anchor:{x:30,y:40},x:2,y:3,w:20,h:0,size:9},
+  ].map(item=>toScoreSpace(score,item));
+  const linked=[
+    {id:'free-mask',kind:'mask',parentId:null,x:150,y:300,w:30,h:20},
+    {id:'free-highlight',kind:'highlight',parentId:null,points:[[150,300],[190,310]],size:8},
+  ].map(item=>switchParent(item,null,score));
+  page.items=[score,...legacy,...linked];
+  doc.entries=[entry];
+  doc.pages=[page];
+  return doc;
+}
+
+test('편집기가 만든 scoreSpace 가림·형광펜은 문서 검증을 통과한다',()=>{
+  const doc=scoreSpaceDocument();
+  const marks=doc.pages[0].items.slice(1);
+  assert.equal(marks.length,5);
+  assert.ok(marks.every(item=>item.scoreSpace===true));
+  assert.doesNotThrow(()=>checkDocument(doc));
+});
+
+test('scoreSpace는 true이고 가림·형광펜에만 허용한다',()=>{
+  const message='마킹의 종류, 좌표 또는 스타일을 확인해 주세요.';
+  const base={anchor:{x:40,y:50},x:0,y:0};
+  // 문서마다 악보 id가 새로 만들어지므로 같은 문서의 악보에 붙인다.
+  const attach=item=>{
+    const doc=scoreSpaceDocument();
+    doc.pages[0].items.push({...item,parentId:doc.pages[0].items[0].id});
+    return doc;
+  };
+  assert.throws(()=>checkDocument(attach({...base,id:'text',kind:'text',text:'가사',scoreSpace:true})),{message});
+  assert.throws(()=>checkDocument(attach({...base,id:'part',kind:'part',text:'V1',notation:'sections',stampStyle:'outline',scoreSpace:true})),{message});
+  assert.throws(()=>checkDocument(attach({...base,id:'pen',kind:'pen',points:[[0,0],[10,0]],size:2,scoreSpace:true})),{message});
+  assert.throws(()=>checkDocument(attach({...base,id:'mask',kind:'mask',w:10,h:10,scoreSpace:'yes'})),{message});
+  assert.throws(()=>checkDocument(attach({...base,id:'mask',kind:'mask',w:10,h:10,scoreSpace:false})),{message});
+  assert.doesNotThrow(()=>checkDocument(attach({...base,id:'mask',kind:'mask',w:10,h:10,scoreSpace:true})));
 });

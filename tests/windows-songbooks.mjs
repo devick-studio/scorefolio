@@ -110,8 +110,16 @@ try {
   await folderName.fill('임시 폴더');
   await folderName.press('Enter');
   await renameFolder.getByRole('alert').filter({hasText:'같은 이름의 폴더'}).waitFor();
+  await app.evaluate(({ipcMain})=>{
+    const rename=ipcMain._invokeHandlers.get('folio:renameFolder');
+    ipcMain.removeHandler('folio:renameFolder');
+    ipcMain.handle('folio:renameFolder',async(...args)=>{await new Promise(resolve=>setTimeout(resolve,500));return rename(...args);});
+  });
   await folderName.fill('  합창단 악보  ');
   await folderName.press('Enter');
+  // 저장 중에는 창이 aria-busy이고 버튼이 흐려진다.
+  await win.waitForFunction(()=>document.querySelector('[aria-busy=true] button'));
+  assert.equal(await renameFolder.getByRole('button',{name:'변경',exact:true}).evaluate(node=>getComputedStyle(node).opacity),'0.45');
   await renameFolder.waitFor({state:'hidden'});
   assert.equal(await folderFilter('합창단 악보').getAttribute('data-folder-id'),choir);
   assert.equal(await folderFilter('임시 폴더').getAttribute('aria-pressed'),'true');

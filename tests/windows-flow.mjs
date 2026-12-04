@@ -298,7 +298,7 @@ try {
   foldersAtBackup=await win.evaluate(()=>window.folio.listFolders());
   assert.deepEqual(foldersAtBackup.map(folder=>folder.name),['다음 달 자료','주일 자료']);
   assert.ok(catalogAtBackup.services.every(book=>book.folderId===foldersAtBackup[1].id));
-  await btn('다른 폴더로 복원').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('전환했습니다'));
+  await btn('다른 폴더로 복원').click();await win.waitForFunction(()=>document.getElementById('status').textContent==='검증된 라이브러리로 전환했습니다. 이전 라이브러리 파일은 그대로 남아 있습니다.');
   await btn('악보집').click();
   assert.equal(await win.locator('.book-results .book-open').count(),2);
   await btn('표지 보기').click();
@@ -402,7 +402,7 @@ try {
   },{destination,portable,reprint});
   await button('악보집').click();assert.equal(await win.locator('.book-results .book-open').count(),0);
   await command(win,'파일','백업 및 복원');await button('다른 폴더로 복원').click();
-  await win.waitForFunction(()=>document.querySelector('#status').textContent.includes('전환했습니다'));
+  await win.waitForFunction(()=>document.querySelector('#status').textContent==='검증된 라이브러리로 전환했습니다. 이전 라이브러리 파일은 그대로 남아 있습니다.');
   assert.deepEqual(await win.evaluate(()=>window.folio.list()),catalogAtBackup);
   assert.deepEqual(await win.evaluate(()=>window.folio.listFolders()),foldersAtBackup);
   const source=catalogAtBackup.songs[0].sources[0].assetId;
@@ -420,18 +420,30 @@ try {
 
 // 두 번째 실행은 기존 창을 복원·활성화하고 스스로 종료한다.
 const single=await launch(path.join(folder,'single'));
+const singleStart=Date.now();
 try {
   await single.firstWindow();
   await single.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].minimize());
   assert.equal(await single.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isMinimized()),true);
   const exe=await single.evaluate(()=>process.execPath);
+  const secondStart=Date.now();
   const second=spawn(exe,executablePath?[]:['.'],{cwd:fileURLToPath(new URL('../',import.meta.url)),env:{...env,SCOREFOLIO_DATA_DIR:path.join(folder,'single')},stdio:'ignore'});
   const exited=new Promise(resolve=>second.once('exit',resolve));
-  await exited;
+  let timer;
+  const limit=new Promise(resolve=>{timer=setTimeout(()=>resolve('timeout'),15000);});
+  const outcome=await Promise.race([exited,limit]);
+  clearTimeout(timer);
+  console.log('[timing] 두 번째 인스턴스 spawn→exit(ms)',Date.now()-secondStart);
+  if(outcome==='timeout'){second.kill();throw new Error('두 번째 인스턴스가 15초 안에 끝나지 않았습니다.');}
   await single.evaluate(({BrowserWindow})=>new Promise((resolve,reject)=>{
     const w=BrowserWindow.getAllWindows()[0],end=Date.now()+10000;
     const check=()=>!w.isMinimized()&&w.isFocused()?resolve():Date.now()>end?reject(new Error('기존 창이 앞으로 오지 않았습니다.')):setTimeout(check,100);
     check();
   }));
   console.log('두 번째 실행 · 기존 창 복원과 활성화');
-} finally {await single.close();}
+} finally {
+  const closeStart=Date.now();
+  console.log('[timing] single.close() 시작',closeStart-singleStart,'ms (launch 이후)');
+  await single.close();
+  console.log('[timing] single.close() 소요(ms)',Date.now()-closeStart);
+}

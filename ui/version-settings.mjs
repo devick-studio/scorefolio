@@ -1,4 +1,4 @@
-import {$,button,closeDialog,confirmDialog,dialog,el,field,onModalEscape,row,svg,withDialogSave} from './controls.mjs';
+import {button,closeDialog,dialog,el,field,guardModalInput,row,svg,withDialogSave} from './controls.mjs';
 import {versionName} from './library.mjs';
 import {checkVersionFields,normalizeTitle,versionKey} from '../domain/library-metadata.mjs';
 
@@ -47,7 +47,7 @@ function chevron() {
 
 // closeGuards: 창을 닫기 전에 거치는 확인 목록. 입력을 바꾼 채 창을 닫으려 하면 버릴지 묻는다.
 export function openEntrySettings({entry,songs,onApply,onSave,closeGuards=[]}) {
-  const modal=$('modal'),box=dialog('곡 설정',{showClose:false}), panel=el('div');
+  const box=dialog('곡 설정',{showClose:false}), panel=el('div');
   const title=field('곡명',entry.title),input=title.control;
   const suggestions=el('div',null,'song-suggestions');
   suggestions.id='song-name-suggestions';
@@ -159,23 +159,8 @@ export function openEntrySettings({entry,songs,onApply,onSave,closeGuards=[]}) {
   actions.classList.add('version-settings-actions');
   panel.append(titleBlock,fields.group,disclosure,library,feedback,actions);
   box.append(panel);
-  // 입력을 바꾼 뒤 취소·Esc·창 닫기를 하면 버릴지 묻는다. 되돌린 입력은 바뀌지 않은 것으로 본다.
-  const values=()=>JSON.stringify([...panel.querySelectorAll('input,textarea')].map(control=>control.value));
-  const initial=values();
-  const discard=async()=>values()===initial||await confirmDialog({title:'곡 설정 변경을 버릴까요?',
-    message:'입력한 곡명과 버전 정보가 악보집에 적용되지 않습니다.',confirm:'버리기',cancel:'계속 편집',danger:true});
-  const cancel=async()=>{if(await discard())closeDialog();};
-  // 저장 중(panel.inert)에는 withDialogSave가 Esc를 막으므로 여기서는 묻지 않는다.
-  const cancelKey=event=>{if(values()!==initial&&!panel.inert){event.preventDefault();void cancel();}};
-  // Chromium은 거듭된 Esc에서 cancel을 막을 수 없게 보내고 바로 닫으므로 Esc 키를 먼저 막고 묻는다. 후보 목록 닫기 등 이미 처리한 Esc는 둔다.
-  const stopEscape=onModalEscape(cancelKey);
-  modal.addEventListener('cancel',cancelKey);
-  closeGuards.push(discard);
-  modal.addEventListener('close',()=>{
-    modal.removeEventListener('cancel',cancelKey);
-    stopEscape();
-    closeGuards.splice(closeGuards.indexOf(discard),1);
-  },{once:true});
+  const {cancel}=guardModalInput({panel,closeGuards,title:'곡 설정 변경을 버릴까요?',
+    message:'입력한 곡명과 버전 정보가 악보집에 적용되지 않습니다.'});
   input.oninput=()=>{
     if(composing)return;
     feedback.textContent='';

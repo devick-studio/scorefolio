@@ -4,6 +4,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron } from 'playwright-core';
+import { createEntry, newService } from '../domain/document.mjs';
+import { checkDocument } from '../domain/store-document.mjs';
 
 test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변환을 수행한다',{timeout:55000},async t=>{
   const dir=await mkdtemp(join(tmpdir(),'scorefolio-editor-'));
@@ -207,7 +209,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       const single=await burst(-100,1);
       assert.ok(Math.abs(many.width/single.width-1)<0.01,JSON.stringify({many,single,base}));
       assert.ok(many.width>base*1.1);
-      assert.ok(many.repaints<=1,'연속 휠 이벤트는 한 번만 다시 그린다 '+many.repaints);
+      assert.equal(many.repaints,1,'연속 휠 이벤트는 정확히 한 번만 다시 그린다 '+many.repaints);
     });
 
     await t.test('devicePixelRatio가 바뀌면 다시 렌더링한다',async()=>{
@@ -397,6 +399,79 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal((await itemOf('linked')).scoreSpace,true);
       assert.ok(Math.abs((moved.x-anchor.x)*3.6-10)<1e-6,'악보 배율을 거쳐 페이지에서 10pt 이동합니다.');
       assert.equal(moved.y,anchor.y);
+    });
+
+    await t.test('창 초점을 잃은 뒤의 방향키 이동은 새 실행 취소 단계가 된다',async()=>{
+      const free={id:'free',kind:'mask',parentId:null,x:250,y:180,w:30,h:20};
+      await show({...initial,id:'nudge-blur',items:[...initial.items,free]});
+      await canvas.locator('[data-id="free"]').waitFor();
+      await click(265,190);
+      const x=async()=>(await current()).items.find(item=>item.id==='free').x;
+      await win.keyboard.down('ArrowRight');
+      await win.evaluate(()=>window.dispatchEvent(new Event('blur')));
+      await win.keyboard.down('ArrowRight');
+      await win.keyboard.up('ArrowRight');
+      assert.equal(await x(),252);
+      await viewport.press('Control+z');
+      assert.equal(await x(),251);
+    });
+
+    await t.test('붙여넣기 오프셋은 여백 안에서 멈추고 다른 페이지에서는 처음부터 센다',async()=>{
+      const free={id:'free',kind:'mask',parentId:null,x:250,y:180,w:30,h:20};
+      await show({...initial,id:'paste-margin',items:[...initial.items,free]});
+      await canvas.locator('[data-id="free"]').waitFor();
+      await click(265,190);
+      await win.locator('[data-act="copy"]').click();
+      await win.evaluate(()=>{for (let i=0;i<70;i++) document.querySelector('[data-act="paste"]').click();});
+      const last=(await current()).items.at(-1);
+      assert.equal((await current()).items.length,72);
+      assert.ok(last.x+last.w<=595.28+1e-6,'붙여넣은 객체가 종이 밖으로 나가지 않는다 '+(last.x+last.w));
+      await show({...initial,id:'paste-other',items:[...initial.items,free]});
+      await win.locator('[data-act="paste"]').click();
+      const copy=(await current()).items.at(-1);
+      assert.deepEqual([copy.x,copy.y],[free.x+9,free.y+9]);
+    });
+
+    await t.test('Ctrl로 마킹 두 개를 고르면 N개 선택 안내를 보인다',async()=>{
+      const marks=[{id:'a',kind:'mask',parentId:null,x:250,y:180,w:30,h:20},{id:'b',kind:'mask',parentId:null,x:350,y:180,w:30,h:20}];
+      await show({...initial,id:'multi-note',items:[...initial.items,...marks]});
+      await canvas.locator('[data-id="b"]').waitFor();
+      await canvas.locator('[data-id="a"]').click();
+      await canvas.locator('[data-id="b"]').click({modifiers:['Control']});
+      const note=win.locator('[data-note]');
+      assert.equal(await note.isVisible(),true);
+      assert.equal((await note.textContent()).trim(),'2개 선택 · Ctrl 또는 Shift를 누른 채 클릭해 선택을 바꾸세요.');
+    });
+
+    await t.test('불투명도가 다른 마킹을 함께 고르면 빈 값으로 보이고 바꾸면 한 번에 실행 취소된다',async()=>{
+      const marks=[{id:'a',kind:'mask',parentId:null,x:250,y:180,w:30,h:20,opacity:0.4},
+        {id:'b',kind:'mask',parentId:null,x:350,y:180,w:30,h:20,opacity:0.7}];
+      const items=[...initial.items,...marks];
+      await show({...initial,id:'multi-opacity',items});
+      await canvas.locator('[data-id="b"]').waitFor();
+      await canvas.locator('[data-id="a"]').click();
+      await canvas.locator('[data-id="b"]').click({modifiers:['Control']});
+      const opacity=win.getByRole('spinbutton',{name:'불투명도 (%)',exact:true});
+      assert.equal(await opacity.inputValue(),'');
+      assert.equal(await opacity.getAttribute('placeholder'),'여러 값');
+      await opacity.fill('50');
+      await opacity.press('Tab');
+      assert.deepEqual((await current()).items.slice(1).map(item=>item.opacity),[0.5,0.5]);
+      await viewport.press('Control+z');
+      assert.deepEqual((await current()).items,items);
+    });
+
+    await t.test('값이 바뀌지 않는 다중 속성 편집은 실행 취소 기록을 남기지 않는다',async()=>{
+      const marks=[{id:'a',kind:'mask',parentId:null,x:250,y:180,w:30,h:20,opacity:1},
+        {id:'b',kind:'mask',parentId:null,x:350,y:180,w:30,h:20,opacity:1}];
+      await show({...initial,id:'multi-noop',items:[...initial.items,...marks]});
+      await canvas.locator('[data-id="b"]').waitFor();
+      await canvas.locator('[data-id="a"]').click();
+      await canvas.locator('[data-id="b"]').click({modifiers:['Control']});
+      const opacity=win.getByRole('spinbutton',{name:'불투명도 (%)',exact:true});
+      assert.equal(await opacity.inputValue(),'100');
+      await opacity.evaluate(input=>{input.value='100'; input.dispatchEvent(new Event('change',{bubbles:true}));});
+      assert.equal(await button('실행 취소').isDisabled(),true);
     });
 
     await t.test('Ctrl+A는 현재 페이지의 모든 객체를 선택한다',async()=>{
@@ -754,6 +829,31 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.ok(Math.abs(pastedBox.width/pastedBox.height-beforeCopy.width/beforeCopy.height)<0.04);
     });
 
+    await t.test('편집기가 그리거나 변환한 scoreSpace 가림·형광펜은 문서 검증을 통과한다',async()=>{
+      const piece={...initial.items[0],w:200,h:200};
+      // 표시 없이 저장된 기존 연결 마킹은 악보 크기 조절 직전에 scoreSpace로 바뀐다.
+      const legacy=[
+        {id:'legacy-mask',kind:'mask',parentId:piece.id,anchor:{x:85,y:90},x:0,y:0,w:10,h:5},
+        {id:'legacy-stroke',kind:'highlight',parentId:piece.id,anchor:{x:20,y:30},points:[[0,0],[10,2]],size:4},
+        {id:'legacy-segment',kind:'highlight',parentId:piece.id,anchor:{x:20,y:60},x:0,y:0,w:15,h:0,size:4},
+      ];
+      await show({...initial,id:'score-space-check',items:[piece,...legacy]});
+      await score.waitFor();
+      await viewport.press('m');
+      await drag(150,200,190,220);
+      await viewport.press('h');
+      await drag(150,260,220,265);
+      await viewport.press('v');
+      await click(260,290);
+      await drag(300,240,500,240);
+      const page=await current();
+      assert.ok(page.items[0].w>390);
+      assert.deepEqual(page.items.slice(1).map(item=>[item.kind,item.scoreSpace]),
+        [['mask',true],['highlight',true],['highlight',true],['mask',true],['highlight',true]]);
+      const entry={...createEntry('곡',piece.assetId),id:piece.entryId};
+      assert.doesNotThrow(()=>checkDocument({...newService(),entries:[entry],pages:[page]}));
+    });
+
     await t.test('도장 도구의 기존 도장 클릭은 유지하고 끌면 한 단계로 이동한다',async()=>{
       const part={id:'direct-part',kind:'part',text:'A',stampStyle:'outline',notation:'letters',x:500,y:260,parentId:null};
       const items=[...initial.items,part];
@@ -1097,6 +1197,31 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       }
     });
 
+    await t.test('강제 색 모드에서는 밝은·어두운 테마 모두 색상표 hover 링이 시스템 색이다',async()=>{
+      await show({...initial,id:'tool-colors-hover'});
+      await viewport.press('h');
+      const swatch=win.getByRole('group',{name:'빠른 색상',exact:true}).getByRole('button',{name:'주황',exact:true});
+      await win.emulateMedia({forcedColors:'active'});
+      try {
+        await swatch.hover();
+        for (const theme of ['light','dark']) {
+          const ring=await swatch.locator('.color-palette__chip').evaluate((node,effectiveTheme)=>{
+            const root=document.documentElement,previous=root.dataset.effectiveTheme;
+            root.dataset.effectiveTheme=effectiveTheme;
+            const probe=document.createElement('i');
+            probe.style.color='CanvasText';
+            node.append(probe);
+            const result={shadow:getComputedStyle(node).boxShadow,text:getComputedStyle(probe).color};
+            probe.remove();
+            if (previous===undefined) delete root.dataset.effectiveTheme; else root.dataset.effectiveTheme=previous;
+            return result;
+          },theme);
+          assert.ok(ring.shadow.includes(ring.text),`강제 색 모드의 hover 링은 CanvasText입니다(${theme}). ${JSON.stringify(ring)}`);
+        }
+      } finally {
+        await win.emulateMedia({forcedColors:null});
+      }
+    });
     await t.test('색상표에서 고른 색을 키보드와 마우스로 마킹에 적용한다',async()=>{
       await show({...initial,id:'tool-colors'});
       const palette=win.getByRole('group',{name:'빠른 색상',exact:true});

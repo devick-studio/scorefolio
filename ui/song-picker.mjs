@@ -1,4 +1,4 @@
-import {$,button,closeDialog,dialog,el,pagePreviewKeys,row,svg,withDialogSave} from './controls.mjs';
+import {$,button,closeDialog,dialog,el,onModalClose,pagePreviewKeys,row,svg,withDialogSave} from './controls.mjs';
 import {arrangementsFor,versionName} from './library.mjs';
 import {dialogError} from './version-settings.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
@@ -150,7 +150,7 @@ export function openSongPicker({songs,getAsset,onAdd,onImport,onBlank}){
   }
   pagePreviewKeys(preview,previous,next);
   search.oninput=draw;
-  $('modal').addEventListener('close',()=>render?.abort(),{once:true});
+  onModalClose(()=>render?.abort());
   draw();
   search.focus({preventScroll:true});
 }

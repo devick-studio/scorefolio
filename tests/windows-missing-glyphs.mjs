@@ -51,5 +51,42 @@ try {
   await link.click();
   await win.waitForFunction(()=>!document.getElementById('modal').open);
   await win.waitForFunction(()=>document.getElementById('page-state').textContent.startsWith('2 / 2페이지'));
-  console.log('누락 글자 대화상자 · 글자 칩 · U+2713 · 위치 링크로 2페이지 열기 확인');
+
+  // 라이브러리 "버전 PDF"는 악보집 밖의 페이지이므로 위치를 링크 없는 글로만 보인다.
+  const closeMissing=async()=>{
+    await modal.getByRole('button',{name:'확인',exact:true}).click();
+    await win.waitForFunction(()=>!document.getElementById('modal').open);
+  };
+  await win.getByRole('button',{name:'곡 라이브러리',exact:true}).click();
+  await win.getByRole('button',{name:'곡 선택 테스트 곡',exact:true}).click();
+  await win.locator('#library-view').getByRole('button',{name:'버전 PDF',exact:true}).click();
+  await modal.getByRole('heading',{name:'일부 글자가 PDF에 표시되지 않습니다'}).waitFor();
+  assert.equal(await modal.locator('.missing-glyph-link').count(),0,'라이브러리 버전 PDF의 위치는 링크가 아닙니다.');
+  assert.equal(await modal.locator('.missing-glyph-pages').innerText(),'2페이지 · 테스트 곡');
+  await closeMissing();
+
+  // PDF 미리보기에서 내보낸 경우에는 위치 링크가 미리보기 창을 닫고 해당 페이지를 연다.
+  await win.getByRole('button',{name:'악보집',exact:true}).click();
+  await win.locator('#pages [data-page-id]').first().click();
+  await win.waitForFunction(()=>document.getElementById('page-state').textContent.startsWith('1 / 2페이지'));
+  await win.getByRole('button',{name:'PDF 미리보기',exact:true}).click();
+  const preview=win.getByRole('dialog',{name:'PDF 미리보기'});
+  await preview.getByRole('button',{name:'PDF 내보내기',exact:true}).click();
+  await modal.getByRole('heading',{name:'일부 글자가 PDF에 표시되지 않습니다'}).waitFor();
+  assert.equal(await modal.locator('.missing-glyph-link').count(),1);
+  await modal.locator('.missing-glyph-link').click();
+  await win.waitForFunction(()=>!document.getElementById('modal').open);
+  assert.equal(await preview.count(),0,'위치 링크를 누르면 미리보기 창이 닫힙니다.');
+  assert.match(await win.locator('#page-state').innerText(),/^2 \/ 2페이지/);
+
+  // NBSP처럼 보이지 않는 글자는 빈 칩 대신 기호와 설명을 보인다.
+  await win.evaluate(async()=>{
+    const {showMissingGlyphs}=await import('scorefolio://local/ui/missing-glyphs.mjs');
+    showMissingGlyphs({file:'x.pdf',missingGlyphs:[{char:' ',code:'U+00A0',pages:[{index:0}]}],songName:()=>'곡'});
+  });
+  const invisible=modal.locator('.missing-glyph-chip');
+  await invisible.waitFor();
+  assert.equal(await invisible.innerText(),'␣');
+  assert.equal(await invisible.getAttribute('aria-label'),'보이지 않는 문자 U+00A0');
+  console.log('누락 글자 대화상자 · 글자 칩 · U+2713 · 위치 링크로 2페이지 열기 · 라이브러리 버전 PDF 링크 없음 · 미리보기 내보내기 링크 확인');
 } finally {await app.close();}

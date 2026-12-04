@@ -13,6 +13,9 @@ const messages = {
   unsupported: '설치된 Windows 앱에서 업데이트를 확인할 수 있습니다.',
 };
 
+// quitAndInstall()이 예외 없이 반환했는데도 앱이 끝나지 않으면 닫기 확인을 되돌리는 시간(ms).
+const installTimeoutMs = 30000;
+
 function newerStableVersion(value, currentVersion) {
   const version = semver.valid(value);
   return version && !semver.prerelease(version) && semver.gt(version, currentVersion) ? version : null;
@@ -30,6 +33,7 @@ export function createUpdates({ currentVersion, updater, home, publish = () => {
   let state = Object.freeze({ phase, currentVersion, version: remembered, percent: null, message: messages[phase], retryAction: null });
   let verifiedVersion = null;
   let installer = null;
+  let installTimer = null;
 
   function setState(phase, version = state.version, percent = null, message = messages[phase], retryAction = null) {
     state = Object.freeze({ phase, currentVersion, version, percent, message, retryAction });
@@ -75,6 +79,7 @@ export function createUpdates({ currentVersion, updater, home, publish = () => {
     });
     updater.on('error', () => {
       if (state.phase !== 'installing') return;
+      clearTimeout(installTimer);
       allowQuit(false);
       fail('installUpdate', '설치를 시작하지 못했습니다. 다시 시도하세요.');
     });
@@ -122,6 +127,8 @@ export function createUpdates({ currentVersion, updater, home, publish = () => {
 
   function installUpdate() {
     if (!installer || busy()) return state;
+    // 실패한 이전 시도의 타이머가 남아 있으면 재시도를 30초보다 일찍 실패로 끝내므로 먼저 해제한다.
+    clearTimeout(installTimer);
     if (!existsSync(installer)) {
       installer = null;
       return fail('downloadUpdate', '설치 파일을 찾을 수 없습니다. 업데이트를 다시 다운로드하세요.');
@@ -133,6 +140,12 @@ export function createUpdates({ currentVersion, updater, home, publish = () => {
       allowQuit(false);
       return fail('installUpdate', '설치를 시작하지 못했습니다. 다시 시도하세요.');
     }
+    installTimer = setTimeout(() => {
+      if (state.phase !== 'installing') return;
+      allowQuit(false);
+      fail('installUpdate', '설치를 시작하지 못했습니다. 다시 시도하세요.');
+    }, installTimeoutMs);
+    installTimer.unref?.();
     return state;
   }
 
