@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {readTheme,safeFileName,localDate,readLibraryPointer,writeLibraryPointer,locateLibrary,createPreferenceWriter,friendlyFsError,isWebUrl,defaultLibraryPath} from '../app/main-helpers.mjs';
+import {readTheme,safeFileName,localDate,readLibraryPointer,writeLibraryPointer,locateLibrary,createPreferenceWriter,friendlyFsError,isWebUrl,defaultLibraryPath,userDataOverride} from '../app/main-helpers.mjs';
 
 test('safeFileName은 예약어와 금지 문자를 정리하고 길이를 제한한다',()=>{
   assert.equal(safeFileName('CON'),'CON_');
@@ -197,4 +197,18 @@ test('사용자 폴더를 얻지 못하면 대체 경로 없이 오류 상태를
 test('사용자 폴더가 네트워크 경로면 오류 상태를 돌려준다',()=>{
   const r=defaultLibraryPath({dataDir:'',userData:'C:/ud',getHome:()=>'\\\\server\\share\\user'});
   assert.deepEqual(r,{ok:false,reason:'unc'});
+});
+
+test('SCOREFOLIO_DATA_DIR가 있으면 Store판이어도 그 폴더를 userData로 쓴다',()=>{
+  const r=userDataOverride({dataDir:'C:\\tmp\\x',windowsStore:true,appData:'C:\\U\\AppData\\Roaming'});
+  assert.equal(r,path.resolve('C:\\tmp\\x'));
+});
+
+test('Store판은 GitHub판과 다른 userData 폴더를 쓴다',()=>{
+  const r=userDataOverride({dataDir:undefined,windowsStore:true,appData:'C:\\U\\AppData\\Roaming'});
+  assert.equal(r,'C:\\U\\AppData\\Roaming\\ScoreFolioStore');
+});
+
+test('GitHub판과 개발 빌드는 기본 userData를 그대로 쓴다',()=>{
+  assert.equal(userDataOverride({dataDir:undefined,windowsStore:false,appData:'C:\\U\\AppData\\Roaming'}),null);
 });

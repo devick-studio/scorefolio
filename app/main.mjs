@@ -6,14 +6,17 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {Store} from '../domain/store.mjs';
 import {exclusive,exportPdfFile,backupFile,restoreFile,hasWorkers,terminateWorkers} from './worker.mjs';
 import {createUpdates} from './updates.mjs';
-import {themeModes,readTheme,safeFileName,localDate,writeLibraryPointer,createPreferenceWriter,isWebUrl,defaultLibraryPath} from './main-helpers.mjs';
+import {themeModes,readTheme,safeFileName,localDate,writeLibraryPointer,createPreferenceWriter,isWebUrl,defaultLibraryPath,userDataOverride} from './main-helpers.mjs';
 import {openLibrary} from './library-open.mjs';
 import {acquireLibraryLock} from './library-lock.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const origin='scorefolio://local';
 protocol.registerSchemesAsPrivileged([{scheme:'scorefolio',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}]);
-if (process.env.SCOREFOLIO_DATA_DIR) app.setPath('userData',path.resolve(process.env.SCOREFOLIO_DATA_DIR));
+// 단일 인스턴스 잠금 이름이 userData에서 정해지므로 requestSingleInstanceLock()보다 먼저 정해야 한다.
+// MSIX는 실제 AppData에 이미 있는 폴더를 가상화하지 않으므로 Store판은 GitHub판과 다른 폴더를 쓴다.
+const userDataPath=userDataOverride({dataDir:process.env.SCOREFOLIO_DATA_DIR,windowsStore:process.windowsStore===true,appData:app.getPath('appData')});
+if (userDataPath) app.setPath('userData',userDataPath);
 if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(start).catch(err=>{dialog.showErrorBox('ScoreFolio 시작 오류',err.message);app.quit();});
 app.on('second-instance',()=>{

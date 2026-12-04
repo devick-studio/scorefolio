@@ -133,3 +133,12 @@ export function defaultLibraryPath({dataDir,userData,getHome}) {
   if (target.startsWith('\\\\')) return {ok:false,reason:'unc'};
   return {ok:true,path:target};
 }
+
+// userData를 바꿔야 하면 그 경로를, 기본값을 유지해야 하면 null을 돌려준다.
+// Store(MSIX)판은 GitHub판이 만든 %APPDATA%\ScoreFolio를 가상화하지 않고 직접 쓰므로 설정과 단일 인스턴스 잠금이 섞인다.
+// 실제 AppData에 없는 새 폴더(ScoreFolioStore)를 써야 패키지 안으로 가상화되어 두 판이 분리된다.
+export function userDataOverride({dataDir,windowsStore,appData}) {
+  if (dataDir) return path.resolve(dataDir);
+  if (windowsStore===true) return path.join(appData,'ScoreFolioStore');
+  return null;
+}
