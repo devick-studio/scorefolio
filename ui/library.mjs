@@ -434,7 +434,8 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
   }
   function manageVersion(song,a,source) {
     const work=versionWork(song,a,source),entry=work.entries[0];
-    const box=dialog('버전 설정',{showClose:false}),feedback=dialogError();
+    // 곡 설정 창처럼 전용 패널을 두어 guard와 저장 중 inert가 공유 #modal-body가 아니라 이 창의 입력만 보게 한다.
+    const box=dialog('버전 설정',{showClose:false}),panel=el('div'),feedback=dialogError();
     const current={...entry};
     const fields=versionFields(current,current.key);
     async function save() {
@@ -446,7 +447,7 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
           closeDialog();return;
         }
         Object.assign(entry,patch);
-        saved=await withDialogSave(box,async()=>{
+        saved=await withDialogSave(panel,async()=>{
           const result=await api.saveLibrary(work,entry.id,'update');
           closeDialog();
           return result;
@@ -459,8 +460,9 @@ export function createLibrary({api,refresh,catalog,addVersion,importSong,history
     }
     const actions=row(button('취소',()=>cancel()),button('변경 저장',save,'primary'));
     actions.classList.add('library-dialog-actions');
-    box.append(fields.group,feedback,actions);
-    const {cancel}=guardModalInput({panel:box,closeGuards,title:'버전 설정 변경을 버릴까요?',
+    panel.append(fields.group,feedback,actions);
+    box.append(panel);
+    const {cancel}=guardModalInput({panel,closeGuards,title:'버전 설정 변경을 버릴까요?',
       message:'입력한 버전 정보가 라이브러리에 저장되지 않습니다.'});
     fields.group.querySelector('input').focus();
   }
