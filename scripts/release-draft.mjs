@@ -13,7 +13,7 @@ export function createGh(spawn = spawnSync) {
       if (args[0] === 'api' && /^HTTP\/\S+ 404\b/.test(stdout)) return null;
       throw new Error(result.stderr.trim() || 'GitHub CLI 실행 실패');
     }
-    if (args[0] !== 'api') return stdout;
+    if (!args.includes('--include')) return stdout;
     return stdout.slice(stdout.search(/\r?\n\r?\n/)).trim();
   };
 }
@@ -29,9 +29,17 @@ async function artifactDigest(name) {
 export async function prepareDraft(tag, command = gh, digest = artifactDigest) {
   const installer = `ScoreFolio-Setup-${tag.slice(1)}.exe`;
   const names = [installer, installer+'.blockmap', 'latest.yml'];
-  // REST 응답은 gh release view와 달리 draft 필드를 쓰며, 릴리스가 없으면 command가 null을 돌려준다.
-  const view = ['api','repos/'+(process.env.GITHUB_REPOSITORY ?? '{owner}/{repo}')+'/releases/tags/'+tag,'--include'];
-  const release = JSON.parse(command(view));
+  const repo = 'repos/'+(process.env.GITHUB_REPOSITORY ?? '{owner}/{repo}');
+  // 태그 조회 API는 공개된 릴리스만 돌려주고 초안은 404이므로, 없으면 초안이 보이는 목록에서 찾는다.
+  // --jq는 페이지마다 적용되므로 릴리스마다 한 줄 JSON으로 받아 페이지 이어붙임 문제를 피한다.
+  const view = () => {
+    const published = command(['api',repo+'/releases/tags/'+tag,'--include']);
+    if (published !== null) return JSON.parse(published);
+    const listed = command(['api',repo+'/releases','--paginate','--jq','.[]|tojson']).split('\n').filter(Boolean).map(line=>JSON.parse(line)).filter(item=>item.tag_name === tag);
+    if (listed.length > 1) throw new Error(`${tag} 태그의 릴리스 초안이 ${listed.length}개입니다. 중복 초안을 정리한 뒤 다시 실행하세요.`);
+    return listed[0] ?? null;
+  };
+  const release = view();
   if (!release) {
     command(['release','create',tag,...names.map(name=>'release/'+name),'--draft','--verify-tag','--generate-notes','--title','ScoreFolio '+tag]);
     return;
@@ -45,7 +53,7 @@ export async function prepareDraft(tag, command = gh, digest = artifactDigest) {
       throw new Error(`초안의 ${name}을 확인하세요. 기존 자산과 같은 빌드로 재시도해야 합니다.`);
   }
   if (missing.length) {
-    if (!JSON.parse(command(view))?.draft) throw new Error('초안 상태가 변경되어 업로드를 중단합니다.');
+    if (!view()?.draft) throw new Error('초안 상태가 변경되어 업로드를 중단합니다.');
     command(['release','upload',tag,...missing.map(name=>'release/'+name)]);
   }
 }
