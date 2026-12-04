@@ -6,7 +6,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {Store} from '../domain/store.mjs';
 import {exclusive,exportPdfFile,backupFile,restoreFile,hasWorkers,terminateWorkers} from './worker.mjs';
 import {createUpdates} from './updates.mjs';
-import {safeFileName,localDate,readLibraryPointer,isWebUrl} from './main-helpers.mjs';
+import {themeModes,readTheme,safeFileName,localDate,readLibraryPointer,isWebUrl} from './main-helpers.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const origin='scorefolio://local';
@@ -28,11 +28,6 @@ function resetCloseRequest() {
   closeRequested=false;
 }
 const maxImportBytes=300*1024*1024;
-const themeModes=['system','light','dark'];
-function readTheme(file) {
-  try {const {theme}=JSON.parse(fs.readFileSync(file,'utf8'));return themeModes.includes(theme)?theme:'system';}
-  catch {return 'system';}
-}
 // 위치 파일이 손상되었거나 대상 라이브러리가 없을 때 사용자가 복구 방법을 고르게 한다. null이면 종료.
 async function locateLibrary(home,pointer) {
   const fallback=path.join(home,'library.sqlite');

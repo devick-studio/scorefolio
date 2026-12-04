@@ -1,6 +1,13 @@
 import fs from 'node:fs';
 import {today} from '../domain/document.mjs';
 
+export const themeModes=['system','light','dark'];
+// 저장값이 없거나 손상되면 렌더러의 applyStoredTheme과 같은 'light'로 시작해 첫 실행 화면이 바뀌지 않게 한다(DESIGN.md: 밝은 테마가 기본).
+export function readTheme(file) {
+  try {const {theme}=JSON.parse(fs.readFileSync(file,'utf8'));return themeModes.includes(theme)?theme:'light';}
+  catch {return 'light';}
+}
+
 const reserved=/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
 // Windows 파일 이름 금지 문자·예약어·끝의 점/공백을 정리하고 120자로 제한한다.

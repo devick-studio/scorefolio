@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {safeFileName,localDate,readLibraryPointer,friendlyFsError,isWebUrl} from '../app/main-helpers.mjs';
+import {readTheme,safeFileName,localDate,readLibraryPointer,friendlyFsError,isWebUrl} from '../app/main-helpers.mjs';
 
 test('safeFileName은 예약어와 금지 문자를 정리하고 길이를 제한한다',()=>{
   assert.equal(safeFileName('CON'),'CON_');
@@ -45,4 +45,20 @@ test('isWebUrl은 http와 https만 허용한다',()=>{
   assert.ok(!isWebUrl('javascript:alert(1)'));
   assert.ok(!isWebUrl('file:///C:/x'));
   assert.ok(!isWebUrl('not a url'));
+});
+
+test('readTheme는 저장값이 없거나 손상되면 light로, 유효하면 저장값으로 읽는다',()=>{
+  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'scorefolio-theme-'));
+  try {
+    const file=path.join(folder,'preferences.json');
+    assert.equal(readTheme(file),'light');
+    fs.writeFileSync(file,'{손상');
+    assert.equal(readTheme(file),'light');
+    fs.writeFileSync(file,JSON.stringify({theme:'unknown'}));
+    assert.equal(readTheme(file),'light');
+    for(const theme of ['system','dark','light']){
+      fs.writeFileSync(file,JSON.stringify({theme}));
+      assert.equal(readTheme(file),theme);
+    }
+  } finally {fs.rmSync(folder,{recursive:true,force:true});}
 });
