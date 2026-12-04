@@ -73,7 +73,7 @@ button {
 }
 button:where(:hover:enabled) { background: var(--hover); }
 :is(button,input,select,textarea,summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-input[type=checkbox] { accent-color: var(--accent); }
+input:is([type=checkbox],[type=radio]) { accent-color: var(--accent); }
 button:disabled { opacity: .45; cursor: default; }
 .primary { background: var(--accent); color: var(--primary-ink); border-color: var(--accent); }
 .primary:hover:enabled { background: var(--accent-hover); }
@@ -161,6 +161,10 @@ dialog h2 { margin: 0 0 14px; }
 .confirm-dialog { width: min(440px,90vw); border-radius: var(--dialog-radius); }
 .confirm-dialog p { margin: 0; overflow-wrap: anywhere; }
 .confirm-dialog .confirm-actions { justify-content: flex-end; margin-top: 20px; }
+/* PDF 내보내기 설정의 배치 라디오 그룹. */
+.pdf-layout-options { border: 0; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.pdf-layout-options legend { padding: 0; margin-block-end: 8px; font-weight: 600; }
+.pdf-layout-option { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 dialog .field { margin-bottom: 9px; }
 dialog .row { margin-top: 8px; }
 /* 대화상자 안 경고·오류: 입력 아래 오류 색 테두리 상자. 비면 자리를 차지하지 않는다. */
