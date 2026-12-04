@@ -96,10 +96,14 @@ function checkAssetMime(bytes, mime) {
   if (!detected || mime !== detected) throw new Error('악보 원본의 형식이 일치하지 않거나 지원하지 않습니다.');
 }
 
+// 다른 판에서 더 새 버전으로 연 라이브러리는 앱 업데이트로 풀리므로 일반 형식 오류와 문구를 구분한다.
+export const newerLibraryMessage = '지원하는 ScoreFolio 라이브러리 형식이 아닙니다. 다른 판에서 더 새 버전으로 연 라이브러리라면 이 앱을 업데이트하세요.';
+
 function checkHeader(db) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
-  if (db.prepare('PRAGMA application_id').get().application_id !== APP_ID ||
-      ![1, 2, 3, SCHEMA_VERSION].includes(version)) {
+  const ours = db.prepare('PRAGMA application_id').get().application_id === APP_ID;
+  if (ours && version > SCHEMA_VERSION) throw new Error(newerLibraryMessage);
+  if (!ours || ![1, 2, 3, SCHEMA_VERSION].includes(version)) {
     throw new Error('지원하는 ScoreFolio 라이브러리 형식이 아닙니다.');
   }
   return version;
