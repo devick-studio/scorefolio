@@ -26,7 +26,8 @@ function attempt({chosen,defaultLibrary,acquireLock,openStore,mkdir}) {
   }
   const lock=acquireLock(p);
   if(lock.status==='busy') return {problem:busy};
-  if(lock.status!=='locked') return {problem:locationProblem(p,lock.error)};
+  // 잠금 파일이 손상된 경우 라이브러리 경로를 보이면 멀쩡한 라이브러리를 지우게 만들 수 있어 .lock 경로를 보인다.
+  if(lock.status!=='locked') return {problem:locationProblem(p+'.lock',lock.error)};
   try {return {opened:{store:openStore(p),dbPath:p,lock}};}
   catch(error) {
     // 대화상자를 보이는 동안 다른 창이 이 라이브러리를 열 수 있도록 잠금을 먼저 푼다.

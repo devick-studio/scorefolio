@@ -102,7 +102,16 @@ test('잠금 오류는 사용 중이 아니라 기본 위치 오류로 보인다
   const result=await openLibrary({pointer,defaultLibrary,ask:neverAsk,confirmRetry:f.answers([false]),mkdir:f.mkdir,acquireLock:f.acquireLock,openStore:f.openStore});
   assert.equal(result,null);
   assert.equal(f.calls.open.length,0);
-  assert.deepEqual(f.calls.dialogs,[{message:'라이브러리를 열 수 없습니다.',detail:[dbPath,'unable to open database file',guidance].join('\n\n')}]);
+  assert.deepEqual(f.calls.dialogs,[{message:'라이브러리를 열 수 없습니다.',detail:[dbPath+'.lock','unable to open database file',guidance].join('\n\n')}]);
+});
+
+test('잠금 파일이 손상되면 대화상자는 라이브러리가 아니라 .lock 경로를 보인다',async t=>{
+  const {dbPath,pointer,defaultLibrary}=setup(t);
+  const f=fakes({locks:[{status:'error',error:new Error('file is not a database')}]});
+  await openLibrary({pointer,defaultLibrary,ask:neverAsk,confirmRetry:f.answers([false]),mkdir:f.mkdir,acquireLock:f.acquireLock,openStore:f.openStore});
+  const parts=f.calls.dialogs[0].detail.split('\n\n');
+  assert.equal(parts[0],dbPath+'.lock');
+  assert.notEqual(parts[0],dbPath);
 });
 
 test('더 새 형식이면 업데이트 안내를 보이고 잠금을 푼다',async t=>{

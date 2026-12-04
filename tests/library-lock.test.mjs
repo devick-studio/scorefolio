@@ -46,6 +46,8 @@ test('잠금을 잡은 프로세스가 강제 종료되면 다음 잠금이 바�
   t.after(()=>child.kill());
   await new Promise((resolve,reject)=>{
     child.once('error',reject);
+    // 자식이 'locked'를 출력하기 전에 끝나면 영원히 기다리지 않고 실패시킨다.
+    child.once('exit',code=>reject(new Error('자식 프로세스가 잠금을 잡기 전에 종료됨: '+code)));
     child.stdout.on('data',d=>{if(String(d).includes('locked'))resolve();});
   });
   assert.equal(acquireLibraryLock(db).status,'busy');
