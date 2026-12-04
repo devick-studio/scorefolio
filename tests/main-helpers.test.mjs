@@ -134,3 +134,25 @@ test('설정 기록은 연속 호출에서 마지막 값만 남기고 임시 파
   assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).theme,'system');
   assert.deepEqual(fs.readdirSync(dir).filter(n=>n.endsWith('.tmp')),[]);
 }));
+
+test('locateLibrary는 읽기 오류일 때 기본 라이브러리로 열어도 포인터를 개명하지 않는다',()=>withDir(async dir=>{
+  const pointer=path.join(dir,'p.json');
+  const fallback=path.join(dir,'library.sqlite');
+  fs.mkdirSync(pointer);
+  const renamed=[];
+  const details=[];
+  const result=await locateLibrary({pointer,fallback,ask:async detail=>{details.push(detail);return 1;},rename:(...args)=>renamed.push(args)});
+  assert.equal(result,fallback);
+  assert.deepEqual(renamed,[]);
+  assert.notEqual(details[0],'라이브러리 위치 파일이 손상되었습니다.');
+  assert.ok(fs.statSync(pointer).isDirectory());
+}));
+
+test('locateLibrary는 손상 JSON이면 기본 라이브러리 선택 시 포인터를 개명한다',()=>withDir(async dir=>{
+  const pointer=path.join(dir,'p.json');
+  fs.writeFileSync(pointer,'{broken');
+  const renamed=[];
+  await locateLibrary({pointer,fallback:'F',ask:async()=>1,rename:(...args)=>renamed.push(args)});
+  assert.equal(renamed.length,1);
+  assert.equal(renamed[0][0],pointer);
+}));

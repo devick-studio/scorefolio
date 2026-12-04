@@ -65,16 +65,18 @@ export function writeLibraryPointer(pointer,target) {
 // 위치 파일이 손상되었거나 대상 라이브러리가 없을 때 ask로 복구 방법을 고르게 한다(0 다시 시도, 1 기본 라이브러리, 2 종료). null이면 종료.
 export async function locateLibrary({pointer,fallback,ask,exists=fs.existsSync,rename=fs.renameSync,now=()=>new Date()}) {
   for(;;) {
-    let problem;
+    let problem,readFailed=false;
     try {
       const saved=readLibraryPointer(pointer);
       if(!saved) return fallback;
       if(exists(saved.path)) return saved.path;
       problem='지정한 라이브러리를 찾을 수 없습니다. 데이터 드라이브를 연결한 뒤 다시 시도하세요.';
-    } catch(e) {problem=e.message;}
+    } catch(e) {problem=e.message;readFailed=e.message!==corruptPointerMessage;}
     const response=await ask(problem);
     if(response===0) continue;
     if(response===2) return null;
+    // 읽기 오류(권한·사용 중 등)는 포인터가 멀쩡할 수 있으므로 건드리지 않아 다음 실행에서 다시 읽게 한다.
+    if(readFailed) return fallback;
     // 원래 위치 정보를 복구할 수 있도록 삭제하지 않고 이름만 바꿔 보존한다.
     rename(pointer,pointer+'.broken-'+now().toISOString().replace(/[:.]/g,'-'));
     return fallback;
