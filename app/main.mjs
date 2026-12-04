@@ -144,6 +144,7 @@ async function start() {
   // Electron은 session-end 처리기가 끝나면 close 없이 곧바로(실측 약 30ms) 프로세스를 끝내므로 저장 확인을 거칠 수 없다.
   // 그래서 query-session-end에서 묻지 않고 바로 렌더러에 입력 확정과 초안 저장을 맡긴다. 이를 막으면 Windows가 종료 차단 화면을 띄운다.
   // session-end에서는 이후 닫기를 묻지 않게만 한다. 기다리면 메인 스레드가 막혀 렌더러의 저장 요청을 처리할 수 없으므로 제한 시간을 두고 기다리지 않는다.
+  // 로그오프 취소(WM_ENDSESSION wParam=0)에는 session-end가 오지 않음을 실측(probe)했으므로 취소 뒤 닫기는 평소처럼 묻는다.
   windowRef.on('query-session-end',()=>{
     if(sessionEnding) return;
     sessionEnding=true;

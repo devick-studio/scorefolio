@@ -41,7 +41,8 @@ async function typeText(win,button,text,position={x:20,y:25}){
 }
 // Windows 로그오프 순서대로 이 테스트가 띄운 개발 빌드 창 하나에만 세션 종료 메시지를 보낸다. 브로드캐스트하지 않는다.
 // 렌더러가 초안 저장을 알린 뒤 WM_ENDSESSION을 보내며, 그 사이 저장 확인 창이 한 번도 뜨지 않았는지 확인한다.
-async function endSession({app,win}){
+// ended=0이면 다른 앱 때문에 로그오프가 취소된 경우와 같다.
+async function endSession({app,win},ended=1){
   const hwnd=await app.evaluate(({BrowserWindow,ipcMain})=>{
     const saved=ipcMain._invokeHandlers.get('folio:sessionSaved');
     globalThis.sessionSaved=false;
@@ -61,7 +62,7 @@ async function endSession({app,win}){
   for(let i=0;i<30&&!await app.evaluate(()=>globalThis.sessionSaved);i++)await new Promise(r=>setTimeout(r,100));
   assert.equal(await app.evaluate(()=>globalThis.sessionSaved),true,'세션 종료 알림 뒤 렌더러가 초안 저장을 마쳤다고 알려야 합니다.');
   assert.equal(await win.evaluate(()=>window.promptSeen),false,'로그오프 중에는 저장 확인 창을 띄우지 않아야 합니다.');
-  send(0x16,1);
+  send(0x16,ended);
 }
 const pageTexts=document=>(document?.pages??[]).flatMap(page=>page.items.filter(item=>item.kind==='text').map(item=>item.text));
 async function savedBook(win){
@@ -220,6 +221,21 @@ try {
     const elapsed=Date.now()-started;
     assert.ok(elapsed>=9500&&elapsed<=13000,'10초 뒤 닫혀야 합니다: '+elapsed+'ms');
   }
+  session=await launch();
+  {
+    const {app,win,button,prompt,alive,exited}=session;
+    // 로그오프가 취소되면 이후 X는 평소처럼 저장 여부를 묻는다.
+    await win.locator('.book-results .book-open').first().click();
+    await typeText(win,button,dropped);
+    await endSession(session,0);
+    await win.waitForTimeout(1000);
+    assert.equal(alive(),true,'로그오프가 취소되면 앱이 계속 실행되어야 합니다.');
+    await requestClose(app);
+    await prompt.waitFor();
+    // 저장 안 함으로 정리해 세션 종료 때 저장한 초안도 지운다.
+    await prompt.getByRole('button',{name:'저장 안 함',exact:true}).click();
+    await within(exited,15000,'저장 안 함을 고른 뒤 앱이 종료되어야 합니다.');
+  }
   // 로그오프가 시작되면 묻지 않고 확정 전 입력을 초안으로 저장한 뒤 닫고, 다음 실행에서 복구한다.
   const loggedOff='로그오프 전 입력',savingText='저장 중 로그오프 입력';
   session=await launch();
@@ -265,7 +281,7 @@ try {
     const places=[kept.draft,...kept.saved].filter(document=>pageTexts(document).includes(savingText));
     assert.ok(places.length>0,'저장 중 로그오프한 입력이 저장본이나 초안에 남아야 합니다.');
   }
-  console.log('Windows 창 닫기 보호 검증 통과 · 입력 확정 후 저장 확인, 중복 요청 무시, 취소·저장·저장 안 함, 변경 없을 때 바로 종료, 목록 미표시, Esc 취소, 진행 중 닫기 안내, 중단된 렌더러 즉시 닫기, 수신 확인 없을 때 10초 뒤 닫기, 로그오프 때 묻지 않고 초안 저장·복구, 저장 중 로그오프 입력 보존');
+  console.log('Windows 창 닫기 보호 검증 통과 · 입력 확정 후 저장 확인, 중복 요청 무시, 취소·저장·저장 안 함, 변경 없을 때 바로 종료, 목록 미표시, Esc 취소, 진행 중 닫기 안내, 중단된 렌더러 즉시 닫기, 수신 확인 없을 때 10초 뒤 닫기, 로그오프 취소 뒤 저장 확인, 로그오프 때 묻지 않고 초안 저장·복구, 저장 중 로그오프 입력 보존');
 } finally {
   // 닫기 확인이 남아 app.close()가 끝나지 않을 수 있으므로 남은 프로세스는 강제로 정리한다.
   for(const child of launched)if(child.exitCode===null)spawnSync('taskkill',['/pid',String(child.pid),'/T','/F']);
