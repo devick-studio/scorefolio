@@ -14,7 +14,7 @@ const path=join(dir,'첫 곡.pdf');
 await writeFile(path,await pdf.save());
 const invalid=join(dir,'손상된 악보.pdf');
 await writeFile(invalid,'손상된 악보');
-const env={...process.env,SCOREFOLIO_DATA_DIR:dir};
+const env={...process.env,SCOREFOLIO_DATA_DIR:dir,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 const app=await electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env});
@@ -70,13 +70,13 @@ try {
   assert.equal(await pages.count(),0);
   await win.keyboard.press('Control+z');
   assert.equal(await pages.count(),2);
-  await button('악보집 미리보기').click();
-  const preview=win.getByRole('dialog',{name:'악보집 미리보기'});
+  await button('PDF 미리보기').click();
+  const preview=win.getByRole('dialog',{name:'PDF 미리보기'});
   await preview.getByText('1 / 2',{exact:true}).waitFor();
   await win.keyboard.press('ArrowRight');
   await preview.getByText('2 / 2',{exact:true}).waitFor();
   await win.keyboard.press('Escape');
-  await button('악보집 미리보기').waitFor();
+  await button('PDF 미리보기').waitFor();
   assert.equal(await win.locator('#pages [aria-current=page]').getAttribute('data-page-id'),active);
   await form.fill('A → B\nC → D');
   await button('곡 전체에 적용').click();
@@ -124,7 +124,7 @@ try {
   try{seed.saveDraft(example);}finally{seed.close();}
   await app.evaluate(({BrowserWindow},url)=>BrowserWindow.getAllWindows()[0].loadURL(url),appUrl);
   await button('1. 곡 A').click();
-  const applyScope=win.getByText('곡 전체 송폼 · 곡 A (2장)',{exact:true});
+  const applyScope=win.getByText('곡 전체 송폼 · 곡 A (2페이지)',{exact:true});
   await applyScope.waitFor();
   await win.locator('.score-editor__art [data-id="'+source.id+'"]').click({position:{x:35,y:120}});
   const canvas=win.getByLabel('악보 편집 캔버스',{exact:true});

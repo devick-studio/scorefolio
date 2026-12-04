@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {_electron as electron} from 'playwright-core';
 
 const folder=await mkdtemp(join(tmpdir(),'scorefolio-update-'));
-const env={...process.env,SCOREFOLIO_DATA_DIR:folder};
+const env={...process.env,SCOREFOLIO_DATA_DIR:folder,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 let app;
 try {
@@ -35,14 +35,14 @@ try {
 
   await app.evaluate(({ipcMain,BrowserWindow,dialog})=>{
     const window=BrowserWindow.getAllWindows()[0];
-    const data={phase:'idle',currentVersion:'1.6.0',version:null,percent:null,message:'',retryAction:null};
+    const data={phase:'idle',currentVersion:'0.1.0',version:null,percent:null,message:'',retryAction:null};
     const send=(phase,fields={})=>{
       const state={...data,phase,version:null,percent:null,message:'',retryAction:null,...fields};
       Object.assign(data,state);
       window.webContents.send('folio:updateChanged',state);
       return state;
     };
-    const available={version:'1.7.0'};
+    const available={version:'0.2.0'};
     let downloads=0,checks=0;
     const test={send,installedDraft:null,installs:0,rejectDraft:false,installFailure:null};
     globalThis.updateGuiTest=test;
@@ -95,8 +95,8 @@ try {
   await update.getByText(/최신 버전/).waitFor();
   await button('닫기',update).click();
 
-  await app.evaluate(()=>globalThis.updateGuiTest.send('available',{version:'1.7.0'}));
-  await notice.getByText(/1\.7\.0/).waitFor();
+  await app.evaluate(()=>globalThis.updateGuiTest.send('available',{version:'0.2.0'}));
+  await notice.getByText(/0\.2\.0/).waitFor();
   await button('새 악보집').click();
   const name=win.getByLabel('악보집 이름',{exact:true});
   await button('악보집 정보').click();
@@ -107,9 +107,9 @@ try {
   await win.reload();
   await updateLabel();
   assert.equal(await notice.isVisible(),false);
-  await app.evaluate(()=>globalThis.updateGuiTest.send('available',{version:'1.8.0'}));
-  await notice.getByText(/1\.8\.0/).waitFor();
-  await app.evaluate(()=>globalThis.updateGuiTest.send('available',{version:'1.7.0'}));
+  await app.evaluate(()=>globalThis.updateGuiTest.send('available',{version:'0.3.0'}));
+  await notice.getByText(/0\.3\.0/).waitFor();
+  await app.evaluate(()=>globalThis.updateGuiTest.send('available',{version:'0.2.0'}));
   await notice.waitFor({state:'hidden'});
 
   await command(win,'파일','백업 및 복원');

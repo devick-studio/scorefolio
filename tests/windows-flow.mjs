@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {_electron as electron} from 'playwright-core';
 import {PDFDocument,StandardFonts} from 'pdf-lib';
@@ -32,15 +33,14 @@ const data=path.join(folder,'data'), pdfPath=path.join(folder,'input.pdf'), outp
 const input=await PDFDocument.create(), font=await input.embedFont(StandardFonts.Helvetica);
 for(const text of ['Verse 1 C G/B Am F','Chorus Gsus4'])input.addPage([420,610]).drawText(text,{font,x:40,y:450});
 await fs.writeFile(pdfPath,await input.save());
-const env={...process.env,SCOREFOLIO_DATA_DIR:data};delete env.ELECTRON_RUN_AS_NODE;
+const env={...process.env,SCOREFOLIO_DATA_DIR:data,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 const launch=(profile=data)=>electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env:{...env,SCOREFOLIO_DATA_DIR:profile},timeout:30000});
 let catalogAtBackup,foldersAtBackup;
 const app=await launch();
 try {
   const win=await app.firstWindow();win.setDefaultTimeout(15000);
-  const confirmations=[];
-  win.on('dialog',d=>{confirmations.push(d.message());return d.accept();});
+  win.on('dialog',d=>d.accept());
   win.on('pageerror',e=>console.error('화면 오류',e.message));
   win.on('console',m=>{if(m.type()==='error')console.error('콘솔',m.text());});
   await app.evaluate(({dialog},p)=>{
@@ -55,7 +55,14 @@ try {
     await btn('만들기').click();
     await dialog.waitFor({state:'hidden'});
   }
-  await btn('새 악보집').click();await btn('악보집 정보').click();await win.getByLabel('악보집 이름',{exact:true}).fill('주일 통합예배');
+  await btn('새 악보집').click();await btn('악보집 정보').click();// 편집 메뉴의 붙여넣기가 클립보드 권한 검사를 통과하는지 확인한다.
+  await app.evaluate(({clipboard})=>clipboard.writeText('주일 통합예배'));
+  const nameField=win.getByLabel('악보집 이름',{exact:true});
+  await nameField.fill('임시');await nameField.press('Control+A');
+  await command(win,'편집',/^붙여넣기/);
+  // 붙여넣기는 클립보드를 비동기로 읽은 뒤 입력하므로 반영될 때까지 기다린다.
+  await win.waitForFunction(node=>node.value==='주일 통합예배',await nameField.elementHandle()).catch(()=>{});
+  assert.equal(await nameField.inputValue(),'주일 통합예배');
   await command(win,'파일','PDF 내보내기');
   await win.getByRole('status').getByText('내보낼 페이지를 추가하세요.').waitFor();
   const warning=await win.locator('#status').evaluate(node=>getComputedStyle(node).color);
@@ -153,7 +160,7 @@ try {
   assert.equal(await win.locator('#editor svg image').count(),1);
   await btn('선택').click();
   await win.getByLabel('이 페이지 송폼').fill('A×2 → C');
-  await btn('곡 전체에 적용').click();await btn('2쪽 · A×2 → C').click();
+  await btn('곡 전체에 적용').click();await btn('2페이지 · A×2 → C').click();
   await win.getByLabel('이 페이지 송폼').fill('C [목소리로]');
   await btn('송폼·키 서식').click();
   const formStyle=win.getByRole('group',{name:'송폼',exact:true});
@@ -228,14 +235,59 @@ try {
   await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('악보집 저장됨'));
   await btn('악보집 목록으로').click();
   await btn('주일 통합예배 열기').click();
-  await command(win,'파일','PDF 내보내기');await win.waitForFunction(()=>document.getElementById('status').textContent.includes('PDF 내보내기 완료'));
+  // 저장 위치 대화상자에서 멈춰 두고 진행 중 상태와 모든 내보내기 진입점의 잠금을 확인한다.
+  await app.evaluate(({dialog})=>{
+    const choose=dialog.showSaveDialog;
+    globalThis.exportGate=new Promise(resolve=>{globalThis.releaseExport=resolve;});
+    dialog.showSaveDialog=async(owner,options)=>{
+      if(options.filters[0].extensions[0]==='pdf'){await globalThis.exportGate;dialog.showSaveDialog=choose;}
+      else if(globalThis.cancelBackup){globalThis.cancelBackup=false;return {canceled:true};}
+      return choose(owner,options);
+    };
+  });
+  await win.evaluate(()=>{
+    const node=document.getElementById('status');
+    window.statusLog=[];
+    new MutationObserver(()=>window.statusLog.push(node.textContent)).observe(node,{childList:true,characterData:true,subtree:true});
+  });
+  const exportMenu=win.locator('#file-menu [data-command=export]');
+  await command(win,'파일','PDF 내보내기');
+  await win.waitForFunction(()=>document.getElementById('status').textContent==='PDF 만드는 중…');
+  assert.equal(await exportMenu.isDisabled(),true,'내보내기 중 파일 메뉴의 PDF 내보내기는 비활성화됩니다.');
+  await btn('PDF 미리보기').click();
+  const preview=win.getByRole('dialog');
+  assert.equal(await preview.getByRole('button',{name:'PDF 내보내기',exact:true}).isDisabled(),true,'미리보기의 PDF 내보내기도 잠급니다.');
+  await win.keyboard.press('Escape');await preview.waitFor({state:'hidden'});
+  // 다른 작업(취소한 백업)이 끝나도 진행 중인 내보내기의 문구와 잠금은 그대로다.
+  await app.evaluate(()=>{globalThis.cancelBackup=true;});
+  await command(win,'파일','백업 및 복원');
+  await btn('전체 라이브러리 백업').click();
+  await win.waitForFunction(()=>window.statusLog.includes('백업 중…')&&document.getElementById('status').textContent==='PDF 만드는 중…');
+  assert.equal(await win.locator('#status').evaluate(node=>node.classList.contains('busy')),true);
+  assert.equal(await exportMenu.isDisabled(),true);
+  assert.equal(await btn('전체 라이브러리 백업').isDisabled(),false);
+  await btn('닫기').click();
+  await btn('곡 라이브러리').click();await btn('곡 선택 input').click();
+  const versionPdf=win.locator('#library-view').getByRole('button',{name:'버전 PDF',exact:true});
+  assert.ok(await versionPdf.count()>0);
+  for(const control of await versionPdf.all())assert.equal(await control.isDisabled(),true,'라이브러리의 버전 PDF도 잠급니다.');
+  await btn('버전 작업').click();
+  assert.equal(await win.getByRole('menuitem',{name:'버전 PDF',exact:true}).isDisabled(),true);
+  await win.keyboard.press('Escape');
+  await btn('악보집').click();
+  await app.evaluate(()=>globalThis.releaseExport());
+  await win.waitForFunction(()=>document.getElementById('status').textContent.includes('PDF 내보내기 완료'));
+  assert.ok((await win.evaluate(()=>window.statusLog)).some(text=>/^PDF 만드는 중… \d+ \/ 2페이지$/.test(text)),'다른 작업이 끝난 뒤에도 쪽 진행을 표시합니다.');
+  assert.equal(await exportMenu.isDisabled(),false);
   assert.equal((await PDFDocument.load(await fs.readFile(output))).getPageCount(),2);
-  await btn('곡 라이브러리').click();await btn('곡 선택 input').click();await btn('버전 작업').click();
+  await btn('곡 라이브러리').click();await btn('곡 선택 input').click();
+  for(const control of await versionPdf.all())assert.equal(await control.isDisabled(),false);
+  await btn('버전 작업').click();
   await win.getByRole('menuitem',{name:'버전 설정',exact:true}).click();
   await win.getByLabel('버전 이름').fill('첫 예배');await btn('변경 저장').click();
   await btn('버전 작업').click();await win.getByRole('menuitem',{name:'우선 버전 지정',exact:true}).click();
   await win.locator('#songs .library-arrangement-title').filter({hasText:'*'}).waitFor();
-  await btn('악보 미리보기').click();await btn('다음 장').click();await btn('닫기').click();
+  await btn('악보 미리보기').click();await btn('다음 페이지').click();await btn('닫기').click();
   await btn('악보집').click();await btn('악보집 목록으로').click();await btn('주일 통합예배 더보기').click();await btn('악보집 복제').click();
   await win.getByLabel('악보집 이름',{exact:true}).fill('다음 예배');
   await btn('악보집 저장').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('악보집 저장됨'));
@@ -251,8 +303,8 @@ try {
   assert.equal(await win.locator('.book-results .book-open').count(),2);
   await btn('표지 보기').click();
   await btn('다음 예배 더보기').click();await btn('악보집 삭제').click();
+  await win.getByRole('dialog',{name:/다음 예배」 악보집을 삭제할까요\?$/}).getByRole('button',{name:'삭제',exact:true}).click();
   await btn('다음 예배 열기').waitFor({state:'hidden'});
-  assert.ok(confirmations.some(message=>message.includes('다음 예배」 악보집을 삭제할까요?')));
   await win.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='주일 통합예배 열기');
   await btn('곡 라이브러리').click();assert.equal(await win.locator('#songs .library-song').count(),1);
   await btn('곡 선택 input').click();
@@ -363,5 +415,23 @@ try {
   await button('주일 통합예배 열기').click();
   await command(win,'파일','PDF 내보내기');await win.waitForFunction(()=>document.querySelector('#status').textContent.includes('PDF 내보내기 완료'));
   assert.deepEqual(await pageHashes(reprint),await pageHashes(output));
-  console.log('독립 Windows 앱 프로필 복원 · 원본 SHA-256, 편곡 버전과 악보집, 빈 폴더와 배정, 출력 각 페이지 픽셀 일치');
+  console.log('독립 Windows 앱 프로필 복원 · 원본 SHA-256, 버전과 악보집, 빈 폴더와 배정, 출력 각 페이지 픽셀 일치');
 } finally {await fresh.close();}
+
+// 두 번째 실행은 기존 창을 복원·활성화하고 스스로 종료한다.
+const single=await launch(path.join(folder,'single'));
+try {
+  await single.firstWindow();
+  await single.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].minimize());
+  assert.equal(await single.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isMinimized()),true);
+  const exe=await single.evaluate(()=>process.execPath);
+  const second=spawn(exe,executablePath?[]:['.'],{cwd:fileURLToPath(new URL('../',import.meta.url)),env:{...env,SCOREFOLIO_DATA_DIR:path.join(folder,'single')},stdio:'ignore'});
+  const exited=new Promise(resolve=>second.once('exit',resolve));
+  await exited;
+  await single.evaluate(({BrowserWindow})=>new Promise((resolve,reject)=>{
+    const w=BrowserWindow.getAllWindows()[0],end=Date.now()+10000;
+    const check=()=>!w.isMinimized()&&w.isFocused()?resolve():Date.now()>end?reject(new Error('기존 창이 앞으로 오지 않았습니다.')):setTimeout(check,100);
+    check();
+  }));
+  console.log('두 번째 실행 · 기존 창 복원과 활성화');
+} finally {await single.close();}

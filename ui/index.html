@@ -51,6 +51,7 @@
   <div id="tools-menu" class="app-commands entry-menu" popover role="menu" aria-label="도구">
     <button id="chords" role="menuitem" data-command="chords">조옮김 계산기</button>
     <button role="menuitem" data-command="cover" data-document-command>표지 추가</button>
+    <button role="menuitem" data-command="blankPage" data-document-command>빈 페이지 추가</button>
     <button role="menuitem" data-command="pageActions" data-document-command>페이지 관리</button>
   </div>
   <div id="help-menu" class="app-commands entry-menu" popover role="menu" aria-label="도움말">
@@ -65,7 +66,7 @@
   </div>
   <div class="actions">
     <button id="document-info" aria-label="악보집 정보" title="악보집 정보" hidden>정보</button>
-    <button id="preview-book" hidden>악보집 미리보기</button>
+    <button id="preview-book" hidden>PDF 미리보기</button>
     <button id="create" class="primary">새 악보집</button>
     <button id="save" class="primary" aria-keyshortcuts="Control+S" hidden>악보집 저장</button>
   </div>
@@ -89,7 +90,7 @@
         <div id="outline-row-splitter" class="panel-splitter" role="separator" aria-orientation="horizontal" aria-label="곡과 페이지 영역 높이" aria-controls="song-import-zone" title="드래그하거나 위·아래 방향키로 높이 조절" tabindex="0" hidden></div>
         <section id="page-outline">
           <div class="page-outline-actions"><button id="page-actions">페이지 관리</button><span id="selection-count" class="muted" aria-live="polite"></span></div>
-          <div id="pages" role="group" aria-label="페이지" aria-haspopup="menu" aria-controls="page-menu" aria-keyshortcuts="Shift+F10" tabindex="-1"></div>
+          <div id="pages" role="group" aria-label="페이지" aria-haspopup="menu" aria-controls="context-menu" aria-keyshortcuts="Shift+F10" tabindex="-1"></div>
           <div id="pages-drop-hint" class="file-drop-hint" aria-hidden="true" hidden></div>
         </section></div>
       </aside>
@@ -112,6 +113,7 @@
   <div id="update-notice" hidden><span id="update-notice-message" role="status"></span><button id="update-details" aria-haspopup="dialog">업데이트 보기</button><button id="update-later">나중에</button></div>
   <div class="status-line">
     <span id="save-state" hidden></span><span id="status" role="status" aria-live="polite">라이브러리를 여는 중…</span>
+    <div class="undo-region" aria-live="polite"><div id="undo-notice" hidden><span></span><button type="button">되돌리기</button></div></div>
     <span id="page-state" hidden></span><div id="editor-view-controls" hidden></div>
   </div>
 </footer>

@@ -2,7 +2,7 @@
   max-inline-size: none;
   max-block-size: calc(100dvh - 24px);
   padding: 0;
-  border-radius: 8px;
+  border-radius: var(--dialog-radius);
 }
 #modal:has(> #modal-body > .song-picker) { inline-size: min(1056px, calc(100dvw - 32px)); }
 #modal:has(> #modal-body > .book-preview) {
@@ -79,12 +79,18 @@
   display: block;
   aspect-ratio: 210 / 297;
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--sheet);
 }
 .workflow-song-sheet > .workflow-paper { inline-size: min(100cqw, 100cqh * 210 / 297); }
 .workflow-actions { justify-content: flex-end; border-block-start: 1px solid var(--line); }
 .workflow-actions .version-error { margin: 0 auto 0 0; }
 .workflow-actions .version-error:empty,.book-preview > .version-error:empty { display: none; }
+.song-picker-info { display: grid; gap: 2px; margin-inline-end: auto; min-inline-size: 0; }
+.song-picker-info .version-error,.song-picker-summary { margin: 0; }
+.song-picker-summary { color: var(--muted); }
+.song-picker-summary:empty { display: none; }
+.song-picker-song { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.song-picker-added { flex: none; font-size: 12px; font-weight: 400; color: var(--accent-ink); }
 .book-preview { display: flex; flex: 1 1 0; min-block-size: 0; flex-direction: column; }
 .book-preview-layout { display: grid; grid-template-columns: 132px minmax(0, 1fr); flex: 1 1 0; min-block-size: 0; }
 .book-preview-thumbs {

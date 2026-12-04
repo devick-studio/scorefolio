@@ -154,6 +154,8 @@ export function switchParent(item,previous,next) {
   if (item.parentId===(next?.id ?? null)) return item;
   const converted={...item,parentId:next?.id ?? null};
   delete converted.anchor;
+  delete converted.scoreSpace;
+  if (next && (item.kind==='mask' || item.kind==='highlight')) converted.scoreSpace=true;
   if (next) {
     const point=item.points?.length?{x:item.points[0][0],y:item.points[0][1]}:item;
     converted.anchor=localPoint(next,pagePoint(previous,point,item));
@@ -271,10 +273,11 @@ export function prepareSelectionMove(items,ids,from,measureText) {
   };
 }
 
-export function pasteItems(clipboard,items,generate=()=>crypto.randomUUID()) {
+// count번째 붙여넣기는 원본에서 9pt씩 누적해 이동해 앞서 붙여넣은 객체와 겹치지 않게 한다.
+export function pasteItems(clipboard,items,generate=()=>crypto.randomUUID(),count=1) {
   const ids=new Map(clipboard.items.map(item=>[item.id,generate()]));
   const from={x:0,y:0};
-  const to={x:9,y:9};
+  const to={x:9*count,y:9*count};
   return clipboard.items.map(item=>{
     let copy={...item,id:ids.get(item.id)};
     if (ids.has(item.parentId)) return {...copy,parentId:ids.get(item.parentId)};
@@ -282,6 +285,15 @@ export function pasteItems(clipboard,items,generate=()=>crypto.randomUUID()) {
     if (item.parentId && !parent) copy=switchParent(copy,clipboard.parents?.find(other=>other.id===item.parentId) ?? clipboard.parent);
     return moveItem(copy,parent,from,to);
   });
+}
+
+const handleDirections={e:0,se:45,s:90,sw:135,w:180,nw:225,n:270,ne:315};
+const handleCursors=['ew','nwse','ns','nesw'];
+
+// 핸들이 가리키는 방향에 악보 회전각을 더해 45도 단위로 맞춘 크기 조절 커서 종류를 돌려준다.
+export function handleCursor(handle,angle=0) {
+  const steps=Math.round((handleDirections[handle]+angle)/45);
+  return handleCursors[((steps%4)+4)%4];
 }
 
 export function stampPoints(kind,from,to) {

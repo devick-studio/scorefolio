@@ -7,7 +7,7 @@ import {PDFDocument} from 'pdf-lib';
 import {createEntry,emptyPage,newService,sourcePages} from '../domain/document.mjs';
 
 const dir=await mkdtemp(join(tmpdir(),'scorefolio-library-import-'));
-const env={...process.env,SCOREFOLIO_DATA_DIR:dir};
+const env={...process.env,SCOREFOLIO_DATA_DIR:dir,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 let app;
@@ -140,9 +140,12 @@ try {
     return win.getByRole('dialog',{name:'백업 및 복원',exact:true});
   };
   const counts=()=>app.evaluate(()=>globalThis.libraryOperations);
+  // app.evaluate에는 시간 제한이 없으므로 작업 시작을 기다릴 때 제한을 둔다.
+  const started=name=>Promise.race([app.evaluate((_electron,name)=>globalThis[name],name),
+    new Promise((_,reject)=>setTimeout(()=>reject(new Error(name+' 대기 시간 초과')),5500).unref())]);
   await pick([unpublished]);
   await button('파일 가져오기').click();
-  await app.evaluate(()=>globalThis.importStarted);
+  await started('importStarted');
   let backup=await openBackup();
   await backup.getByRole('button',{name:'다른 폴더로 복원',exact:true}).click();
   await backup.getByRole('alert').getByText(busy,{exact:true}).waitFor();
@@ -154,16 +157,20 @@ try {
 
   backup=await openBackup();
   await backup.getByRole('button',{name:'다른 폴더로 복원',exact:true}).click();
-  await app.evaluate(()=>globalThis.restoreStarted);
-  await backup.getByRole('button',{name:'닫기',exact:true}).click();
+  // 복원은 열린 악보집을 바꾸므로 저장하지 않은 초안을 먼저 저장한다.
+  await win.getByRole('dialog',{name:'악보집을 저장할까요?',exact:true}).getByRole('button',{name:'저장',exact:true}).click();
+  await started('restoreStarted');
+  // 저장한 악보집을 닫으면 악보집 목록으로 돌아가므로 라이브러리에서 다시 가져오기를 시도한다.
+  await button('곡 라이브러리').click();
   await button('파일 가져오기').click();
   await win.getByRole('status').getByText(busy,{exact:true}).waitFor();
   assert.deepEqual(await counts(),{imports:1,restores:1});
   await app.evaluate(()=>globalThis.finishRestore());
   await button('악보집').click();
-  assert.equal(await win.locator('#workspace').isVisible(),true);
-  assert.equal(await secondPage.getAttribute('aria-current'),'page');
-  assert.deepEqual((await state()).draft,draft);
+  await button('작성 중인 악보집 열기').waitFor();
+  const restoreState=await state();
+  assert.equal(restoreState.draft,null);
+  assert.ok(restoreState.list.services.some(book=>book.id===draft.id&&book.title===draft.title),'복원 전에 초안을 저장했습니다.');
   console.log('Windows 곡 라이브러리 직접 가져오기 검증 · 파일명, 다중 PDF 쪽 순서, 기존 곡 새 버전, 오류·취소, 열린 악보집 유지, 복원 경합 방지');
 } finally {
   await app?.close();

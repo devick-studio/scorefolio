@@ -37,7 +37,7 @@ const marking = {
 test('악보집 PDF 여백은 모든 장의 원본 좌표를 동일하게 축소하고 가운데에 맞춘다',async()=>{
   const pages=[{form:'A',items:[]},{items:[{kind:'text',text:'B',size:18,x:60,y:180}]}];
   async function positions(mm) {
-    const loading=getDocument({data:await exportPdf(pages,()=>{},mm)});
+    const loading=getDocument({data:(await exportPdf(pages,()=>{},mm)).bytes});
     const pdf=await loading.promise;
     try {
       return await Promise.all([1,2].map(async n=>{
@@ -60,7 +60,7 @@ test('송폼과 표시 키의 서로 다른 글꼴·크기·색을 PDF에 보존
     form: { font: '나눔명조', size: 32, color: '#cc0000' },
     key: { font: '나눔고딕', size: 10, color: '#0000cc' }
   } };
-  const bytes = await exportPdf([scene], async () => { throw new Error('빈 악보'); });
+  const {bytes}=await exportPdf([scene], async () => { throw new Error('빈 악보'); });
   const pdf = await getDocument({ data: bytes }).promise;
   try {
     const page = await pdf.getPage(1);
@@ -102,7 +102,7 @@ test('형광펜의 획과 점은 출력 PDF의 검은 악보 잉크를 보존한
   const highlight = {kind:'highlight', parentId:score.id, color:'#ffff00', size:12, opacity:.7};
   const items = [source, {...highlight, points:[[8,30],[90,30]]}, {...highlight, points:[[23,50]]},
     {...highlight, kind:'pen', points:[[8,70],[90,70]]}];
-  const bytes = await exportPdf([{items}], async()=>({bytes:raster.toBuffer('image/png'), mime:'image/png'}));
+  const {bytes}=await exportPdf([{items}], async()=>({bytes:raster.toBuffer('image/png'), mime:'image/png'}));
   const pdf = await getDocument({data:bytes}).promise;
   try {
     const page = await pdf.getPage(1), ctx = createCanvas(596,842).getContext('2d');
@@ -125,7 +125,7 @@ test('PDF로 출력한 새 연결 마킹은 악보 위치를 따르고 글자 �
   const context=raster.getContext('2d');
   context.fillStyle='white';
   context.fillRect(0,0,100,100);
-  const bytes=await exportPdf([{items}],async()=>({bytes:raster.toBuffer('image/png'),mime:'image/png'}));
+  const {bytes}=await exportPdf([{items}],async()=>({bytes:raster.toBuffer('image/png'),mime:'image/png'}));
   const pdf=await getDocument({data:bytes}).promise;
   try {
     const page=await pdf.getPage(1);
@@ -146,7 +146,7 @@ test('파트 도장 세 모양의 텍스트와 악보 여백의 테두리를 PDF
     {...item,parentId:null,x:50,y:200,text:'후렴 2',color:'#fff8dc',stampStyle:'filled'},
     {...item,parentId:null,x:50,y:250,text:'V',color:'#12356b',stampStyle:'filled'},
     {...item,parentId:null,x:50,y:300,text:'C',stampStyle:'plain'}]}];
-  const bytes=await exportPdf(pages,async()=>({bytes:await samplePdf(),mime:'application/pdf'}));
+  const {bytes}=await exportPdf(pages,async()=>({bytes:await samplePdf(),mime:'application/pdf'}));
   const pdf=await getDocument({data:bytes}).promise;
   try {
     const page=await pdf.getPage(1);
@@ -186,7 +186,7 @@ test('원본 회전·클립과 단일 그리기 순서를 출력 픽셀에서 �
     text: '한글 가사 ♯ ♭ →',
     color: '#000000'
   };
-  const bytes = await exportPdf(
+  const {bytes}=await exportPdf(
     [{ items: [score, layer, marking, text], form: '후렴', key: 'D' }],
     async () => asset
   );
@@ -229,7 +229,7 @@ test('원본 회전·클립과 단일 그리기 순서를 출력 픽셀에서 �
 });
 
 test('빈 원본 페이지를 온전한 빈 페이지로 내보내고 깨진 원본은 오류로 알린다', async () => {
-  const ok = await exportPdf(
+  const { bytes: ok } = await exportPdf(
     [{ items: [{ ...score, sourcePage: 1, nativeWidth: 72, nativeHeight: 50 }] }],
     async () => ({ bytes: await samplePdf(), mime: 'application/pdf' })
   );
@@ -261,7 +261,7 @@ test('EXIF로 세로 회전된 JPEG의 화면과 출력 원점이 일치한다',
     nativeHeight: 80,
     crop: { x: 0, y: 0, w: 40, h: 80 }
   };
-  const out = await exportPdf([{ items: [item] }], async () => ({ bytes: oriented, mime: 'image/jpeg' }));
+  const { bytes: out } = await exportPdf([{ items: [item] }], async () => ({ bytes: oriented, mime: 'image/jpeg' }));
   const doc = await getDocument({ data: out.slice() }).promise;
   try {
     const pp = await doc.getPage(1),
@@ -310,7 +310,7 @@ test('원본 PDF의 주석 외형과 외형 없는 잉크를 시각적으로 보
     nativeHeight: 100,
     crop: { x: 0, y: 0, w: 100, h: 100 }
   };
-  const out = await exportPdf([{ items: [item] }], async () => ({ bytes, mime: 'application/pdf' }));
+  const { bytes: out } = await exportPdf([{ items: [item] }], async () => ({ bytes, mime: 'application/pdf' }));
   const doc = await getDocument({ data: out.slice() }).promise;
   try {
     const p = await doc.getPage(1),
@@ -327,7 +327,7 @@ test('원본 PDF의 주석 외형과 외형 없는 잉크를 시각적으로 보
 });
 test('긴 송폼의 모든 음절이 키와 구분된 20pt 굵은 여러 줄로 A4 안에 출력된다', async () => {
   const form = '전주 → 1절 → 후렴 [피아노와 함께] → 2절 → 후렴 [목소리만] → 브리지 → 후렴 → 마지막 종지';
-  const bytes = await exportPdf([{ items: [], key: 'D♭', form }], async () => {
+  const {bytes}=await exportPdf([{ items: [], key: 'D♭', form }], async () => {
     throw new Error();
   });
   const doc = await getDocument({ data: bytes.slice() }).promise;
@@ -378,4 +378,52 @@ test('과거 콘티의 암호화된 원본은 한국어로 이유를 안내하�
       /암호화된 PDF/
     );
   }
+});
+test('PDF 출력은 글꼴에 없는 글자와 위치를 보고한다', async () => {
+  const text = { kind: 'text', text: 'CΔ7 ✓', size: 18, x: 40, y: 60 };
+  const pages = [
+    { entryId: 'e1', items: [{ ...text }] },
+    { entryId: 'e2', items: [{ ...text, text: '✓😀😀' }] },
+    { items: [{ ...text, text: 'A\nB\t' }] }
+  ];
+  const { missingGlyphs } = await exportPdf(pages, async () => { throw new Error(); });
+  assert.deepEqual(missingGlyphs, [
+    { char: '✓', code: 'U+2713', pages: [{ index: 0, entryId: 'e1' }, { index: 1, entryId: 'e2' }] },
+    { char: '😀', code: 'U+1F600', pages: [{ index: 1, entryId: 'e2' }] }
+  ]);
+});
+test('Δ는 ∆로 대체되어 PDF 텍스트에 포함된다', async () => {
+  const { bytes, missingGlyphs } = await exportPdf(
+    [{ items: [{ kind: 'text', text: 'CΔ7', size: 18, x: 40, y: 60 }] }],
+    async () => { throw new Error(); }
+  );
+  assert.deepEqual(missingGlyphs, []);
+  const doc = await getDocument({ data: bytes }).promise;
+  try {
+    const { items } = await (await doc.getPage(1)).getTextContent();
+    assert.ok(items.some(i => i.str.includes('C∆7')));
+  } finally { await doc.loadingTask.destroy(); }
+});
+
+test('PDF에서 늘린 악보의 scoreSpace 가림이 원본 영역을 덮는다', async () => {
+  const raster = createCanvas(100, 100), ink = raster.getContext('2d');
+  ink.fillStyle = 'white';
+  ink.fillRect(0, 0, 100, 100);
+  ink.fillStyle = 'black';
+  ink.fillRect(30, 20, 30, 20);
+  ink.fillRect(70, 70, 10, 10);
+  const source = {...score, x:100, y:100, w:200, h:200, nativeWidth:100, nativeHeight:100, crop:{x:0,y:0,w:100,h:100}};
+  const mask = {id:'cover', kind:'mask', parentId:source.id, scoreSpace:true, anchor:{x:30,y:20}, x:0, y:0, w:30, h:20};
+  // 가림을 그린 뒤 악보를 세로로 2배 늘린다.
+  const items = [{...source, h:400}, mask];
+  const {bytes}=await exportPdf([{items}], async()=>({bytes:raster.toBuffer('image/png'), mime:'image/png'}));
+  const pdf = await getDocument({data:bytes}).promise;
+  try {
+    const page = await pdf.getPage(1), ctx = createCanvas(596,842).getContext('2d');
+    await page.render({canvasContext:ctx,viewport:page.getViewport({scale:1})}).promise;
+    // 원본 (30,20)-(60,40)은 페이지 (160,180)-(220,260)에 놓인다. 경계의 보간 화소는 제외한다.
+    const covered = ctx.getImageData(162, 182, 56, 76).data;
+    assert.ok(!covered.some((value, i) => i % 4 === 0 && value < 128), '가림 아래에 검은 화소가 보인다');
+    assert.deepEqual([...ctx.getImageData(250, 400, 1, 1).data].slice(0, 3), [0, 0, 0]);
+  } finally {await pdf.loadingTask.destroy();}
 });

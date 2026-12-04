@@ -74,7 +74,7 @@ async function verifyPdf(file,score) {
 
 const folder=await mkdtemp(join(tmpdir(),'scorefolio-medley-'));
 const file=join(folder,'medley.pdf');
-const env={...process.env,SCOREFOLIO_DATA_DIR:join(folder,'data')};
+const env={...process.env,SCOREFOLIO_DATA_DIR:join(folder,'data'),SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 let app;
@@ -190,8 +190,8 @@ try {
 
   await pages.nth(2).click();
   await button('페이지 관리').click();
-  await win.getByRole('combobox',{name:'합칠 페이지',exact:true}).selectOption({label:'4쪽'});
-  await button('선택한 페이지를 현재 장에 합치기').click();
+  await win.getByRole('combobox',{name:'합칠 페이지',exact:true}).selectOption({label:'4페이지'});
+  await button('선택한 페이지를 현재 페이지에 합치기').click();
   edited=await draftAfter(doc=>doc.pages.length===3 && doc.pages[2].items.filter(item=>item.kind==='score').length===2);
   const [main,piece]=edited.pages[2].items;
   assert.equal(main.assetId,imported.pages[2].items[0].assetId);
@@ -218,14 +218,14 @@ try {
   assert.equal(medley.items.find(item=>item.text===cue)?.parentId,null);
   assert.deepEqual(edited.pages.map(page=>page.form),[commonForm,commonForm,medleyForm]);
 
-  await button('악보집 미리보기').click();
+  await button('PDF 미리보기').click();
   const preview=win.locator('#modal .book-preview-stage');
-  await button('이전 장').click();
-  await button('이전 장').click();
+  await button('이전 페이지').click();
+  await button('이전 페이지').click();
   await preview.getByText(commonForm,{exact:true}).waitFor();
-  await button('다음 장').click();
+  await button('다음 페이지').click();
   await preview.getByText(commonForm,{exact:true}).waitFor();
-  await button('다음 장').click();
+  await button('다음 페이지').click();
   await preview.getByText(medleyForm,{exact:true}).waitFor();
   await preview.getByText(lyric,{exact:true}).waitFor();
   await button('닫기').click();
@@ -243,11 +243,13 @@ try {
     assert.equal(await songSettings.getByLabel(obsolete,{exact:true}).count(),0);
   }
   assert.equal(await field('버전 이름').isVisible(),true);
+  await button('라이브러리에도 저장').click();
   assert.equal(await button('현재 버전 업데이트').isEnabled(),true);
   assert.equal(await songSettings.getByRole('button',{name:'곡 앞으로',exact:true}).count(),0);
   assert.equal(await songSettings.getByRole('button',{name:'악보집에서 곡 제거',exact:true}).count(),0);
   await songTitle.fill('닫으면 취소할 이름');
-  await button('닫기').click();
+  await button('취소').click();
+  await win.getByRole('dialog',{name:'곡 설정 변경을 버릴까요?',exact:true}).getByRole('button',{name:'버리기',exact:true}).click();
   await songRow.dblclick();
   assert.equal(await songTitle.inputValue(),nextSong);
   await field('키').fill('F');
@@ -268,6 +270,7 @@ try {
   await songRow.press('Shift+F10');
   await entryMenu.getByRole('menuitem',{name:'곡 설정',exact:true}).click();
   await field('버전 이름').fill(arrangement);
+  await button('라이브러리에도 저장').click();
   const countArrangements=()=>win.evaluate(async()=>(await window.folio.list()).songs.reduce((n,s)=>n+s.arrangements.length,0));
   const beforeCount=await countArrangements();
   const blocksCancel=await button('새 버전으로 저장').evaluate(b=>{

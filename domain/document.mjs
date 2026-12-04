@@ -1,4 +1,5 @@
 import {A4,MAX_HEADER_BOTTOM,sourceCrop} from './geometry.mjs';
+import {extractPages} from './store-document.mjs';
 
 const uid = () => crypto.randomUUID();
 export function today() {
@@ -208,6 +209,18 @@ export function duplicateService(source) {
   }
   doc.pages=source.pages.map(p=>clonePage(p,ids));
   return doc;
+}
+// 악보집에 담긴 곡 페이지가 버전에서 붙인 그대로인지 비교한다. 붙일 때 id를 새로 만들므로 id와 소속은 빼고,
+// 부모 연결은 같은 페이지 안의 순서로 바꿔 비교한다. 메들리처럼 나눠 담긴 장은 다르게 판정해 확인을 받는다.
+// 페이지 본문이 없는 이력 요약과는 같다고 증명할 수 없으므로 다르다고 본다.
+export function entryMatchesVersion(doc,entryId,version) {
+  if(!Array.isArray(version?.pages))return false;
+  const shape=pages=>JSON.stringify(pages.map(page=>{
+    const order=new Map(page.items.map((item,index)=>[item.id,index]));
+    return {...page,id:undefined,entryId:undefined,items:page.items.map(item=>({...item,id:undefined,entryId:undefined,
+      parentId:item.parentId==null?item.parentId:order.get(item.parentId)}))};
+  }));
+  return shape(extractPages(doc,entryId))===shape(version.pages);
 }
 export function pageHasEntry(page,entryId) {
   if(!entryId||page.kind==='cover')return false;

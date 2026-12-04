@@ -1,8 +1,6 @@
 body { overflow: hidden; }
-button { border-radius: var(--control-radius); min-height: 30px; }
-input:not([type=checkbox]):not([type=color]):not([type=range]),select,textarea { border-radius: var(--control-radius); }
+button { min-height: 30px; }
 :is(button,input,select,textarea,summary,[tabindex]):focus-visible { outline-color: var(--focus); }
-dialog { border-radius: var(--dialog-radius); }
 .preview-page { background: var(--sheet); }
 .app-menu {
   flex: none; position: relative; display: flex; align-items: center; justify-content: space-between;
@@ -17,7 +15,7 @@ dialog { border-radius: var(--dialog-radius); }
 .app-menu button[aria-expanded=true] { background: var(--hover); }
 .app-commands {
   min-width: 224px; max-height: calc(100dvh - 46px); overflow: auto; padding: 4px;
-  box-shadow: 0 8px 24px #0002; border: 1px solid var(--line);
+  box-shadow: 0 8px 24px var(--shadow-color); border: 1px solid var(--line);
 }
 .app-commands button { display: flex; align-items: center; gap: 20px; justify-content: space-between; white-space: nowrap; padding: 5px 9px; }
 .app-commands button:focus-visible { background: var(--accent-surface); outline-offset: -2px; }
@@ -146,19 +144,25 @@ main:has(#workspace:not([hidden]))>#service-view { overflow: hidden; }
 .status-line { display: flex; align-items: center; min-height: 31px; gap: 12px; }
 #save-state { font-size: 12px; }
 #status { min-width: 0; overflow-wrap: anywhere; }
+#status.busy::before {
+  content: ""; display: inline-block; width: 10px; height: 10px; margin-inline-end: 6px; vertical-align: -1px;
+  border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: status-spin 0.9s linear infinite;
+}
+@keyframes status-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #status.busy::before { animation: none; } }
 #page-state { margin-inline-start: auto; white-space: nowrap; }
 #editor-view-controls { flex: none; }
 @media (max-width: 1099px) {
   #workspace-inspector {
     position: absolute; z-index: 4; inset-block: 42px 0; inset-inline-end: 0;
-    border-inline-start: 1px solid var(--line); box-shadow: -6px 0 18px #0002;
+    border-inline-start: 1px solid var(--line); box-shadow: -6px 0 18px var(--shadow-color);
   }
   #inspector-splitter { display: none; }
 }
 @media (max-width: 959px) {
   #workspace-outline {
     position: absolute; z-index: 4; inset-block: 42px 0; inset-inline-start: 0;
-    border-inline-end: 1px solid var(--line); box-shadow: 6px 0 18px #0002;
+    border-inline-end: 1px solid var(--line); box-shadow: 6px 0 18px var(--shadow-color);
   }
   #outline-splitter { display: none; }
 }
@@ -179,3 +183,7 @@ main:has(#workspace:not([hidden]))>#service-view { overflow: hidden; }
   .panel-splitter { border-color: currentColor; }
   .app-menu nav button.active,.outline-tabs button[aria-selected=true] { border: 1px solid Highlight; }
 }
+.undo-region { min-width: 0; }
+#undo-notice { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+#undo-notice[hidden] { display: none; }
+#undo-notice button { flex: none; min-height: 24px; padding: 2px 10px; }

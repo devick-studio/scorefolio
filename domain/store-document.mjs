@@ -28,7 +28,7 @@ function validMark(item) {
   const positioned = Number.isFinite(item.x) && Number.isFinite(item.y);
   if (item.kind === 'part') return positioned && item.points == null && validPartText(item.text) &&
     ['outline','filled','plain'].includes(item.stampStyle) && ['letters','sections'].includes(item.notation);
-  if (item.kind === 'text') return positioned;
+  if (item.kind === 'text') return positioned && (item.text == null || typeof item.text === 'string');
   if (item.kind === 'mask') return positioned && positive(item.w) && positive(item.h);
   if (!['line', 'pen', 'highlight'].includes(item.kind)) return false;
   if (item.points == null) return positioned;
@@ -47,6 +47,11 @@ function requireValue(condition) {
 export function checkDocument(doc, {libraryVersion=false,legacy=false}={}) {
   requireValue(doc && idPresent(doc.id) && Array.isArray(doc.entries) && Array.isArray(doc.pages));
   if (doc.marginMm !== undefined) bookPageLayout(doc.marginMm);
+  // 날짜 입력을 비우면 빈 문자열이 저장된다.
+  if (['title','date','time','type','status'].some(field => doc[field] != null && typeof doc[field] !== 'string') ||
+      (doc.date && !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(doc.date))) {
+    throw new Error('악보집 정보를 확인해 주세요.');
+  }
   if (doc.folderId != null && !idPresent(doc.folderId)) throw new Error('악보집 폴더를 확인해 주세요.');
   if (doc.labels !== undefined && !validTags(doc.labels)) throw new Error('악보집 라벨은 문자열 목록이어야 합니다.');
   const entries = new Map();
@@ -84,6 +89,21 @@ export function checkDocument(doc, {libraryVersion=false,legacy=false}={}) {
 
 export function validTags(tags) {
   return Array.isArray(tags) && tags.every(tag => typeof tag === 'string');
+}
+
+// 문서가 참조하는 모든 원본 id. extra를 주면 곡 기준 원본이 아닌, 페이지에 따로 놓은 원본을 모은다.
+// 악보집 삭제 되돌리기도 이 목록으로 원본을 보류하므로 렌더러와 저장소가 함께 쓴다.
+export function documentAssets(doc,extra) {
+  const sources=new Map(doc.entries.map(entry=>[entry.id,entry.assetId]));
+  const ids=new Set(sources.values());
+  for(const page of doc.pages){
+    for(const item of page.items){
+      if(item.kind!=='score')continue;
+      ids.add(item.assetId);
+      if(extra && item.assetId!==sources.get(item.entryId))extra.add(item.assetId);
+    }
+  }
+  return ids;
 }
 
 export function extractPages(doc, entryId) {

@@ -1,5 +1,5 @@
 import {importOwner,pageHasEntry} from '../domain/document.mjs';
-import {button,el,handle,svg} from './controls.mjs';
+import {el,handle,svg,createContextMenu} from './controls.mjs';
 import {renderPage} from './scene.mjs';
 
 export const pageDragType='application/x-scorefolio-pages';
@@ -21,92 +21,28 @@ export function createPageDropPreview() {
 export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContext,onError,insertPage,managePages,canMovePages,onMovePages}) {
   const rows=new Map();
   const preview=createPageDropPreview();
-  let dragging=false,marker,menuSource,menuPosition,menuAnchor,choosingDestination=false;
-  let destinations=[];
-  const menu=el('div',null,'entry-menu');
-  menu.id='page-menu';menu.popover='auto';menu.setAttribute('role','menu');menu.setAttribute('aria-label','페이지 작업');
-  document.body.append(menu);
-  function closeMenu(){
-    menu.hidePopover();menuSource.focus({preventScroll:true});
-  }
-  function menuItem(label,action,{style,keepOpen=false}={}) {
-    const item=button(label,()=>{
-      if(!keepOpen)closeMenu();
-      return action();
-    },style);
-    item.setAttribute('role','menuitem');item.tabIndex=-1;
-    return item;
-  }
-  const add=menuItem('새 페이지 추가',()=>insertPage(menuPosition));
-  const before=menuItem('앞에 새 페이지',()=>insertPage({after:false}));
-  const after=menuItem('뒤에 새 페이지',()=>insertPage());
-  const newSong=menuItem('새 곡으로 만들기',()=>onMovePages());
-  const existingSong=menuItem('기존 곡으로 이동',showDestinations,{keepOpen:true});
-  const merge=menuItem('선택한 페이지 합치기',()=>{
-    if(sequence.selected.size>1)return onAction(()=>sequence.merge());
-    return managePages({merge:true});
-  });
-  const remove=menuItem('페이지 삭제',()=>onAction(()=>sequence.remove()),{style:'danger'});
-  const manage=menuItem('페이지 관리',()=>managePages());
-  const back=menuItem('뒤로',showPageActions,{keepOpen:true});
-  const actions=[add,before,after,newSong,existingSong,merge,remove,manage];
-
-  function placeMenu(){
-    menu.style.left=Math.max(4,Math.min(menuAnchor.x,innerWidth-menu.offsetWidth-4))+'px';
-    menu.style.top=Math.max(4,Math.min(menuAnchor.y,innerHeight-menu.offsetHeight-4))+'px';
-  }
-  function showPageActions(){
-    choosingDestination=false;
-    menu.setAttribute('aria-label','페이지 작업');
-    menu.replaceChildren(...actions);
-    if(menu.matches(':popover-open')){placeMenu();existingSong.focus();}
-  }
-  function showDestinations(){
-    choosingDestination=true;
-    menu.setAttribute('aria-label','이동할 곡');
-    const items=destinations.map(({entry,index})=>menuItem((index+1)+'. '+entry.title,()=>onMovePages(entry)));
-    menu.replaceChildren(back,...items);
-    placeMenu();items[0].focus();
-  }
-  menu.addEventListener('keydown',event=>{
-    if(event.isComposing||event.keyCode===229||event.ctrlKey||event.altKey||event.metaKey)return;
-    if(choosingDestination&&(event.key==='Escape'||event.key==='ArrowLeft')){
-      event.preventDefault();showPageActions();return;
-    }
-    if(event.key==='Escape'){
-      event.preventDefault();closeMenu();return;
-    }
-    if(event.key==='ArrowRight'&&event.target===existingSong&&!existingSong.disabled){
-      event.preventDefault();
-      showDestinations();
-      return;
-    }
-    const items=[...menu.children].filter(item=>!item.hidden&&!item.disabled),index=items.indexOf(document.activeElement);
-    const next={ArrowDown:(index+1)%items.length,ArrowUp:(index+items.length-1)%items.length,Home:0,End:items.length-1}[event.key];
-    if(next!==undefined){event.preventDefault();items[next].focus();}
-    if(event.key==='Tab')menu.hidePopover();
-  });
+  let dragging=false,marker;
   function openContext(event,id,source,position) {
     event.preventDefault();
-    if(menu.matches(':popover-open'))menu.hidePopover();
     if(id)onContext(id);
-    menuSource=source;menuPosition=position;
     const hasPage=!position&&source!==host&&Boolean(sequence.pageId);
-    add.hidden=hasPage;
-    before.hidden=after.hidden=newSong.hidden=existingSong.hidden=remove.hidden=manage.hidden=!hasPage;
     const movable=hasPage&&canMovePages();
-    destinations=movable?sequence.doc.entries.map((entry,index)=>({entry,index})).filter(({entry})=>sequence.canChangeEntry(entry)):[];
-    newSong.disabled=!movable;
-    existingSong.disabled=!destinations.length;
+    const destinations=movable?sequence.doc.entries.map((entry,index)=>({entry,index})).filter(({entry})=>sequence.canChangeEntry(entry)):[];
     const count=sequence.selected.size;
-    remove.textContent=count>1?'선택한 페이지 '+count+'장 삭제':'페이지 삭제';
-    merge.hidden=!hasPage||sequence.doc.pages.length<2;
-    const anchor=source.getBoundingClientRect(),point=event.type==='contextmenu'&&event.button===2;
-    menuAnchor={x:point?event.clientX:anchor.left,y:point?event.clientY:anchor.bottom};
-    showPageActions();
-    menu.showPopover({source});
-    placeMenu();
-    menu.querySelector('button:not([hidden]):enabled').focus();
+    createContextMenu(source,[
+      {label:'새 페이지 추가',action:()=>insertPage(position),hidden:hasPage},
+      {label:'앞에 새 페이지',action:()=>insertPage({after:false}),hidden:!hasPage},
+      {label:'뒤에 새 페이지',action:()=>insertPage(),hidden:!hasPage},
+      {label:'새 곡으로 만들기',action:()=>onMovePages(),hidden:!hasPage,disabled:!movable},
+      {label:'기존 곡으로 이동',hidden:!hasPage,disabled:!destinations.length,submenu:()=>({label:'이동할 곡',
+        items:destinations.map(({entry,index})=>({label:(index+1)+'. '+entry.title,action:()=>onMovePages(entry)}))})},
+      {label:'선택한 페이지 합치기',hidden:!hasPage||sequence.doc.pages.length<2,action:()=>{
+        if(sequence.selected.size>1)return onAction(()=>sequence.merge());
+        return managePages({merge:true});
+      }},
+      {label:count>1?'선택한 '+count+'페이지 제거':'페이지 제거',action:()=>onAction(()=>sequence.remove()),style:'danger',hidden:!hasPage},
+      {label:'페이지 관리',action:()=>managePages(),hidden:!hasPage}
+    ],{label:'페이지 작업',event});
   }
   function paint(row) {
     if(row.visible && row.dirty) {
@@ -141,7 +77,7 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
     return '악보집 페이지';
   }
   function refreshLabel(row,page,index){
-    const label=(index+1)+'쪽';
+    const label=(index+1)+'페이지';
     const ownership=pageOwnership(page);
     row.label.textContent=label;
     row.ownership.textContent=ownership;
@@ -180,7 +116,6 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
         details.append(label,ownership);
         button.draggable=true;button.dataset.pageId=page.id;
         button.setAttribute('aria-haspopup','menu');
-        button.setAttribute('aria-controls',menu.id);
         button.setAttribute('aria-keyshortcuts','Shift+F10');
         sheet.setAttribute('aria-hidden','true');button.append(details,sheet);
         row={button,sheet,label,ownership};rows.set(page.id,row);
@@ -295,8 +230,8 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
     const index=sequence.doc.pages.findIndex(page=>page.id===position.pageId);
     const page=sequence.doc.pages[index];
     const side=position.after?' 뒤':' 앞';
-    const destination=page?' · '+(index+1)+'쪽'+side+' · '+pageOwnership(page):'';
-    preview.show(sequence.selected.size+'장 이동'+destination,e);
+    const destination=page?' · '+(index+1)+'페이지'+side+' · '+pageOwnership(page):'';
+    preview.show(sequence.selected.size+'페이지 이동'+destination,e);
   });
   host.addEventListener('dragleave',e=>{if(!host.contains(e.relatedTarget)){clearMarker();preview.clear();}});
   window.addEventListener('dragend',()=>{dragging=false;clearMarker();preview.clear();});

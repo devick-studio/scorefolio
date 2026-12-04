@@ -52,7 +52,7 @@ async function fixture(folder){
 }
 
 const folder=await mkdtemp(join(tmpdir(),'scorefolio-version-switch-'));
-const env={...process.env,SCOREFOLIO_DATA_DIR:folder};
+const env={...process.env,SCOREFOLIO_DATA_DIR:folder,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 const launch=()=>electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env,timeout:30000});
@@ -123,7 +123,7 @@ try {
   await chooser().waitFor();
   const option=select().getByRole('option',{name:/합창 버전/});
   const optionText=await option.textContent();
-  for(const part of [/합창 버전/,/G/,/2\s*쪽/,/A\s*→\s*B/])assert.match(optionText,part);
+  for(const part of [/합창 버전/,/G/,/2\s*페이지/,/A\s*→\s*B/])assert.match(optionText,part);
   await select().selectOption(replacement.id);
   assert.equal(await draft(),null);
   await cancel();
@@ -135,6 +135,8 @@ try {
   await menuItem('버전 선택').click();
   await select().selectOption(replacement.id);
   await apply().click();
+  // 이 악보집에서 송폼을 고친 곡이므로 바꾸기 전에 확인을 받는다.
+  await win.getByRole('dialog',{name:'「수록 곡명 별칭」 버전을 바꿀까요?',exact:true}).getByRole('button',{name:'버전 바꾸기',exact:true}).click();
   await chooser().waitFor({state:'hidden'});
   await status().getByText('초안 자동 저장됨',{exact:true}).waitFor();
   const changed=await draft();
@@ -207,7 +209,7 @@ try {
   const options=await select().locator('option').evaluateAll(nodes=>nodes.map(({value,disabled,text})=>({value,disabled,text})));
   assert.deepEqual(options.map(({value,disabled})=>[value,disabled]),[['',true],[latest,false]]);
   assert.notEqual(latest,replacement.id);
-  assert.match(options[1].text,/^버전 \d+ · G · 2쪽/);
+  assert.match(options[1].text,/^버전 \d+ · G · 2페이지/);
   await cancel();
 
   await versionLabel(thirdTitle,'독창 버전').dragTo(btn(firstTitle),{targetPosition:{x:8,y:3}});

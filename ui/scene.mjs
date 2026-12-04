@@ -21,6 +21,7 @@ const pdfDir = new URL('../node_modules/pdfjs-dist/', import.meta.url);
 pdfjs.GlobalWorkerOptions.workerSrc = new URL('build/pdf.worker.mjs', pdfDir).href;
 const pendingRender = new WeakMap();
 const previewCaches = new WeakMap();
+const revokeDelay = 5000;
 const loadedFonts = new Map();
 const readyFonts = new Set();
 let nextClip = 0;
@@ -41,7 +42,7 @@ async function openPdf(bytes) {
     return await task.promise;
   } catch (error) {
     await task.destroy();
-    if (error instanceof pdfjs.PasswordException) throw new Error(protectedPdfMessage);
+    if (error instanceof pdfjs.PasswordException) throw new Error(protectedPdfMessage,{cause:error});
     throw error;
   }
 }
@@ -130,57 +131,89 @@ export function pageHeaderBottom(page) {
   return headerBottom(pageLabels(page, headerMeasure));
 }
 
-async function readPreview(score, getAsset, scale) {
+// 상한을 적용한 래스터 배율. 상한에 걸린 요청은 같은 캐시 항목을 공유한다.
+function rasterScaleOf(score, scale) {
+  const { nativeWidth: w, nativeHeight: h } = score;
+  return Math.min(scale, 4096 / Math.max(w, h), Math.sqrt(6e6 / (w * h)));
+}
+
+async function readPreview(score, getAsset, rasterScale) {
   const { bytes, mime } = await getAsset(score.assetId);
   if (mime !== 'application/pdf') {
     imageType(mime);
     const blob = new Blob([bytes], { type: mime });
     const img = await createImageBitmap(blob);
     img.close();
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(blob);
-    });
+    return { href: URL.createObjectURL(blob), image: true };
   }
   const doc = await openPdf(bytes);
   try {
     const page = await doc.getPage(score.sourcePage + 1);
-    const base = page.getViewport({ scale: 1 });
-    const rasterScale = Math.min(
-      scale,
-      4096 / Math.max(base.width, base.height),
-      Math.sqrt(6e6 / (base.width * base.height))
-    );
     const viewport = page.getViewport({ scale: rasterScale });
     const canvas = document.createElement('canvas');
     canvas.width = Math.ceil(viewport.width);
     canvas.height = Math.ceil(viewport.height);
     await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-    return canvas.toDataURL('image/png');
+    return { href: canvas.toDataURL('image/png'), image: false };
   } finally {
     await doc.loadingTask.destroy();
   }
 }
 
+// 캐시에서 밀려난 직후에도 화면의 <image>가 아직 읽는 중일 수 있어 해제를 잠시 미룬다.
+function releasePreview(entry) {
+  entry.then(({ href }) => {
+    if (href.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(href), revokeDelay);
+  }, () => {});
+}
+
+// 미리보기 캐시는 getAsset 함수가 키이므로, 대화상자를 열 때마다 새 함수를 만들면 캐시와 blob URL이 누적된다.
+// 같은 api에는 항상 같은 함수를 돌려준다.
+const assetReaders = new WeakMap();
+export function assetReader(api) {
+  if (!assetReaders.has(api)) assetReaders.set(api, id => api.asset(id));
+  return assetReaders.get(api);
+}
+
 function preview(score, getAsset, scale) {
   let cache = previewCaches.get(getAsset);
-  if (!cache) previewCaches.set(getAsset, (cache = new Map()));
-  const key = JSON.stringify([score.assetId, score.sourcePage, scale]);
-  if (cache.has(key)) {
-    const found = cache.get(key);
-    cache.delete(key);
-    cache.set(key, found);
-    return found;
+  if (!cache) previewCaches.set(getAsset, (cache = { entries: new Map(), images: new Set() }));
+  const { entries, images } = cache;
+  const rasterScale = rasterScaleOf(score, scale);
+  // 이미지 원본은 배율과 무관하게 한 번만 읽는다.
+  const imageKey = JSON.stringify([score.assetId, score.sourcePage, 'image']);
+  const scaledKey = JSON.stringify([score.assetId, score.sourcePage, rasterScale]);
+  const key = images.has(score.assetId) ? imageKey : scaledKey;
+  if (entries.has(key)) {
+    const found = entries.get(key);
+    entries.delete(key);
+    entries.set(key, found);
+    return found.then(({ href }) => href);
   }
-  const result = readPreview(score, getAsset, scale).catch(error => {
-    cache.delete(key);
+  const entry = readPreview(score, getAsset, rasterScale).then(result => {
+    if (result.image && entries.get(scaledKey) === entry) {
+      images.add(score.assetId);
+      entries.delete(scaledKey);
+      if (entries.has(imageKey)) {
+        // 같은 이미지를 동시에 읽은 요청이 먼저 등록된 항목을 쓰고 이 URL은 버린다.
+        URL.revokeObjectURL(result.href);
+        return entries.get(imageKey);
+      }
+      entries.set(imageKey, entry);
+    }
+    return result;
+  }, error => {
+    entries.delete(scaledKey);
+    entries.delete(imageKey);
     throw error;
   });
-  cache.set(key, result);
-  if (cache.size > 8) cache.delete(cache.keys().next().value);
-  return result;
+  entries.set(key, entry);
+  while (entries.size > 8) {
+    const [oldKey, old] = entries.entries().next().value;
+    entries.delete(oldKey);
+    releasePreview(old);
+  }
+  return entry.then(({ href }) => href);
 }
 
 async function paintItem(item, getAsset, screenScale) {
@@ -262,11 +295,11 @@ export async function renderPage(svg, page, getAsset, options = {}) {
     const group = element('g');
     if (item.kind === 'highlight') group.style.mixBlendMode = 'multiply';
     if (owner) group.setAttribute('transform', 'matrix(' + itemMatrix(owner, item).join(' ') + ')');
-    if (owner && item.kind !== 'part') {
+    const crop = owner && itemCrop(owner, item);
+    if (crop) {
       const key = item.anchor ? item : owner;
       if (!clips.has(key)) {
-        const crop = itemCrop(owner, item),
-          id = 'score-clip-' + ++nextClip;
+        const id = 'score-clip-' + ++nextClip;
         const clip = element('clipPath', { id, clipPathUnits: 'userSpaceOnUse' });
         clip.append(element('rect', { x: crop.x, y: crop.y, width: crop.w, height: crop.h }));
         defs.append(clip);
@@ -275,7 +308,20 @@ export async function renderPage(svg, page, getAsset, options = {}) {
       group.setAttribute('clip-path', 'url(#' + clips.get(key) + ')');
     }
     if (item.id) group.dataset.id = item.id;
-    group.append(await paintItem(item, getAsset, screenScale));
+    const painted = await paintItem(item, getAsset, screenScale);
+    group.append(painted);
+    // 얇은 선도 화면 기준 10px 폭으로 선택·삭제할 수 있도록 편집기에서만 투명 복제본을 둔다.
+    if (options.hitArea && painted.tagName === 'polyline') {
+      const [a, b, c, d] = owner ? itemMatrix(owner, item) : [1, 0, 0, 1];
+      const unit = Math.sqrt(Math.abs(a * d - b * c)) || 1;
+      const width = 10 / ((options.scale ?? viewScale) * unit);
+      const area = painted.cloneNode();
+      area.setAttribute('stroke', 'transparent');
+      area.setAttribute('stroke-width', Math.max(width, Number(painted.getAttribute('stroke-width'))));
+      area.setAttribute('pointer-events', 'stroke');
+      area.removeAttribute('opacity');
+      group.append(area);
+    }
     fragment.append(group);
   }
   if (options.signal?.aborted || pendingRender.get(svg) !== revision) return;

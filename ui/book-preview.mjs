@@ -1,10 +1,10 @@
-import {$,button,dialog,el,pagePreviewKeys,row,status,svg} from './controls.mjs';
-import {dialogError,withDialogSave} from './version-settings.mjs';
+import {$,button,dialog,el,pagePreviewKeys,row,status,svg,lockCommand,withDialogSave} from './controls.mjs';
+import {dialogError} from './version-settings.mjs';
 import {renderPage} from './scene.mjs';
 
 export async function openBookPreview({pages,index,marginMm,getAsset,onExport}){
   if(!pages.length)return status('먼저 악보를 추가하세요.');
-  const box=dialog('악보집 미리보기'),preview=el('div',null,'book-preview');
+  const box=dialog('PDF 미리보기'),preview=el('div',null,'book-preview');
   const body=el('div',null,'book-preview-layout'),thumbs=el('nav',null,'book-preview-thumbs');
   thumbs.setAttribute('aria-label','페이지 썸네일');
   const viewport=el('div',null,'book-preview-viewport'),stage=el('div',null,'book-preview-stage');
@@ -14,8 +14,8 @@ export async function openBookPreview({pages,index,marginMm,getAsset,onExport}){
   counter.setAttribute('aria-live','polite');
   const lifetime=new AbortController();
   let render;
-  const previous=button('이전 장',()=>show(index-1));
-  const next=button('다음 장',()=>show(index+1));
+  const previous=button('이전 페이지',()=>show(index-1));
+  const next=button('다음 페이지',()=>show(index+1));
   const fitPage=button('페이지 맞춤',()=>fit(false));
   const fitWidth=button('너비 맞춤',()=>fit(true));
   function fit(width){
@@ -31,6 +31,7 @@ export async function openBookPreview({pages,index,marginMm,getAsset,onExport}){
     try {await withDialogSave(box,onExport);}
     catch(error){feedback.textContent=error.message;}
   },'primary');
+  send.dataset.command='export';lockCommand(send);
 
   const thumbnailObserver=new IntersectionObserver(entries=>{
     for(const {target,isIntersecting} of entries){
@@ -45,7 +46,7 @@ export async function openBookPreview({pages,index,marginMm,getAsset,onExport}){
   const thumbButtons=pages.map((_,pageIndex)=>{
     const thumb=button('',()=>show(pageIndex),'book-preview-thumb'),miniature=svg();
     thumb.dataset.index=String(pageIndex);
-    const label=(pageIndex+1)+'쪽';
+    const label=(pageIndex+1)+'페이지';
     thumb.setAttribute('aria-label',label);
     miniature.classList.add('workflow-paper');
     miniature.setAttribute('aria-hidden','true');
@@ -79,7 +80,7 @@ export async function openBookPreview({pages,index,marginMm,getAsset,onExport}){
     previous.disabled=index===0;
     next.disabled=index===pages.length-1;
     counter.textContent=(index+1)+' / '+pages.length;
-    sheet.setAttribute('aria-label',(index+1)+'쪽 미리보기');
+    sheet.setAttribute('aria-label',(index+1)+'페이지 미리보기');
     thumbButtons[previousIndex].removeAttribute('aria-current');
     thumbButtons[index].setAttribute('aria-current','page');
     thumbButtons[index].scrollIntoView({block:'nearest',inline:'nearest'});

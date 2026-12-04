@@ -112,11 +112,11 @@ function imageOrientation(orientation, w, h) {
   return poses[orientation - 1] ?? poses[0];
 }
 
-async function annotationPatches(doc, asset, index) {
+export async function openSourcePdf(bytes) {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const base = fileURLToPath(new URL('../node_modules/pdfjs-dist/', import.meta.url)).replaceAll('\\', '/');
   const task = getDocument({
-    data: asset.bytes.slice(),
+    data: bytes.slice(),
     isEvalSupported: false,
     cMapPacked: true,
     cMapUrl: base + 'cmaps/',
@@ -125,58 +125,65 @@ async function annotationPatches(doc, asset, index) {
     iccUrl: base + 'iccs/'
   });
   try {
-    const source = await task.promise;
-    const page = await source.getPage(index + 1);
-    const notes = (await page.getAnnotations()).filter(
-      a => a.rect && a.subtype !== 'Popup' && (a.subtype !== 'Link' || a.hasAppearance)
-    );
-    if (!notes.length) return [];
-    const baseView = page.getViewport({ scale: 1 });
-    const scale = Math.min(
-      300 / 72,
-      4096 / Math.max(baseView.width, baseView.height),
-      Math.sqrt(12e6 / (baseView.width * baseView.height))
-    );
-    const view = page.getViewport({ scale });
-    const factory = source.canvasFactory;
-    const pixels = factory.create(Math.ceil(view.width), Math.ceil(view.height));
-    try {
-      await page.render({ canvasContext: pixels.context, viewport: view }).promise;
-      const result = [];
-      for (const note of notes) {
-        const [x1, y1] = view.convertToViewportPoint(note.rect[0], note.rect[1]);
-        const [x2, y2] = view.convertToViewportPoint(note.rect[2], note.rect[3]);
-        const x = Math.max(0, Math.floor(Math.min(x1, x2)) - 1),
-          y = Math.max(0, Math.floor(Math.min(y1, y2)) - 1);
-        const right = Math.min(pixels.canvas.width, Math.ceil(Math.max(x1, x2)) + 1);
-        const bottom = Math.min(pixels.canvas.height, Math.ceil(Math.max(y1, y2)) + 1);
-        if (right <= x || bottom <= y) continue;
-        const w = right - x,
-          h = bottom - y,
-          tile = factory.create(w, h);
-        try {
-          tile.context.drawImage(pixels.canvas, x, y, w, h, 0, 0, w, h);
-          result.push({
-            image: await doc.embedPng(tile.canvas.toBuffer('image/png')),
-            x: x / scale,
-            y: y / scale,
-            w: w / scale,
-            h: h / scale
-          });
-        } finally {
-          factory.destroy(tile);
-        }
-      }
-      return result;
-    } finally {
-      factory.destroy(pixels);
-    }
-  } finally {
+    return await task.promise;
+  } catch (error) {
     await task.destroy();
+    throw error;
   }
 }
 
-async function paintScore(page, item, asset, doc) {
+async function annotationPatches(doc, asset, index, openPdf) {
+  // 같은 원본의 여러 쪽이 주석을 가져도 pdfjs 문서는 원본마다 한 번만 열고 내보내기가 끝날 때 닫는다.
+  asset.source ??= openPdf(asset.bytes);
+  const source = await asset.source;
+  const page = await source.getPage(index + 1);
+  const notes = (await page.getAnnotations()).filter(
+    a => a.rect && a.subtype !== 'Popup' && (a.subtype !== 'Link' || a.hasAppearance)
+  );
+  if (!notes.length) return [];
+  const baseView = page.getViewport({ scale: 1 });
+  const scale = Math.min(
+    300 / 72,
+    4096 / Math.max(baseView.width, baseView.height),
+    Math.sqrt(12e6 / (baseView.width * baseView.height))
+  );
+  const view = page.getViewport({ scale });
+  const factory = source.canvasFactory;
+  const pixels = factory.create(Math.ceil(view.width), Math.ceil(view.height));
+  try {
+    await page.render({ canvasContext: pixels.context, viewport: view }).promise;
+    const result = [];
+    for (const note of notes) {
+      const [x1, y1] = view.convertToViewportPoint(note.rect[0], note.rect[1]);
+      const [x2, y2] = view.convertToViewportPoint(note.rect[2], note.rect[3]);
+      const x = Math.max(0, Math.floor(Math.min(x1, x2)) - 1),
+        y = Math.max(0, Math.floor(Math.min(y1, y2)) - 1);
+      const right = Math.min(pixels.canvas.width, Math.ceil(Math.max(x1, x2)) + 1);
+      const bottom = Math.min(pixels.canvas.height, Math.ceil(Math.max(y1, y2)) + 1);
+      if (right <= x || bottom <= y) continue;
+      const w = right - x,
+        h = bottom - y,
+        tile = factory.create(w, h);
+      try {
+        tile.context.drawImage(pixels.canvas, x, y, w, h, 0, 0, w, h);
+        result.push({
+          image: await doc.embedPng(tile.canvas.toBuffer('image/png')),
+          x: x / scale,
+          y: y / scale,
+          w: w / scale,
+          h: h / scale
+        });
+      } finally {
+        factory.destroy(tile);
+      }
+    }
+    return result;
+  } finally {
+    factory.destroy(pixels);
+  }
+}
+
+async function paintScore(page, item, asset, doc, openPdf) {
   if (asset.pdf) {
     const index = item.sourcePage;
     const source = asset.pdf.getPages()[index];
@@ -192,7 +199,7 @@ async function paintScore(page, item, asset, doc) {
       const box = visibleBox(source);
       const form = source.node.Contents() ? await doc.embedPage(source, box, [1, 0, 0, 1, 0, 0]) : null;
       // 페이지 외형 스트림에 들어 있지 않은 주석은 배경과 합성한 작은 영역만 덧씌운다.
-      const patches = source.node.Annots()?.size() ? await annotationPatches(doc, asset, index) : [];
+      const patches = source.node.Annots()?.size() ? await annotationPatches(doc, asset, index, openPdf) : [];
       asset.pages.set(index, { box, form, patches });
     }
     const { box, form, patches } = asset.pages.get(index);
@@ -219,7 +226,10 @@ async function paintScore(page, item, asset, doc) {
   }
 }
 
-async function paintMark(page, item, getFont) {
+// 나눔 글꼴 세 종류 모두 그리스 대문자 Δ(U+0394)는 없고 증분 기호 ∆(U+2206)는 있어 코드 표기용으로 대체한다.
+const GLYPH_SUBSTITUTES = { 'Δ': '∆' };
+
+async function paintMark(page, item, getFont, fit) {
   const { color, opacity, size } = markStyle(item);
   const pigment = ink(color);
   if (item.kind === 'mask') {
@@ -228,9 +238,10 @@ async function paintMark(page, item, getFont) {
   }
   if (item.kind === 'text' || item.kind === 'part') {
     const font = await getFont(item.kind === 'part' ? HEADER_FONT : fontName(item));
+    const text = fit(font, String(item.text ?? ''), true);
     let x = item.x, baseline = item.y + size, textColor = pigment;
     if (item.kind === 'part') {
-      const stamp = partStampLayout(item, font.widthOfTextAtSize(item.text, size));
+      const stamp = partStampLayout(item, font.widthOfTextAtSize(text, size));
       if (stamp.fill || stamp.stroke) page.drawRectangle({
         x: stamp.x, y: stamp.y, width: stamp.width, height: stamp.height,
         color: stamp.fill && pigment, borderColor: stamp.stroke && pigment, borderWidth: stamp.strokeWidth,
@@ -241,7 +252,7 @@ async function paintMark(page, item, getFont) {
       textColor = ink(stamp.textColor);
     }
     page.pushOperators(matrix(1, 0, 0, -1, x, baseline));
-    page.drawText(String(item.text ?? ''), {
+    page.drawText(text, {
       x: 0,
       y: 0,
       font,
@@ -271,12 +282,14 @@ async function paintMark(page, item, getFont) {
   });
 }
 
-export async function exportPdf(pages, getAsset, marginMm=0) {
+export async function exportPdf(pages, getAsset, marginMm=0, {openPdf=openSourcePdf, onProgress}={}) {
   const {scale,x,y}=bookPageLayout(marginMm);
   if (!pages.length) throw new Error('내보낼 페이지가 없습니다.');
   const doc = await PDFDocument.create(),
     assets = new Map(),
-    fonts = new Map();
+    fonts = new Map(),
+    faces = new Map(),
+    missing = new Map();
   doc.registerFontkit(fontkit);
   async function openAsset(id) {
     if (assets.has(id)) return assets.get(id);
@@ -290,7 +303,8 @@ export async function exportPdf(pages, getAsset, marginMm=0) {
         // pdf-lib 1.17은 EncryptedPDFError의 프로토타입을 일반 Error로 반환한다.
         if (error.message === new EncryptedPDFError().message) {
           throw new Error(
-            '악보집에 암호화된 PDF가 있습니다. 보호 설정이 없는 원본으로 교체한 후 다시 내보내세요.'
+            '악보집에 암호화된 PDF가 있습니다. 보호 설정이 없는 원본으로 교체한 후 다시 내보내세요.',
+            { cause: error }
           );
         }
         throw error;
@@ -307,30 +321,59 @@ export async function exportPdf(pages, getAsset, marginMm=0) {
       const bytes = await readFile(new URL('../assets/' + FONTS[name], import.meta.url));
       // 한글 복합 글리프가 부분 임베딩에서 누락되어 글꼴 전체를 문서당 한 번 보관한다.
       fonts.set(name, await doc.embedFont(bytes, { subset: false }));
+      faces.set(fonts.get(name), fontkit.create(bytes));
     }
     return fonts.get(name);
   }
-  for (const scene of pages) {
-    const page = doc.addPage([A4.width, A4.height]);
+  // 글꼴에 없는 글자는 대체 표를 적용한 뒤에도 없을 때만 기록한다. 측정 호출은 기록하지 않아 중복되지 않는다.
+  function fit(font, text, record = false) {
+    const face = faces.get(font);
+    let result = '';
+    for (const char of text) {
+      const next = GLYPH_SUBSTITUTES[char] ?? char;
+      const code = next.codePointAt(0);
+      if (record && !/[\r\n\t]/.test(next) && !face.hasGlyphForCodePoint(code)) {
+        const key = 'U+' + code.toString(16).toUpperCase().padStart(4, '0');
+        if (!missing.has(next)) missing.set(next, { char: next, code: key, pages: new Map() });
+        missing.get(next).pages.set(current.index, current.entryId);
+      }
+      result += next;
+    }
+    return result;
+  }
+  const current = { index: 0, entryId: undefined };
+  try {
+    for (const [done, scene] of pages.entries()) {
+      current.index = done;
+      current.entryId = scene.entryId ?? scene.items.find(item => item.kind === 'score' && item.entryId)?.entryId;
+      await paintPage(doc.addPage([A4.width, A4.height]), scene);
+      onProgress?.({ done: done + 1, total: pages.length });
+    }
+  } finally {
+    for (const asset of assets.values()) if (asset.source) await asset.source.then(source => source.loadingTask.destroy(), () => {});
+  }
+  const bytes = await doc.save();
+  const missingGlyphs = [...missing.values()].map(({ char, code, pages }) => ({
+    char, code, pages: [...pages].map(([index, entryId]) => ({ index, entryId }))
+  }));
+  return { bytes, missingGlyphs };
+  async function paintPage(page, scene) {
     page.pushOperators(matrix(scale, 0, 0, -scale, x, A4.height-y));
     if(scale!==1)page.pushOperators(rectangle(0,0,A4.width,A4.height),clip(),endPath());
     for (const part of ['form', 'key']) {
       if (scene[part]) await getFont(headerStyle(scene, part).font);
     }
-    const labels = pageLabels(scene, (text, size, name) => fonts.get(name).widthOfTextAtSize(text, size));
+    const labels = pageLabels(scene, (text, size, name) => fonts.get(name).widthOfTextAtSize(fit(fonts.get(name), text), size));
     for (const { item, owner } of pageLayers(scene, labels)) {
       page.pushOperators(pushGraphicsState());
       if (owner) {
         page.pushOperators(matrix(...itemMatrix(owner, item)));
-        if (item.kind !== 'part') {
-          const crop = itemCrop(owner, item);
-          page.pushOperators(rectangle(crop.x, crop.y, crop.w, crop.h), clip(), endPath());
-        }
+        const crop = itemCrop(owner, item);
+        if (crop) page.pushOperators(rectangle(crop.x, crop.y, crop.w, crop.h), clip(), endPath());
       }
-      if (item.kind === 'score') await paintScore(page, item, await openAsset(item.assetId), doc);
-      else await paintMark(page, item, getFont);
+      if (item.kind === 'score') await paintScore(page, item, await openAsset(item.assetId), doc, openPdf);
+      else await paintMark(page, item, getFont, fit);
       page.pushOperators(popGraphicsState());
     }
   }
-  return doc.save();
 }

@@ -1,14 +1,11 @@
-import {button,el,finishOutsideAppMenu,handle} from './controls.mjs';
+import {button,el,finishOutsideAppMenu,handle,createContextMenu,hideContextMenu,moreIcon} from './controls.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
 import {createPageDropPreview,pageDragType} from './page-list.mjs';
 
 const dragType='application/x-scorefolio-entry';
 
 export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemove,onUndo,canSwitch,onSwitch,canMovePages,onMovePages}) {
-  const menu=el('div',null,'entry-menu');
-  menu.id='entry-menu';menu.popover='auto';menu.setAttribute('role','menu');menu.setAttribute('aria-label','곡 작업');
-  host.after(menu);
-  let rows=[],selected,menuRow,dragged,marker;
+  let rows=[],selected,dragged,marker;
 
   const focus=id=>(rows.find(row=>row.entry.id===id)?.select??host).focus();
   function select(id) {
@@ -32,7 +29,13 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
     let composing=false;
     input.addEventListener('compositionstart',()=>{composing=true;});
     input.addEventListener('compositionend',()=>{composing=false;});
-    input.onblur=event=>finishOutsideAppMenu(event,finish);
+    // 다른 곳으로 초점이 옮겨 가면 입력한 이름을 적용한다. 취소는 Esc만 한다. 비운 이름은 적용하지 않는다.
+    // 목록을 다시 그리는 중에 입력란이 빠져도 blur가 오므로, 그리기가 끝난 뒤 적용해 목록을 겹쳐 그리지 않는다.
+    input.onblur=event=>finishOutsideAppMenu(event,()=>{
+      const title=input.value.trim();
+      finish();
+      if(title)queueMicrotask(()=>onRename(row.entry.id,title,{focus:false}));
+    });
     input.onkeydown=handle(event=>{
       if(composing||event.isComposing||event.keyCode===229||!['Enter','Escape'].includes(event.key))return;
       event.preventDefault();
@@ -45,59 +48,20 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
     input.focus();input.select();
   }
 
-  function addMenuItem(label,action,style){
-    const item=button(label,()=>{
-      const row=menuRow;
-      menu.hidePopover();row.select.focus();return action(row);
-    },style);
-    item.setAttribute('role','menuitem');item.tabIndex=-1;menu.append(item);
-    return item;
-  }
-  addMenuItem('이름 변경',rename);
-  addMenuItem('곡 설정',onSettings);
-  const versionItem=addMenuItem('버전 선택',row=>onSwitch(row.entry));
-  versionItem.setAttribute('aria-haspopup','dialog');
-  addMenuItem('제거',row=>onRemove(row.entry.id),'danger');
-  menu.addEventListener('beforetoggle',event=>{
-    if(event.newState==='closed'){
-      menuRow?.more.setAttribute('aria-expanded','false');menuRow=null;
-    }
-  });
-  menu.onkeydown=event=>{
-    if(event.key==='Escape'){
-      event.preventDefault();
-      const row=menuRow;
-      menu.hidePopover();row.select.focus();
-      return;
-    }
-    const items=[...menu.children].filter(item=>!item.hidden),index=items.indexOf(document.activeElement);
-    const next={ArrowDown:(index+1)%items.length,ArrowUp:(index+items.length-1)%items.length,Home:0,End:items.length-1}[event.key];
-    if(next!==undefined){event.preventDefault();items[next].focus();}
-    if(event.key==='Tab'){
-      const row=menuRow;
-      menu.hidePopover();row.more.focus();
-    }
-  };
+  // 곡 메뉴는 열 때마다 항목을 만들고, 실행·Esc·Tab 뒤에는 곡 행으로 초점을 돌린다.
   function openMenu(row,event){
-    if(menu.matches(':popover-open'))menu.hidePopover();
-    row.select.focus();selectRow(row);
-    const anchor=row.more.getBoundingClientRect(),point=event?.button===2;
-    menuRow=row;refreshVersions();menu.showPopover({source:row.more});row.more.setAttribute('aria-expanded','true');
-    menu.style.left=Math.max(4,Math.min(point?event.clientX:anchor.left,innerWidth-menu.offsetWidth-4))+'px';
-    menu.style.top=Math.max(4,Math.min(point?event.clientY:anchor.bottom,innerHeight-menu.offsetHeight-4))+'px';
-    menu.firstElementChild.focus();
-  }
-
-  function refreshVersions(){
-    if(!menuRow)return;
-    const hidden=!canSwitch(menuRow.entry);
-    if(hidden&&document.activeElement===versionItem)menu.firstElementChild.focus();
-    versionItem.hidden=hidden;
+    selectRow(row);
+    createContextMenu(row.more,[
+      {label:'이름 변경',action:()=>rename(row)},
+      {label:'곡 설정',action:()=>onSettings(row)},
+      {label:'버전 선택',action:()=>onSwitch(row.entry),hidden:!canSwitch(row.entry),haspopup:'dialog'},
+      {label:'제거',action:()=>onRemove(row.entry.id),style:'danger'}
+    ],{returnFocus:row.select,label:'곡 작업',event});
   }
 
   function draw(entries,id){
     const focused=host.contains(document.activeElement)?document.activeElement.closest('.entry-row')?.dataset.entryId:null;
-    if(menu.matches(':popover-open'))menu.hidePopover();
+    hideContextMenu(host);
     rows=entries.map((entry,index)=>{
       const title=(index+1)+'. '+entry.title;
       const node=el('div',null,'entry-row');node.dataset.entryId=entry.id;
@@ -108,9 +72,9 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
       select.title='더블클릭하여 곡 설정 · F2로 이름 변경 · Alt+↑↓로 순서 변경';
       const key=versionKey(entry,entry.originalKey);
       if(key)select.append(el('span',key,'entry-key'));
-      const more=button('…',()=>openMenu(row),'entry-more');
-      more.setAttribute('aria-label',entry.title+' 더보기');
-      more.setAttribute('aria-haspopup','menu');more.setAttribute('aria-controls',menu.id);more.setAttribute('aria-expanded','false');
+      const more=button('',event=>openMenu(row,event),'entry-more');
+      more.setAttribute('aria-label',entry.title+' 더보기');more.append(moreIcon());
+      more.setAttribute('aria-haspopup','menu');more.setAttribute('aria-expanded','false');
       const label=entry.label?.trim();
       if(label){
         const name=el('span',label,'entry-version-name');name.title=label;select.append(name);
@@ -225,5 +189,5 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
     const row=rows.find(row=>row.entry.id===id);
     if(row)rename(row);
   }
-  return {draw,select,focus,refreshVersions,startRename};
+  return {draw,select,focus,startRename};
 }

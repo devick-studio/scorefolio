@@ -15,7 +15,7 @@ const exported=join(dir,'악보집.pdf');
 const title='주일 2부';
 const form='V → P → C → B → C';
 const output=process.env.SCOREFOLIO_QA_OUTPUT;
-const env={...process.env,SCOREFOLIO_DATA_DIR:join(dir,'profile')};
+const env={...process.env,SCOREFOLIO_DATA_DIR:join(dir,'profile'),SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 
 async function makeScore(){
@@ -121,7 +121,7 @@ try {
     await win.mouse.move(2,2);
     await win.locator('.editing').screenshot({path:join(output,'part-stamps.png')});
   }
-  await button('악보집 미리보기').click();
+  await button('PDF 미리보기').click();
   await marks(win.locator('.book-preview-stage .workflow-paper'));
   await win.getByRole('dialog').getByRole('button',{name:'PDF 내보내기',exact:true}).click();
   await status('PDF 내보내기 완료');

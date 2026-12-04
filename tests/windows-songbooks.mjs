@@ -8,7 +8,7 @@ import {newService} from '../domain/document.mjs';
 const folder=await mkdtemp(join(tmpdir(),'scorefolio-songbooks-'));
 const output=process.env.SCOREFOLIO_QA_OUTPUT??folder;
 await mkdir(output,{recursive:true});
-const env={...process.env,SCOREFOLIO_DATA_DIR:join(folder,'data')};
+const env={...process.env,SCOREFOLIO_DATA_DIR:join(folder,'data'),SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 const launches=()=>electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env,timeout:30000});

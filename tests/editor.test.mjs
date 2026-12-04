@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canChangeParent, cropScore, cropScoreHandle, editorHistory, moveItem, pagePoint, pasteItems, prepareSelectionMove, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, stampPoints, switchParent } from '../domain/editor.mjs';
-import { scoreMatrix, strokePoints, transformPoint } from '../domain/geometry.mjs';
+import { canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, moveItem, pagePoint, pasteItems, prepareSelectionMove, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, stampPoints, switchParent } from '../domain/editor.mjs';
+import { inversePoint, itemCrop, itemMatrix, markingScale, scoreMatrix, strokePoints, toScoreSpace, transformPoint } from '../domain/geometry.mjs';
 
 const score={id:'score',kind:'score',nativeWidth:120,nativeHeight:100,x:30,y:20,w:100,h:80,angle:90,crop:{x:10,y:20,w:100,h:80}};
 const line={id:'line',kind:'line',parentId:'score',points:[[20,30],[50,50]],size:3};
@@ -349,4 +349,119 @@ test('파트 도장을 악보 여백에 붙일 때 실제 자르기 사각형과
   assert.equal(scoreAt([score],outside),undefined);
   assert.equal(scoreAt([score],outside,24),score);
   assert.equal(scoreAt([score],{x:outside.x+1,y:outside.y},24),undefined);
+});
+
+const boxCorners=({x,y,w,h})=>[{x,y},{x:x+w,y},{x,y:y+h},{x:x+w,y:y+h}];
+function close(actual,expected) {
+  assert.ok(Math.hypot(actual.x-expected.x,actual.y-expected.y)<1e-6,JSON.stringify({actual,expected}));
+}
+// 연결 마킹의 페이지 점을 악보 원본 좌표로 되돌린다.
+const sourceOf=(piece,item,point)=>{
+  const page=pagePoint(piece,point,item);
+  return inversePoint(scoreMatrix(piece),page.x,page.y);
+};
+
+test('scoreSpace 가림은 악보의 비균등 확대를 따라 원본 영역을 덮는다',()=>{
+  const flat={...score,angle:0};
+  const mask={kind:'mask',parentId:score.id,scoreSpace:true,anchor:{x:40,y:50},x:-5,y:-4,w:20,h:12};
+  const tall={...flat,h:flat.h*2};
+  for (const corner of boxCorners(mask)) close(sourceOf(tall,mask,corner),sourceOf(flat,mask,corner));
+});
+
+test('90도 회전한 악보에서도 scoreSpace 가림이 원본 영역을 덮는다',()=>{
+  const mask={kind:'mask',parentId:score.id,scoreSpace:true,anchor:{x:40,y:50},x:-5,y:-4,w:20,h:12};
+  const stretched={...score,w:score.w*1.5};
+  for (const corner of boxCorners(mask)) {
+    close(sourceOf(stretched,mask,corner),sourceOf(score,mask,corner));
+    close(sourceOf(score,mask,corner),{x:mask.anchor.x+corner.x,y:mask.anchor.y+corner.y});
+  }
+});
+
+test('플래그 없는 기존 연결 가림의 페이지 좌표는 바뀌지 않는다',()=>{
+  const mask={kind:'mask',parentId:score.id,anchor:{x:40,y:50},x:-5,y:-4,w:20,h:12};
+  // 기존 해석: 기준점은 악보 원본 위치에 고정하고 회전과 균일 배율만 적용한다.
+  const legacy=(piece,{x,y})=>{
+    const anchor=position(piece,mask.anchor.x,mask.anchor.y);
+    const k=markingScale(piece),r=piece.angle*Math.PI/180;
+    return {x:anchor.x+k*(x*Math.cos(r)-y*Math.sin(r)),y:anchor.y+k*(x*Math.sin(r)+y*Math.cos(r))};
+  };
+  for (const piece of [score,{...score,angle:0},{...score,w:150},{...score,angle:0,h:200}]) {
+    for (const corner of boxCorners(mask)) close(pagePoint(piece,corner,mask),legacy(piece,corner));
+    const crop=itemCrop(piece,mask);
+    for (const [index,corner] of boxCorners(crop).entries()) {
+      close(pagePoint(piece,corner,mask),position(piece,...Object.values(boxCorners(piece.crop)[index])));
+    }
+  }
+});
+
+test('toScoreSpace는 페이지 위치를 보존한다',()=>{
+  const stretched={...score,w:150};
+  const mask={id:'mask',kind:'mask',parentId:score.id,anchor:{x:40,y:50},x:-5,y:-4,w:20,h:12};
+  const converted=toScoreSpace(stretched,mask);
+  assert.equal(converted.scoreSpace,true);
+  assert.equal(mask.scoreSpace,undefined);
+  for (const [index,corner] of boxCorners(mask).entries()) {
+    close(pagePoint(stretched,boxCorners(converted)[index],converted),pagePoint(stretched,corner,mask));
+  }
+  const highlight={id:'highlight',kind:'highlight',parentId:score.id,anchor:{x:30,y:40},points:[[0,0],[12,-3],[25,6]],size:9};
+  const marked=toScoreSpace(stretched,highlight);
+  assert.equal(marked.scoreSpace,true);
+  assert.equal(marked.size,highlight.size);
+  for (const [index,[x,y]] of highlight.points.entries()) {
+    const [px,py]=marked.points[index];
+    close(pagePoint(stretched,{x:px,y:py},marked),pagePoint(stretched,{x,y},highlight));
+  }
+  assert.equal(toScoreSpace(stretched,converted),converted);
+});
+
+test('연결된 텍스트는 자르기 경계로 잘리지 않는다',()=>{
+  assert.equal(itemCrop(score,{kind:'text',anchor:{x:40,y:50},x:0,y:0}),null);
+});
+
+test('글자·도장은 비균등 확대에도 균일 배율을 유지한다',()=>{
+  const stretched={...score,angle:0,w:400};
+  const anchor={x:40,y:50};
+  const marks=[
+    {kind:'text',parentId:score.id,anchor,x:0,y:0,text:'가사',size:10},
+    {kind:'part',parentId:score.id,anchor,x:0,y:0,text:'V1',notation:'sections',stampStyle:'outline'},
+    {kind:'pen',parentId:score.id,anchor,points:[[0,0],[10,0]],size:2},
+    {kind:'line',parentId:score.id,anchor,points:[[0,0],[10,0]],size:2},
+  ];
+  for (const mark of marks) {
+    const [a,b,c,d]=itemMatrix(stretched,mark);
+    assert.ok(Math.abs(Math.hypot(a,b)-Math.hypot(c,d))<1e-9,mark.kind);
+    assert.equal(toScoreSpace(stretched,mark),mark,mark.kind);
+  }
+});
+
+test('악보에 연결하는 가림·형광펜은 scoreSpace로 저장하고 해제하면 표시를 지운다',()=>{
+  const stretched={...score,angle:0,w:300};
+  const mask={id:'mask',kind:'mask',parentId:null,x:60,y:50,w:30,h:20};
+  const linked=switchParent(mask,null,stretched);
+  assert.equal(linked.scoreSpace,true);
+  for (const [index,corner] of boxCorners(mask).entries()) close(pagePoint(stretched,boxCorners(linked)[index],linked),corner);
+  const detached=switchParent(linked,stretched);
+  assert.equal('scoreSpace' in detached,false);
+  for (const [index,corner] of boxCorners(mask).entries()) close(boxCorners(detached)[index],corner);
+  const highlight={id:'highlight',kind:'highlight',parentId:null,points:[[60,50],[90,55]],size:8};
+  assert.equal(switchParent(highlight,null,stretched).scoreSpace,true);
+  assert.equal('scoreSpace' in switchParent(text,null,{...score,angle:0}),false);
+});
+
+test('붙여넣기 횟수만큼 오프셋이 누적된다',()=>{
+  const free={id:'free',kind:'mask',parentId:null,x:10,y:20,w:5,h:5};
+  const offsets=[1,2,3].map(count=>pasteItems({items:[free]},[],()=>'copy',count)[0]);
+  assert.deepEqual(offsets.map(item=>[item.x,item.y]),[[19,29],[28,38],[37,47]]);
+});
+
+test('악보 각도에 맞춰 45도 단위로 회전한 크기 조절 커서를 고른다',()=>{
+  const cursors=angle=>['e','se','s','sw'].map(handle=>handleCursor(handle,angle));
+  assert.deepEqual(cursors(0),['ew','nwse','ns','nesw']);
+  assert.deepEqual(cursors(45),['nwse','ns','nesw','ew']);
+  assert.deepEqual(cursors(90),['ns','nesw','ew','nwse']);
+  assert.deepEqual(cursors(-45),['nesw','ew','nwse','ns']);
+  assert.deepEqual(cursors(20),cursors(0));
+  assert.deepEqual(cursors(30),cursors(45));
+  assert.equal(handleCursor('w',180),'ew');
+  assert.equal(handleCursor('nw',0),'nwse');
 });

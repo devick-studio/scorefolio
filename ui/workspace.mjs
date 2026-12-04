@@ -1,4 +1,4 @@
-import {$,button,el,handle} from './controls.mjs';
+import {$,button,el,handle,moveMenuFocus,placeMenu} from './controls.mjs';
 
 export function mountWorkspace() {
   const workspace=$('workspace'),outline=$('workspace-outline'),inspector=$('workspace-inspector');
@@ -143,7 +143,7 @@ export function mountWorkspace() {
   $('properties-scope').onchange=e=>showProperties(e.currentTarget.value,{open:false});
   $('close-inspector').onclick=()=>setPanel('inspector',false,{focus:true});
   document.addEventListener('keydown',e=>{
-    if(e.defaultPrevented||e.key!=='Escape'||workspace.hidden||$('modal').open||document.querySelector('[popover]:popover-open'))return;
+    if(e.defaultPrevented||e.key!=='Escape'||workspace.hidden||document.querySelector('dialog[open],[popover]:popover-open'))return;
     if(compactInspector.matches&&isOpen('inspector')){e.preventDefault();setPanel('inspector',false,{focus:true});}
     else if(compactOutline.matches&&isOpen('outline')){e.preventDefault();setPanel('outline',false,{focus:true});}
   });
@@ -167,15 +167,22 @@ export function mountWorkspace() {
   };
 }
 
-export function mountCommands({commands,edit,canEdit}) {
+const themeKey='scorefolio.theme';
+const resolveTheme=(theme,system)=>theme==='system'?(system.matches?'dark':'light'):theme;
+// 첫 await 전에 호출해 저장된 테마를 먼저 적용하므로 밝은 화면이 번쩍이지 않는다.
+export function applyStoredTheme() {
+  document.documentElement.dataset.effectiveTheme=resolveTheme(localStorage.getItem(themeKey)??'light',matchMedia('(prefers-color-scheme: dark)'));
+}
+
+export function mountCommands({commands,edit,canEdit,setTheme}) {
   const bar=$('app-menu');
   const launchers=[...bar.querySelectorAll('[data-menu]')];
   let active,source,lastTarget,altPressed=false;
   const system=matchMedia('(prefers-color-scheme: dark)');
-  let theme=localStorage.getItem('scorefolio.theme')??'light';
+  let theme=localStorage.getItem(themeKey)??'light';
   const themeButtons=[...bar.querySelectorAll('[data-theme]')];
   function applyTheme(){
-    document.documentElement.dataset.effectiveTheme=theme==='system'?(system.matches?'dark':'light'):theme;
+    document.documentElement.dataset.effectiveTheme=resolveTheme(theme,system);
     for(const b of themeButtons)b.setAttribute('aria-checked',String(theme===b.dataset.theme));
   }
   const items=menu=>[...menu.querySelectorAll('button:enabled')];
@@ -189,8 +196,7 @@ export function mountCommands({commands,edit,canEdit}) {
     for(const item of menu.querySelectorAll('[data-edit]'))item.disabled=!canEdit(item.dataset.edit,lastTarget);
     menu.showPopover({source:launcher});
     const b=launcher.getBoundingClientRect();
-    menu.style.left=Math.max(4,Math.min(b.left,innerWidth-menu.offsetWidth-4))+'px';
-    menu.style.top=b.bottom+'px';
+    placeMenu(menu,b.left,b.bottom);
     launcher.setAttribute('aria-expanded','true');
     active=menu;
     const focusable=items(menu);
@@ -214,13 +220,11 @@ export function mountCommands({commands,edit,canEdit}) {
       launcher.setAttribute('aria-expanded','false');
     });
     menu.onkeydown=e=>{
-      if(e.key==='Escape'){
+      // 공용 컨텍스트 메뉴와 같이 Esc·Tab은 메뉴를 닫고 메뉴를 열기 전 위치로 돌아간다.
+      if(e.key==='Escape'||e.key==='Tab'){
         e.preventDefault();menu.hidePopover();focusBack();return;
       }
-      if(e.key==='Tab'){menu.hidePopover();return;}
-      const all=items(menu),i=all.indexOf(document.activeElement);
-      const next={ArrowDown:(i+1)%all.length,ArrowUp:(i-1+all.length)%all.length,Home:0,End:all.length-1}[e.key];
-      if(next!==undefined){e.preventDefault();all[next]?.focus();}
+      if(moveMenuFocus(menu,e))return;
       if(['ArrowLeft','ArrowRight'].includes(e.key)){
         const available=launchers.filter(n=>!n.disabled);
         const pos=available.indexOf(launcher),dir=e.key==='ArrowRight'?1:-1;
@@ -232,22 +236,23 @@ export function mountCommands({commands,edit,canEdit}) {
       if(item.dataset.command)item.onclick=handle(()=>commands[item.dataset.command]());
       if(item.dataset.edit)item.onclick=handle(()=>edit(item.dataset.edit,lastTarget));
       if(item.dataset.theme)item.onclick=()=>{
-        theme=item.dataset.theme;localStorage.setItem('scorefolio.theme',theme);applyTheme();
+        theme=item.dataset.theme;localStorage.setItem(themeKey,theme);applyTheme();setTheme(theme);
       };
     }
   }
   system.addEventListener('change',applyTheme);
   applyTheme();
+  setTheme(theme);
   document.addEventListener('focusin',e=>{
     if(!bar.contains(e.target)&&!$('modal').contains(e.target))source=e.target;
   });
   window.addEventListener('keydown',e=>{
-    if($('modal').open||e.isComposing||e.keyCode===229)return;
+    if(document.querySelector('dialog[open]')||e.isComposing||e.keyCode===229)return;
     if(e.key==='Alt'&&!e.repeat)altPressed=true;
     else altPressed=false;
   });
   window.addEventListener('keyup',e=>{
-    if(e.key==='Alt'&&altPressed&&!$('modal').open&&!e.defaultPrevented){e.preventDefault();open(launchers[0]);}
+    if(e.key==='Alt'&&altPressed&&!document.querySelector('dialog[open]')&&!e.defaultPrevented){e.preventDefault();open(launchers[0]);}
     altPressed=false;
   });
 }

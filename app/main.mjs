@@ -1,11 +1,12 @@
-import {app,BrowserWindow,Menu,dialog,ipcMain,protocol,net} from 'electron';
+import {app,BrowserWindow,Menu,dialog,ipcMain,protocol,net,session,shell,nativeTheme} from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {Store} from '../domain/store.mjs';
-import {exportPdf} from './pdf.mjs';
+import {exclusive,exportPdfFile,backupFile,restoreFile,hasWorkers,terminateWorkers} from './worker.mjs';
 import {createUpdates} from './updates.mjs';
+import {themeModes,readTheme,safeFileName,localDate,readLibraryPointer,isWebUrl} from './main-helpers.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const origin='scorefolio://local';
@@ -13,7 +14,41 @@ protocol.registerSchemesAsPrivileged([{scheme:'scorefolio',privileges:{standard:
 if (process.env.SCOREFOLIO_DATA_DIR) app.setPath('userData',path.resolve(process.env.SCOREFOLIO_DATA_DIR));
 if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(start).catch(err=>{dialog.showErrorBox('ScoreFolio 시작 오류',err.message);app.quit();});
+app.on('second-instance',()=>{
+  if(!windowRef || windowRef.isDestroyed()) return;
+  if(windowRef.isMinimized()) windowRef.restore();
+  windowRef.focus();
+});
 let store, windowRef, dbPath;
+// 자동화 스크립트의 app.close()가 저장 확인에 막히지 않도록 시작할 때 한 번만 읽는다.
+const quitWithoutPrompt=process.env.SCOREFOLIO_TEST_ALLOW_QUIT==='1';
+let quitAllowed=false,closeRequested=false,closeAckTimer;
+function resetCloseRequest() {
+  clearTimeout(closeAckTimer);
+  closeRequested=false;
+}
+const maxImportBytes=300*1024*1024;
+// 위치 파일이 손상되었거나 대상 라이브러리가 없을 때 사용자가 복구 방법을 고르게 한다. null이면 종료.
+async function locateLibrary(home,pointer) {
+  const fallback=path.join(home,'library.sqlite');
+  for(;;) {
+    let problem;
+    try {
+      const saved=readLibraryPointer(pointer);
+      if(!saved) return fallback;
+      if(fs.existsSync(saved.path)) return saved.path;
+      problem='지정한 라이브러리를 찾을 수 없습니다. 데이터 드라이브를 연결한 뒤 다시 시도하세요.';
+    } catch(e) {problem=e.message;}
+    const {response}=await dialog.showMessageBox({type:'warning',title:'ScoreFolio',message:'라이브러리를 열 수 없습니다.',detail:problem,buttons:['다시 시도','기본 라이브러리로 열기','종료'],defaultId:0,cancelId:2,noLink:true});
+    if(response===0) continue;
+    if(response===2) return null;
+    // 원래 위치 정보를 복구할 수 있도록 삭제하지 않고 이름만 바꿔 보존한다.
+    fs.renameSync(pointer,pointer+'.broken-'+new Date().toISOString().replace(/[:.]/g,'-'));
+    return fallback;
+  }
+}
+const isAppOrigin=value=>{try {const u=new URL(value);return u.protocol==='scorefolio:' && u.host==='local';} catch {return false;}};
+const allowedPermissions=['clipboard-read','clipboard-sanitized-write'];
 function protect(name,fn) {
   ipcMain.handle('folio:'+name,(event,...args)=>{
     if(event.senderFrame!==windowRef?.webContents.mainFrame || event.senderFrame.url!==origin+'/ui/index.html') throw new Error('요청한 창을 확인할 수 없습니다.');
@@ -28,70 +63,129 @@ async function start() {
   const home=app.getPath('userData');
   fs.mkdirSync(home,{recursive:true});
   const pointer=path.join(home,'library-location.json');
-  dbPath=fs.existsSync(pointer) ? JSON.parse(fs.readFileSync(pointer,'utf8')).path : path.join(home,'library.sqlite');
-  if(fs.existsSync(pointer) && !fs.existsSync(dbPath)) throw new Error('지정한 라이브러리를 찾을 수 없습니다. 데이터 드라이브를 연결한 뒤 다시 실행하세요.');
+  const preferences=path.join(home,'preferences.json');
+  nativeTheme.themeSource=readTheme(preferences);
+  dbPath=await locateLibrary(home,pointer);
+  if(!dbPath) {app.quit();return;}
+  session.defaultSession.setPermissionRequestHandler((_contents,permission,callback,details)=>callback(allowedPermissions.includes(permission) && isAppOrigin(details.requestingUrl)));
+  session.defaultSession.setPermissionCheckHandler((_contents,permission,origin)=>allowedPermissions.includes(permission) && isAppOrigin(origin));
   store=new Store(dbPath);
   store.recoverImports();
   const updater=app.isPackaged && process.platform==='win32' ? (await import('electron-updater')).default.autoUpdater : null;
   const updates=createUpdates({currentVersion:app.getVersion(),updater,home,publish:snapshot=>{
     if(windowRef && !windowRef.isDestroyed()) windowRef.webContents.send('folio:updateChanged',snapshot);
-  }});
+  },allowQuit:allowed=>{quitAllowed=allowed;}});
   for(const [name,handler] of Object.entries(updates)) protect(name,handler);
   protocol.handle('scorefolio',req=>{
     const url=new URL(req.url);
     const rel=decodeURIComponent(url.pathname).slice(1);
-    if(url.host!=='local' || rel.includes('..') || rel.includes('\\') || !/^(ui\/|assets\/|domain\/(chords|document|geometry|editor|page-sequence|asset-mime|library-metadata)\.mjs$|node_modules\/pdfjs-dist\/)/.test(rel)) return new Response(null,{status:403});
+    if(url.host!=='local' || rel.includes('..') || rel.includes('\\') || !/^(ui\/|assets\/|domain\/(chords|document|store-document|geometry|editor|page-sequence|asset-mime|library-metadata)\.mjs$|node_modules\/pdfjs-dist\/)/.test(rel)) return new Response(null,{status:403});
     return net.fetch(pathToFileURL(path.join(root,rel)).href);
   });
-  for(const name of ['list','service','firstPage','saveLibrary','importLibrary','saveService','deleteService','moveServiceToFolder','saveDraft','discardDraft','loadDraft','listFolders','createFolder','renameFolder','deleteFolder','asset','saveArrangement','saveVersion','updateSong','updateArrangement','holdAsset','cancelImport','purgeTrash','emptyTrash','duplicateArrangement','restoreVersion']) protect(name,(...args)=>store[name](...args));
-  protect('putAsset',(bytes,mime,versionId,options)=>store.putAsset(bytes,mime,versionId,options));
+  for(const name of ['list','service','firstPage','saveLibrary','importLibrary','saveService','deleteService','moveServiceToFolder','saveDraft','discardDraft','loadDraft','listFolders','createFolder','renameFolder','deleteFolder','asset','saveArrangement','saveVersion','updateSong','updateArrangement','holdAsset','cancelImport','purgeTrash','emptyTrash','duplicateArrangement','restoreVersion','version']) protect(name,(...args)=>store[name](...args));
+  protect('putAsset',(bytes,mime,versionId)=>store.putAsset(bytes,mime,versionId));
   protect('pickFiles',async()=>{
     const result=await pick('open',{filters:types,properties:['openFile','multiSelections']});
+    for(const p of result.filePaths) if((await fs.promises.stat(p)).size>maxImportBytes) throw new Error('300MB보다 큰 파일은 가져올 수 없습니다: '+path.basename(p));
     return Promise.all(result.filePaths.map(async p=>({name:path.basename(p),bytes:await fs.promises.readFile(p)})));
+  });
+  protect('openExternal',url=>{
+    if(!isWebUrl(url)) throw new Error('웹 주소(http, https)만 열 수 있습니다.');
+    return shell.openExternal(url);
+  });
+  protect('setTheme',async mode=>{
+    if(!themeModes.includes(mode)) throw new Error('알 수 없는 테마입니다.');
+    nativeTheme.themeSource=mode;
+    const temp=preferences+'.tmp';
+    await fs.promises.writeFile(temp,JSON.stringify({theme:mode}));
+    await fs.promises.rename(temp,preferences);
   });
   function ensureDifferent(target) {
     if([dbPath,dbPath+'-wal',dbPath+'-shm',pointer].some(f=>path.resolve(f).toLowerCase()===path.resolve(target).toLowerCase())) throw new Error('현재 라이브러리와 다른 파일을 선택하세요.');
   }
-  protect('exportPdf',async(pages,name,marginMm)=>{
+  const progress=task=>({done,total})=>{
+    if(windowRef && !windowRef.isDestroyed()) windowRef.webContents.send('folio:progress',{task,done,total});
+  };
+  protect('exportPdf',exclusive('exportPdf',async(pages,name,marginMm)=>{
     if(!pages.length) throw new Error('내보낼 페이지를 추가하세요.');
-    const result=await pick('save',{defaultPath:name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_')+'.pdf',filters:[{name:'PDF',extensions:['pdf']}]});
+    const result=await pick('save',{defaultPath:safeFileName(name)+'.pdf',filters:[{name:'PDF',extensions:['pdf']}]});
     if(result.canceled) return false;
     ensureDifferent(result.filePath);
-    const bytes=await exportPdf(pages,id=>store.asset(id),marginMm);
-    const temp=result.filePath+'.'+randomUUID()+'.tmp';
-    try {await fs.promises.writeFile(temp,bytes,{flag:'wx'});await fs.promises.rename(temp,result.filePath);}
-    finally {await fs.promises.rm(temp,{force:true});}
-    return true;
-  });
-  protect('backup',async()=>{
-    const result=await pick('save',{defaultPath:'ScoreFolio-'+new Date().toISOString().slice(0,10)+'.sqlite',filters:[{name:'ScoreFolio 백업',extensions:['sqlite']}]});
+    const {file,missingGlyphs}=await exportPdfFile(result.filePath,pages,id=>store.asset(id),marginMm,progress('exportPdf'));
+    return {saved:true,file:path.basename(file),missingGlyphs};
+  }));
+  protect('backup',exclusive('backup',async()=>{
+    const result=await pick('save',{defaultPath:'ScoreFolio-'+localDate()+'.sqlite',filters:[{name:'ScoreFolio 백업',extensions:['sqlite']}]});
     if(result.canceled)return false;
     ensureDifferent(result.filePath);
-    store.backup(result.filePath);
+    await backupFile(dbPath,result.filePath,progress('backup'));
     return true;
-  });
-  protect('restore',async()=>{
+  }));
+  protect('restore',exclusive('restore',async()=>{
     const input=await pick('open',{title:'검증할 ScoreFolio 백업',filters:[{name:'백업',extensions:['sqlite','db']}],properties:['openFile']});
     if(input.canceled)return false;
     const dest=await pick('open',{title:'복원할 라이브러리 저장 폴더',properties:['openDirectory','createDirectory']});
     if(dest.canceled)return false;
     const next=path.join(dest.filePaths[0],'ScoreFolio-'+randomUUID()+'.sqlite');
-    Store.restoreTo(input.filePaths[0],next);
+    await restoreFile(input.filePaths[0],next);
     const replacement=new Store(next);
     try {replacement.recoverImports();fs.writeFileSync(pointer+'.tmp',JSON.stringify({path:next}),{flush:true});fs.renameSync(pointer+'.tmp',pointer);}
     catch(e){replacement.close();throw e;}
     const old=store;store=replacement;dbPath=next;old.close();return true;
-  });
+  }));
   protect('location',()=>dbPath);
+  protect('ackClose',()=>clearTimeout(closeAckTimer));
+  protect('answerClose',allow=>{
+    if(!closeRequested) return;
+    resetCloseRequest();
+    if(allow!==true) return;
+    quitAllowed=true;
+    windowRef.close();
+  });
   Menu.setApplicationMenu(null);
-  windowRef=new BrowserWindow({icon:path.join(root,'assets/scorefolio.ico'),width:1360,height:900,minWidth:920,minHeight:640,backgroundColor:'#f7f8fa',title:'ScoreFolio',autoHideMenuBar:true,webPreferences:{preload:path.join(root,'app/preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
+  windowRef=new BrowserWindow({icon:path.join(root,'assets/scorefolio.ico'),width:1360,height:900,minWidth:920,minHeight:640,backgroundColor:nativeTheme.shouldUseDarkColors?'#15181C':'#ECEFF2',title:'ScoreFolio',autoHideMenuBar:true,webPreferences:{preload:path.join(root,'app/preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false}});
   windowRef.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   windowRef.webContents.on('will-navigate',(e,u)=>{if(u!==origin+'/ui/index.html')e.preventDefault();});
-  await windowRef.loadURL(origin+'/ui/index.html');
+  // 렌더러가 편집 내용을 확정하고 저장 여부를 확인한 뒤에만 창을 닫는다.
+  windowRef.on('close',event=>{
+    if(quitWithoutPrompt || quitAllowed) return;
+    event.preventDefault();
+    if(closeRequested) return;
+    closeRequested=true;
+    // 렌더러가 멈춰 응답하지 못하면 창을 닫을 수 없게 되므로 수신 확인까지만 제한 시간을 둔다. 사용자의 선택은 제한 없이 기다린다.
+    closeAckTimer=setTimeout(()=>{quitAllowed=true;if(!windowRef.isDestroyed()) windowRef.destroy();},10000);
+    windowRef.webContents.send('folio:closeRequested');
+  });
+  // 화면을 다시 읽거나 렌더러가 중단되면 진행 중이던 닫기 요청에 답할 수 없으므로 새 요청을 받는다.
+  for(const name of ['did-start-loading','render-process-gone']) windowRef.webContents.on(name,resetCloseRequest);
+  // 첫 로드의 loadURL 거부는 코드(-2, -3 등)와 발생 순서가 탐색 시점에 좌우되어 그 자체로는 시작 실패를 뜻하지 않는다.
+  // 첫 로드가 끝나기 전에 다시 읽기가 일어나도 새 탐색이 화면을 띄우므로, 주 프레임의 did-fail-load가 중단(-3)이 아닌 실제 오류로
+  // 보고되었고 index.html에 대한 다른 탐색이 시작되지 않은 경우에만 시작 오류로 처리한다. 판정에 필요한 이벤트는 거부보다 먼저 도착한다.
+  let realFailure=false,navigations=0;
+  const onFail=(_event,code,_description,_url,isMainFrame)=>{if(isMainFrame && code!==-3) realFailure=true;};
+  const onStart=details=>{if(details.isMainFrame && !details.isSameDocument && details.url===origin+'/ui/index.html') navigations++;};
+  windowRef.webContents.on('did-fail-load',onFail);
+  windowRef.webContents.on('did-start-navigation',onStart);
+  try {await windowRef.loadURL(origin+'/ui/index.html');}
+  catch(err) {if(realFailure && navigations<2) throw err;}
+  finally {
+    if(!windowRef.isDestroyed()) {
+      windowRef.webContents.off('did-fail-load',onFail);
+      windowRef.webContents.off('did-start-navigation',onStart);
+    }
+  }
   if(updater) {
     void updates.checkUpdate();
     setInterval(updates.checkUpdate,6*60*60*1000).unref();
   }
 }
 app.on('window-all-closed',()=>app.quit());
-app.on('will-quit',()=>store?.close());
+app.on('will-quit',event=>{
+  // 진행 중인 워커를 멈추고 중간 파일을 지운 뒤 다시 종료한다.
+  if(hasWorkers()){
+    event.preventDefault();
+    terminateWorkers().finally(()=>app.quit());
+    return;
+  }
+  store?.close();
+});

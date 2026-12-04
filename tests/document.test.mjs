@@ -393,3 +393,31 @@ test('악보집 여백은 절대 mm 값을 사용하고 전체 페이지 비율�
   assert.ok(Math.abs((A4.height-2*y)/A4.height-scale)<1e-9);
   for(const invalid of [-1,61,Infinity,NaN])assert.throws(()=>bookPageLayout(invalid),/여백/);
 });
+
+test('곡 페이지가 붙인 버전 그대로인지 비교해 마킹·송폼 수정을 찾는다',()=>{
+  const doc=newService();
+  const asset='asset-a',entry=createEntry('비교 곡',asset);
+  const pages=sourcePages(entry,[{width:400,height:600},{width:400,height:600}]);
+  pages[0].items.push({id:'mark',kind:'highlight',parentId:pages[0].items[0].id,points:[[0.1,0.2],[0.4,0.2]],color:'#fff000',size:14,opacity:.4});
+  const version={id:'v1',entry:{...entry,versionId:'v1'},pages};
+  const attached=attachVersion(doc,version);
+  const second=createEntry('다른 곡','asset-b');
+  const other=attachVersion(doc,{id:'v2',entry:{...second,versionId:'v2'},pages:sourcePages(second,[{width:400,height:600}])});
+  assert.equal(document.entryMatchesVersion(doc,attached.id,version),true,'붙인 직후에는 같습니다.');
+  const page=doc.pages.find(item=>item.items.some(score=>score.entryId===attached.id));
+  page.items.push({id:'pen',kind:'pen',parentId:page.items[0].id,points:[[0.2,0.2],[0.3,0.3]],color:'#000000',size:2});
+  assert.equal(document.entryMatchesVersion(doc,attached.id,version),false,'마킹을 더하면 다릅니다.');
+  page.items.pop();
+  page.form='A → B';
+  assert.equal(document.entryMatchesVersion(doc,attached.id,version),false,'송폼을 바꾸면 다릅니다.');
+  page.form=version.pages[0].form;
+  doc.pages.find(item=>item.items.some(score=>score.entryId===other.id)).form='다른 곡만 수정';
+  assert.equal(document.entryMatchesVersion(doc,attached.id,version),true,'다른 곡의 수정은 영향을 주지 않습니다.');
+});
+
+test('페이지 본문이 없는 이력 버전 요약과는 같다고 판정하지 않는다',()=>{
+  const doc=newService(),entry=createEntry('이력 곡','asset-a');
+  const version={id:'v1',entry:{...entry,versionId:'v1'},pages:sourcePages(entry,[{width:400,height:600}])};
+  const attached=attachVersion(doc,version);
+  assert.equal(document.entryMatchesVersion(doc,attached.id,{id:'v1',entry:version.entry,pageCount:1,summary:true}),false);
+});

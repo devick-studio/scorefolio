@@ -48,22 +48,47 @@ export function markingScale(score) {
 export function itemMatrix(score, item) {
   const matrix = scoreMatrix(score);
   if (!item?.anchor) return matrix;
-  // 기준점은 악보의 원본 위치에 고정하고, 마킹 자체에는 회전과 균일 배율을 적용한다.
   const { x, y } = transformPoint(matrix, item.anchor.x, item.anchor.y);
+  // scoreSpace 가림·형광펜은 원본 영역을 덮도록 악보의 비균등 배율까지 그대로 따른다.
+  if (item.scoreSpace) return [...matrix.slice(0, 4), x, y];
+  // 기준점은 악보의 원본 위치에 고정하고, 마킹 자체에는 회전과 균일 배율을 적용한다.
   const [a, b] = matrix;
   const scale = markingScale(score) / Math.hypot(a, b);
   return [a * scale, b * scale, -b * scale, a * scale, x, y];
 }
 
+// 연결된 텍스트와 파트 도장은 입력할 때 보이던 모양이 사라지지 않도록 자르기 영역으로 잘라내지 않는다.
 export function itemCrop(score, item) {
+  if (item.kind === 'text' || item.kind === 'part') return null;
   const crop = sourceCrop(score);
   if (!item.anchor) return crop;
+  if (item.scoreSpace) return { x: crop.x - item.anchor.x, y: crop.y - item.anchor.y, w: crop.w, h: crop.h };
   const scale = markingScale(score);
   const sx = score.w / crop.w / scale, sy = score.h / crop.h / scale;
   return {
     x: (crop.x - item.anchor.x) * sx, y: (crop.y - item.anchor.y) * sy,
     w: crop.w * sx, h: crop.h * sy
   };
+}
+
+// 표시 없이 저장된 연결 가림·형광펜을 같은 페이지 위치의 scoreSpace 좌표로 바꾼다.
+// 두 행렬은 같은 회전을 공유해 변환이 축별 양수 배율이 되므로 사각형과 점이 정확히 보존된다.
+// 형광펜 굵기는 두 축 배율의 기하 평균이 기존 균일 배율과 같아 그대로 둔다.
+export function toScoreSpace(score, item) {
+  if (item.scoreSpace || !item.anchor || (item.kind !== 'mask' && item.kind !== 'highlight')) return item;
+  const converted = { ...item, scoreSpace: true };
+  const from = itemMatrix(score, item), to = itemMatrix(score, converted);
+  const convert = (x, y) => {
+    const page = transformPoint(from, x, y);
+    const local = inversePoint(to, page.x, page.y);
+    return [local.x, local.y];
+  };
+  if (item.points?.length) converted.points = item.points.map(([x, y]) => convert(x, y));
+  else {
+    const [x, y] = convert(item.x, item.y), [right, bottom] = convert(item.x + (item.w || 0), item.y + (item.h || 0));
+    Object.assign(converted, { x, y, w: right - x, h: bottom - y });
+  }
+  return converted;
 }
 
 export const HEADER_FONT = '나눔고딕 굵게';

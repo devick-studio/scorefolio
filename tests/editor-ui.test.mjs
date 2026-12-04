@@ -87,57 +87,165 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     const drag=async(...points)=>{await beginDrag(...points); await win.mouse.up();};
     const initial=await current();
     const show=async next=>win.evaluate(page=>{window.snapshot=page; editor.show(page);},next);
+    const setWindow=async(width,height)=>{
+      await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(size.width,size.height),{width,height});
+      await win.waitForFunction(size=>Math.abs(innerWidth-size.width)<30 && Math.abs(innerHeight-size.height)<30,{width,height});
+    };
 
     await t.test('창 너비와 확대 모드에 관계없이 선택 전환은 페이지와 스크롤 위치를 유지한다',async()=>{
       const items=[...initial.items,{id:'stamp',kind:'part',text:'A',x:320,y:260,parentId:null},
         {id:'cover',kind:'mask',x:260,y:290,w:50,h:20,parentId:null}];
       const geometry=async()=>[await canvas.boundingBox(),await viewport.evaluate(n=>[n.scrollLeft,n.scrollTop])];
-      for (const width of [970,450]) {
-        await app.evaluate(({BrowserWindow},w)=>BrowserWindow.getAllWindows()[0].setContentSize(w,810),width);
-        await win.waitForFunction(w=>Math.abs(innerWidth-w)<30,width);
-        await show({...initial,id:'selection-'+width,items});
-        await canvas.locator('[data-id="stamp"]').waitFor();
-        for (const fixed of [false,true]) {
-          if (fixed) {
-            await button('확대').click();
-            await viewport.evaluate(n=>n.scrollTo(15,40));
-          }
-          const before=await geometry();
-          for (const [x,y] of [[200,240],[330,270],[285,300],[60,250]]) {
-            await click(x,y);
-            assert.deepEqual(await geometry(),before);
+      try {
+        for (const width of [970,450]) {
+          await setWindow(width,810);
+          await show({...initial,id:'selection-'+width,items});
+          await canvas.locator('[data-id="stamp"]').waitFor();
+          for (const fixed of [false,true]) {
+            if (fixed) {
+              await button('확대').click();
+              await viewport.evaluate(n=>n.scrollTo(15,40));
+            }
+            const before=await geometry();
+            for (const [x,y] of [[200,240],[330,270],[285,300],[60,250]]) {
+              await click(x,y);
+              assert.deepEqual(await geometry(),before);
+            }
           }
         }
+      } finally {
+        await setWindow(1000,900);
+      }
+    });
+
+    await t.test('스크롤바가 남은 상태에서도 화면 맞춤 배율은 첫 계산에서 확정된다',async()=>{
+      await setWindow(450,810);
+      try {
+        const zoomIn=async id=>{
+          await show({...initial,id});
+          await button('확대').click();
+          assert.ok(await viewport.evaluate(n=>n.scrollWidth>n.clientWidth||n.scrollHeight>n.clientHeight));
+        };
+        await zoomIn('fit-show-a');
+        const shown=await win.evaluate(async page=>{
+          const width=()=>document.querySelector('.score-editor__paper').getBoundingClientRect().width;
+          window.snapshot=page; editor.show(page);
+          const first=width();
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          return {first,settled:width()};
+        },{...initial,id:'fit-show-b'});
+        assert.equal(shown.first,shown.settled,'show() 직후 배율과 한 프레임 뒤 배율이 같아야 한다');
+        await zoomIn('fit-button');
+        const fitted=await win.evaluate(async()=>{
+          const width=()=>document.querySelector('.score-editor__paper').getBoundingClientRect().width;
+          document.querySelector('[data-act="fit"]').click();
+          const first=width();
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          return {first,settled:width()};
+        });
+        assert.equal(fitted.first,fitted.settled,'[화면 맞춤] 직후 배율과 한 프레임 뒤 배율이 같아야 한다');
+      } finally {
+        await setWindow(1000,900);
       }
     });
 
     await t.test('Ctrl 휠은 포인터 아래 페이지 좌표를 고정하고 일반 휠은 스크롤한다',async()=>{
-      await show({...initial,id:'wheel'});
+      await setWindow(450,810);
+      try {
+        await show({...initial,id:'wheel'});
+        await score.waitFor();
+        const p=await at(135,260);
+        const dispatch=async(ctrl,deltaY)=>viewport.evaluate((n,{ctrl,deltaY,p})=>n.dispatchEvent(
+          new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey:ctrl,deltaY,clientX:p.x,clientY:p.y})),{ctrl,deltaY,p});
+        const before=await canvas.boundingBox();
+        assert.equal(await dispatch(true,-120),false);
+        assert.ok((await canvas.boundingBox()).width>before.width);
+        const checkPointer=async()=>{
+          const after=await at(135,260);
+          assert.ok(Math.hypot(after.x-p.x,after.y-p.y)<2,JSON.stringify({p,after}));
+        };
+        await checkPointer();
+        assert.equal(await dispatch(true,120),false);
+        await checkPointer();
+        assert.equal(await dispatch(false,120),true);
+        await win.mouse.move(p.x,p.y);
+        await win.keyboard.down('Control');
+        try {await win.mouse.wheel(0,-120);} finally {await win.keyboard.up('Control');}
+        await win.waitForFunction(w=>document.querySelector('.score-editor__paper').getBoundingClientRect().width>w+1,before.width);
+        await checkPointer();
+        const scrollTop=await viewport.evaluate(n=>n.scrollTop);
+        await win.mouse.wheel(0,140);
+        await win.waitForFunction(top=>document.querySelector('.score-editor__viewport').scrollTop>top,scrollTop);
+      } finally {
+        await setWindow(1000,900);
+      }
+    });
+
+    await t.test('Ctrl+휠 확대는 deltaY에 비례하고 연속 이벤트는 프레임당 한 번만 다시 그린다',async()=>{
+      await show({...initial,id:'wheel-proportional'});
       await score.waitFor();
       const p=await at(135,260);
-      const dispatch=async(ctrl,deltaY)=>viewport.evaluate((n,{ctrl,deltaY,p})=>n.dispatchEvent(
-        new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey:ctrl,deltaY,clientX:p.x,clientY:p.y})),{ctrl,deltaY,p});
-      const before=await canvas.boundingBox();
-      assert.equal(await dispatch(true,-120),false);
-      assert.ok((await canvas.boundingBox()).width>before.width);
-      const checkPointer=async()=>{
-        const after=await at(135,260);
-        assert.ok(Math.hypot(after.x-p.x,after.y-p.y)<2,JSON.stringify({p,after}));
-      };
-      await checkPointer();
-      assert.equal(await dispatch(true,120),false);
-      await checkPointer();
-      assert.equal(await dispatch(false,120),true);
-      await win.mouse.move(p.x,p.y);
-      await win.keyboard.down('Control');
-      try {await win.mouse.wheel(0,-120);} finally {await win.keyboard.up('Control');}
-      await win.waitForFunction(w=>document.querySelector('.score-editor__paper').getBoundingClientRect().width>w+1,before.width);
-      await checkPointer();
-      const scrollTop=await viewport.evaluate(n=>n.scrollTop);
-      await win.mouse.wheel(0,140);
-      await win.waitForFunction(top=>document.querySelector('.score-editor__viewport').scrollTop>top,scrollTop);
-      await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1000,900));
-      await win.waitForFunction(()=>innerWidth>=900);
+      const burst=(deltaY,count)=>win.evaluate(async({deltaY,count,p})=>{
+        const view=document.querySelector('.score-editor__viewport');
+        const art=document.querySelector('.score-editor__art');
+        const paper=document.querySelector('.score-editor__paper');
+        const original=Element.prototype.getBoundingClientRect;
+        let repaints=0;
+        // renderPage는 시작할 때 한 번 art의 크기를 읽으므로 호출 횟수로 repaint를 센다.
+        Element.prototype.getBoundingClientRect=function(){ if (this===art) repaints++; return original.call(this); };
+        try {
+          for (let i=0;i<count;i++) view.dispatchEvent(new WheelEvent('wheel',
+            {bubbles:true,cancelable:true,ctrlKey:true,deltaY,clientX:p.x,clientY:p.y}));
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        } finally { Element.prototype.getBoundingClientRect=original; }
+        return {width:original.call(paper).width,repaints};
+      },{deltaY,count,p});
+      await button('화면 맞춤').click();
+      const base=(await canvas.boundingBox()).width;
+      const many=await burst(-10,10);
+      await button('화면 맞춤').click();
+      const single=await burst(-100,1);
+      assert.ok(Math.abs(many.width/single.width-1)<0.01,JSON.stringify({many,single,base}));
+      assert.ok(many.width>base*1.1);
+      assert.ok(many.repaints<=1,'연속 휠 이벤트는 한 번만 다시 그린다 '+many.repaints);
+    });
+
+    await t.test('devicePixelRatio가 바뀌면 다시 렌더링한다',async()=>{
+      await win.evaluate(()=>{
+        editor.destroy();
+        window.dprListeners=[];
+        window.nativeMatchMedia=window.matchMedia;
+        window.matchMedia=query=>({media:query,matches:true,
+          addEventListener:(type,listener)=>{ if (type==='change') dprListeners.push(listener); },
+          removeEventListener:()=>{}});
+        window.editor=mountTestEditor();
+        editor.show({...snapshot,id:'dpr'});
+      });
+      await score.waitFor();
+      await win.evaluate(()=>{ document.querySelector('svg [data-id="sample"]').dataset.stale='1'; });
+      await win.evaluate(()=>{ for (const listener of dprListeners.splice(0)) listener({matches:false}); });
+      await win.waitForFunction(()=>{
+        const node=document.querySelector('svg [data-id="sample"]');
+        return node && !node.dataset.stale;
+      });
+      await win.evaluate(()=>{ window.matchMedia=window.nativeMatchMedia; });
+    });
+
+    await t.test('한글 조합 중 입력된 하이픈 뒤의 부등호도 화살표로 바뀐다',async()=>{
+      await show({...initial,id:'ime-arrow'});
+      await viewport.press('t');
+      await click(200,300);
+      await field.fill('후렴');
+      const cdp=await win.context().newCDPSession(win);
+      try {
+        await cdp.send('Input.dispatchKeyEvent',{type:'rawKeyDown',windowsVirtualKeyCode:229,key:'Process',code:'Minus'});
+        await cdp.send('Input.insertText',{text:'-'});
+        await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',windowsVirtualKeyCode:189,key:'-',code:'Minus'});
+      } finally { await cdp.detach(); }
+      assert.equal(await field.inputValue(),'후렴-');
+      await win.keyboard.press('Shift+Period');
+      assert.equal(await field.inputValue(),'후렴→');
+      await field.press('Escape');
     });
 
     await t.test('Ctrl 선택을 토글하고 악보·자식·독립 객체를 한 번씩 이동·복사·삭제·복구한다',async()=>{
@@ -226,6 +334,219 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
         assert.equal(await outlines.count(),1);
       } finally {
         await win.keyboard.up('Shift');
+      }
+    });
+
+    await t.test('Backspace는 선택한 객체를 삭제하고 텍스트 입력 중에는 글자만 지운다',async()=>{
+      const mask={id:'bs',kind:'mask',parentId:null,x:250,y:180,w:30,h:20};
+      await show({...initial,id:'backspace',items:[...initial.items,mask]});
+      await canvas.locator('[data-id="bs"]').waitFor();
+      await click(265,190);
+      await viewport.press('Backspace');
+      assert.deepEqual((await current()).items.map(item=>item.id),['sample']);
+      await viewport.press('Control+z');
+      assert.deepEqual((await current()).items.map(item=>item.id),['sample','bs']);
+      await click(400,600,2);
+      await field.fill('abc');
+      await field.press('Backspace');
+      assert.equal(await field.inputValue(),'ab');
+      assert.deepEqual((await current()).items.map(item=>item.id),['sample','bs']);
+      await field.press('Escape');
+      await win.evaluate(()=>{draftPages.length=0;});
+    });
+
+    await t.test('방향키는 선택 객체를 1pt, Shift+방향키는 10pt 이동하고 한 번에 실행 취소된다',async()=>{
+      const free={id:'free',kind:'mask',parentId:null,x:250,y:180,w:30,h:20};
+      const edge={id:'edge',kind:'mask',parentId:null,x:5,y:400,w:30,h:20};
+      const linked={id:'linked',kind:'mask',parentId:'sample',scoreSpace:true,anchor:{x:50,y:50},x:0,y:0,w:10,h:10};
+      const items=[...initial.items,free,edge,linked];
+      await show({...initial,id:'arrows',items});
+      await canvas.locator('[data-id="linked"]').waitFor();
+      const itemOf=async id=>(await current()).items.find(item=>item.id===id);
+      await click(265,190);
+      await viewport.press('ArrowRight');
+      assert.equal((await itemOf('free')).x,251);
+      await viewport.press('Shift+ArrowDown');
+      assert.equal((await itemOf('free')).y,190);
+      await viewport.press('Control+z');
+      await viewport.press('Control+z');
+      assert.deepEqual((await current()).items,items);
+      await win.keyboard.down('ArrowRight');
+      await win.keyboard.down('ArrowRight');
+      await win.keyboard.down('ArrowRight');
+      await win.keyboard.up('ArrowRight');
+      assert.equal((await itemOf('free')).x,253);
+      await viewport.press('ArrowRight');
+      assert.equal((await itemOf('free')).x,254);
+      await viewport.press('Control+z');
+      assert.equal((await itemOf('free')).x,253);
+      await viewport.press('Control+z');
+      assert.deepEqual((await current()).items,items);
+      await click(20,410);
+      await viewport.press('ArrowLeft');
+      assert.equal((await itemOf('edge')).x,4);
+      await viewport.press('Shift+ArrowLeft');
+      assert.equal((await itemOf('edge')).x,0);
+      const before=(await current()).items;
+      await viewport.press('ArrowLeft');
+      assert.deepEqual((await current()).items,before);
+      await click(290,350);
+      const anchor=(await itemOf('linked')).anchor;
+      await viewport.press('Shift+ArrowRight');
+      const moved=(await itemOf('linked')).anchor;
+      assert.equal((await itemOf('linked')).scoreSpace,true);
+      assert.ok(Math.abs((moved.x-anchor.x)*3.6-10)<1e-6,'악보 배율을 거쳐 페이지에서 10pt 이동합니다.');
+      assert.equal(moved.y,anchor.y);
+    });
+
+    await t.test('Ctrl+A는 현재 페이지의 모든 객체를 선택한다',async()=>{
+      const marks=[{id:'a',kind:'mask',parentId:null,x:250,y:180,w:30,h:20},{id:'b',kind:'mask',parentId:null,x:350,y:180,w:30,h:20}];
+      await show({...initial,id:'select-all',items:[...initial.items,...marks]});
+      await canvas.locator('[data-id="b"]').waitFor();
+      await viewport.press('h');
+      await viewport.press('Control+a');
+      assert.equal(await win.locator('.score-editor__outline').count(),3);
+      assert.equal(await button('삭제').isEnabled(),true);
+      assert.equal(await button('선택').getAttribute('aria-pressed'),'true');
+      await button('삭제').click();
+      assert.deepEqual((await current()).items,[]);
+    });
+
+    await t.test('붙여넣기를 반복하면 오프셋이 누적되고 연결 가림은 악보 배율을 거쳐 같은 거리를 이동한다',async()=>{
+      const free={id:'free',kind:'mask',parentId:null,x:250,y:180,w:30,h:20};
+      const linked={id:'linked',kind:'mask',parentId:'sample',scoreSpace:true,anchor:{x:50,y:50},x:0,y:0,w:10,h:10};
+      await show({...initial,id:'paste-offset',items:[...initial.items,free,linked]});
+      await canvas.locator('[data-id="linked"]').waitFor();
+      await click(265,190);
+      await button('복사').click();
+      for (const n of [1,2,3]) {
+        await button('붙여넣기').click();
+        assert.equal((await current()).items.at(-1).x,250+9*n);
+      }
+      await click(290,350);
+      await button('복사').click();
+      for (const n of [1,2]) {
+        await button('붙여넣기').click();
+        const copy=(await current()).items.at(-1);
+        assert.equal(copy.scoreSpace,true);
+        assert.equal(copy.parentId,'sample');
+        assert.ok(Math.abs((copy.anchor.x-50)*3.6-9*n)<1e-6);
+      }
+    });
+
+    await t.test('파트 도장은 6px 이하로 움직인 클릭에도 찍힌다',async()=>{
+      await show({...initial,id:'part-slop'});
+      await score.waitFor();
+      await viewport.press('p');
+      const p=await at(60,500);
+      await win.mouse.move(p.x,p.y);
+      await win.mouse.down();
+      await win.mouse.move(p.x+5,p.y+2);
+      await win.mouse.up();
+      assert.equal((await current()).items.filter(item=>item.kind==='part').length,1);
+      await win.mouse.move(p.x,p.y+60);
+      await win.mouse.down();
+      await win.mouse.move(p.x+20,p.y+60);
+      await win.mouse.up();
+      assert.equal((await current()).items.filter(item=>item.kind==='part').length,1,'크게 끌면 도장을 찍지 않습니다.');
+    });
+
+    await t.test('텍스트 입력 중 다른 객체를 클릭하면 입력을 확정하고 그 객체를 선택한다',async()=>{
+      const cover={id:'cover',kind:'mask',parentId:null,x:490,y:180,w:30,h:20};
+      await show({...initial,id:'typing-click',items:[...initial.items,cover]});
+      await canvas.locator('[data-id="cover"]').waitFor();
+      await click(400,600,2);
+      await field.fill('hello');
+      await click(500,190);
+      assert.equal(await field.isVisible(),false);
+      assert.deepEqual((await current()).items.map(item=>item.kind),['score','mask','text']);
+      await button('삭제').click();
+      assert.deepEqual((await current()).items.map(item=>item.kind),['score','text']);
+      await win.evaluate(()=>{draftPages.length=0;});
+    });
+
+    await t.test('얇은 슬래시를 4px 떨어진 곳에서 클릭해도 지우개가 지운다',async()=>{
+      const thin={id:'thin',kind:'line',parentId:null,size:1,points:[[200,600],[300,600]]};
+      await show({...initial,id:'thin-hit',items:[...initial.items,thin]});
+      await canvas.locator('[data-id="thin"]').waitFor({state:'attached'});
+      await viewport.press('e');
+      const p=await at(250,600);
+      await win.mouse.click(p.x,p.y+14);
+      assert.equal((await current()).items.length,2);
+      await win.mouse.click(p.x,p.y+4);
+      assert.equal((await current()).items.length,1);
+    });
+
+    await t.test('여러 마킹을 선택하고 색을 바꾸면 모두 바뀌고 한 번에 실행 취소된다',async()=>{
+      const marks=[{id:'a',kind:'mask',parentId:null,color:'#ffffff',x:250,y:180,w:30,h:20},
+        {id:'b',kind:'mask',parentId:null,color:'#eeeeee',x:350,y:180,w:30,h:20}];
+      const items=[...initial.items,...marks];
+      await show({...initial,id:'multi-color',items});
+      await canvas.locator('[data-id="b"]').waitFor();
+      await click(265,190);
+      await win.keyboard.down('Control');
+      try {await click(365,190);} finally {await win.keyboard.up('Control');}
+      const palette=win.getByRole('group',{name:'빠른 색상',exact:true});
+      await palette.getByRole('button',{name:'미색',exact:true}).click();
+      assert.deepEqual((await current()).items.slice(1).map(item=>item.color),['#fff8e8','#fff8e8']);
+      await viewport.press('Control+z');
+      assert.deepEqual((await current()).items,items);
+    });
+
+    await t.test('같은 종류의 마킹을 여러 개 선택하면 종류별 속성도 모두에 적용하고 종류가 섞이면 공통 속성만 보인다',async()=>{
+      const texts=[{id:'t1',kind:'text',parentId:null,text:'가',x:200,y:300,size:20},
+        {id:'t2',kind:'text',parentId:null,text:'나',x:300,y:300,size:30}];
+      const cover={id:'cover',kind:'mask',parentId:null,x:400,y:300,w:30,h:20};
+      const items=[...initial.items,...texts,cover];
+      await show({...initial,id:'multi-size',items});
+      await canvas.locator('[data-id="t2"]').waitFor();
+      const size=win.getByRole('spinbutton',{name:'크기',exact:true});
+      await canvas.locator('[data-id="t1"] text').click();
+      await canvas.locator('[data-id="t2"] text').click({modifiers:['Control']});
+      await size.waitFor();
+      await size.fill('40');
+      await size.press('Tab');
+      assert.deepEqual((await current()).items.slice(1,3).map(item=>item.size),[40,40]);
+      await viewport.press('Control+z');
+      assert.deepEqual((await current()).items,items);
+      await canvas.locator('[data-id="cover"]').click({modifiers:['Control']});
+      assert.equal(await size.isVisible(),false);
+      assert.equal(await win.getByRole('spinbutton',{name:'불투명도 (%)',exact:true}).isVisible(),true);
+    });
+
+    await t.test('텍스트 입력 중 다른 객체를 클릭한 뒤 키보드 Delete로 그 객체를 삭제한다',async()=>{
+      const cover={id:'cover',kind:'mask',parentId:null,x:490,y:180,w:30,h:20};
+      await show({...initial,id:'typing-click-key',items:[...initial.items,cover]});
+      await canvas.locator('[data-id="cover"]').waitFor();
+      await click(400,600,2);
+      await field.fill('hello');
+      await click(500,190);
+      await win.keyboard.press('Delete');
+      assert.deepEqual((await current()).items.map(item=>item.kind),['score','text']);
+      await win.evaluate(()=>{draftPages.length=0;});
+    });
+
+    await t.test('다시 실행이 실패하면 다시 실행 버튼이 비활성화된다',async()=>{
+      await show({...initial,id:'redo-failure',items:[]});
+      await win.evaluate(()=>editor.insertScores([{id:'inserted',kind:'score',entryId:'sample-entry',sourcePage:0,assetId:'a',
+        nativeWidth:100,nativeHeight:100,x:100,y:140,w:360,h:400,angle:0,crop:{x:0,y:0,w:100,h:100}}],
+      direction=>direction==='redo'?false:undefined));
+      assert.equal((await current()).items.length,1);
+      await viewport.press('Control+z');
+      assert.equal(await button('다시 실행').isEnabled(),true);
+      await button('다시 실행').click();
+      assert.equal((await current()).items.length,0);
+      assert.equal(await button('다시 실행').isDisabled(),true);
+    });
+
+    await t.test('회전한 악보의 크기 조절 핸들은 각도에 맞춰 회전한 커서를 쓴다',async()=>{
+      const cursor=handle=>win.locator('.score-editor__handle[data-handle="'+handle+'"]')
+        .evaluate(node=>getComputedStyle(node).cursor);
+      for (const [angle,expected] of [[0,['ew-resize','ns-resize']],[45,['nwse-resize','nesw-resize']],[90,['ns-resize','ew-resize']]]) {
+        await show({...initial,id:'handle-cursor-'+angle,items:[{...initial.items[0],angle}]});
+        await score.waitFor();
+        await click(280,340);
+        assert.deepEqual([await cursor('e'),await cursor('s')],expected);
       }
     });
 
@@ -338,7 +659,9 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
 
     await t.test('악보 한 축을 늘려도 새 도장과 글자의 비율과 펜 점의 원형을 보존한다',async()=>{
       const piece={...initial.items[0],w:200,h:200};
-      await show({...initial,id:'mark-aspect',items:[piece]});
+      // 표시 없이 저장된 기존 연결 가림은 악보 크기 조절 직전에 같은 위치의 원본 좌표로 바뀐다.
+      const legacy={id:'legacy-mask',kind:'mask',parentId:piece.id,anchor:{x:85,y:90},x:0,y:0,w:10,h:5};
+      await show({...initial,id:'mark-aspect',items:[piece,legacy]});
       await score.waitFor();
       await viewport.press('p');
       await click(130,180);
@@ -349,8 +672,15 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       const first=await stampBox();
       await viewport.press('v');
       await click(260,290);
+      const beforeStretch=(await current()).items;
       await drag(300,240,500,240);
       assert.ok((await current()).items[0].w>390);
+      const converted=(await current()).items[1];
+      assert.equal(converted.scoreSpace,true);
+      await button('실행 취소').click();
+      assert.deepEqual((await current()).items,beforeStretch);
+      await button('다시 실행').click();
+      assert.deepEqual((await current()).items[1],converted);
       await afterLayout();
       const stretched=await stampBox();
       assert.ok(Math.abs(first.width/first.height-stretched.width/stretched.height)<0.04);
@@ -388,19 +718,30 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await viewport.press('a');
       await drag(315,310,370,310);
       const arrow=await markNode();
-      const arrowBox=()=>arrow.locator('polyline').boundingBox();
+      const arrowBox=()=>arrow.locator('polyline').first().boundingBox();
       const arrowBefore=await arrowBox();
+      const drawn=(await current()).items.slice(2);
+      assert.deepEqual(drawn.map(item=>item.scoreSpace===true),drawn.map(item=>item.kind==='mask'));
 
       await viewport.press('v');
       await click(395,190);
-      const beforeResize=(await current()).items[0];
-      await drag(beforeResize.x+beforeResize.w/2,beforeResize.y+beforeResize.h,300,530);
-      assert.ok((await current()).items[0].h>360);
+      const beforeResize=(await current()).items;
+      const [scoreBefore]=beforeResize;
+      await drag(scoreBefore.x+scoreBefore.w/2,scoreBefore.y+scoreBefore.h,300,530);
+      const scoreAfter=(await current()).items[0];
+      assert.ok(scoreAfter.h>360);
       await afterLayout();
-      for (const [getBox,previous] of [[maskBox,cover],[arrowBox,arrowBefore]]) {
-        const after=await getBox();
-        assert.ok(Math.abs(after.width/after.height-previous.width/previous.height)<0.05);
-      }
+      const covered=await maskBox();
+      assert.ok(Math.abs(covered.width/cover.width-1)<0.03);
+      assert.ok(Math.abs(covered.height/cover.height-scoreAfter.h/scoreBefore.h)<0.05,'가림 높이는 악보 높이 비율만큼 늘어난다');
+      const arrowAfter=await arrowBox();
+      assert.ok(Math.abs(arrowAfter.width/arrowAfter.height-arrowBefore.width/arrowBefore.height)<0.05);
+      await button('실행 취소').click();
+      assert.deepEqual((await current()).items,beforeResize);
+      await afterLayout();
+      const restored=await maskBox();
+      assert.ok(Math.abs(restored.height/cover.height-1)<0.03);
+      await button('다시 실행').click();
       await newStamp.click();
       const beforeCopy=await newStamp.locator('rect').boundingBox();
       await button('복사').click();
@@ -655,7 +996,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       for (const mark of marks) await marksTest.test(mark.kind,async()=>{
         const item={...mark,id:mark.kind,parentId:null};
         await show({...initial,id:'mark-boundary-'+item.id,items:[item]});
-        const graphic=canvas.locator(`[data-id="${item.id}"] > *`);
+        const graphic=canvas.locator(`[data-id="${item.id}"] > *`).first();
         await graphic.waitFor();
         const right=()=>graphic.evaluate(node=>{
           const {right}=node.getBoundingClientRect();
@@ -720,7 +1061,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal(await button('펜').getAttribute('aria-pressed'),'true');
       await viewport.press('Control+v');
       assert.equal(await button('펜').getAttribute('aria-pressed'),'true');
-      for (const [key,name] of [['s','슬래시'],['x','X'],['a','화살표'],['u','화살표']]) {
+      for (const [key,name] of [['s','슬래시'],['x','X 표시'],['a','화살표'],['u','화살표']]) {
         await viewport.press(key);
         assert.match(await symbols.getAttribute('aria-description'),new RegExp(name));
         assert.equal(await symbols.getAttribute('aria-pressed'),'true');
@@ -771,10 +1112,46 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
         assert.equal(await swatch(name).getAttribute('title'),name==='노랑'?'노랑 · 다시 누르면 색상 바꾸기':name);
       }
       assert.equal(await swatch('노랑').getAttribute('aria-pressed'),'true');
+      const markOf=target=>target.evaluate(node=>{
+        const check=node.querySelector('.color-palette__check'),chip=node.querySelector('.color-palette__chip');
+        const a=check.getBoundingClientRect(),b=chip.getBoundingClientRect();
+        return {ink:getComputedStyle(check).color,checkBackground:getComputedStyle(check).backgroundColor,
+          dx:Math.abs(a.x+a.width/2-b.x-b.width/2),dy:Math.abs(a.y+a.height/2-b.y-b.height/2),
+          ring:getComputedStyle(node.querySelector('.color-palette__chip')).boxShadow};
+      });
+      const yellow=await markOf(swatch('노랑'));
+      assert.equal(yellow.ink,'rgb(17, 17, 17)');
+      assert.equal(yellow.checkBackground,'rgba(0, 0, 0, 0)');
+      assert.ok(yellow.dx<=0.5 && yellow.dy<=0.5,`체크는 칩 중심에 놓입니다. ${JSON.stringify(yellow)}`);
+      const ringColor=await swatch('노랑').evaluate(node=>{
+        const probe=document.createElement('i');
+        probe.style.color='var(--accent, #5066a4)';
+        node.append(probe);
+        const color=getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      });
+      assert.ok(yellow.ring.includes(ringColor),`선택한 칩은 강조 링을 가집니다. ${yellow.ring}`);
+      assert.equal((await markOf(swatch('주황'))).ring.includes(ringColor),false);
       await win.emulateMedia({forcedColors:'active'});
       try {
         const chip=swatch('주황').locator('.color-palette__chip');
         assert.equal(await chip.evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(255, 175, 82)');
+        for (const theme of ['light','dark']) {
+          const ring=await swatch('노랑').locator('.color-palette__chip').evaluate((node,effectiveTheme)=>{
+            const root=document.documentElement,previous=root.dataset.effectiveTheme;
+            root.dataset.effectiveTheme=effectiveTheme;
+            const probe=document.createElement('i');
+            probe.style.color='Highlight';
+            node.append(probe);
+            const result={shadow:getComputedStyle(node).boxShadow,highlight:getComputedStyle(probe).color};
+            probe.remove();
+            if (previous===undefined) delete root.dataset.effectiveTheme; else root.dataset.effectiveTheme=previous;
+            return result;
+          },theme);
+          assert.ok(ring.shadow.includes(ring.highlight),`강제 색 모드의 선택 링은 Highlight입니다(${theme}). ${JSON.stringify(ring)}`);
+          assert.equal(ring.shadow.includes(ringColor),false);
+        }
       } finally {
         await win.emulateMedia({forcedColors:null});
       }
@@ -790,6 +1167,16 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await drag(220,220,280,242);
       assert.deepEqual([(await current()).items.at(-1).color,(await current()).items.at(-1).opacity],['#ff90bc',0.4]);
       await viewport.press('t');
+      if (await swatch('검정').getAttribute('aria-pressed')!=='true') await swatch('검정').click();
+      const black=await markOf(swatch('검정'));
+      assert.equal(black.ink,'rgb(255, 255, 255)');
+      assert.ok(black.dx<=0.5 && black.dy<=0.5);
+      await swatch('검정').press('Enter');
+      const gridBlack=await markOf(catalog.getByRole('button',{name:'검정',exact:true}));
+      assert.equal(gridBlack.ink,'rgb(255, 255, 255)');
+      assert.ok(gridBlack.ring.includes(ringColor),`색상표의 선택 칸도 강조 링을 가집니다. ${gridBlack.ring}`);
+      assert.equal((await markOf(catalog.getByRole('button',{name:'흰색',exact:true}))).ring.includes(ringColor),false);
+      await win.keyboard.press('Escape');
       const darkBlueChip=swatch('진한 파랑');
       await darkBlueChip.click();
       assert.match(await darkBlueChip.getAttribute('title'),/다시 누르면 색상 바꾸기/);
@@ -806,7 +1193,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       const darkBlue=catalog.getByRole('button',{name:'진한 파랑',exact:true});
       assert.equal(await darkBlue.evaluate(node=>document.activeElement===node),true);
       await darkBlue.press('ArrowRight');
-      const next=await picker.evaluate(node=>document.activeElement.getAttribute('aria-label'));
+      const next=await picker.evaluate(()=>document.activeElement.getAttribute('aria-label'));
       assert.notEqual(next,'진한 파랑');
       await win.keyboard.press('Escape');
       await picker.waitFor({state:'hidden'});
@@ -847,7 +1234,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await viewport.press('t');
       await plumChip.click();
       await picker.getByRole('button',{name:'이 칸 초기화',exact:true}).click();
-      await swatch('검정').click();
+      if (await swatch('검정').getAttribute('aria-pressed')!=='true') await swatch('검정').click();
       await viewport.press('m');
       await swatch('흰색').click();
       await viewport.press('s');
@@ -927,12 +1314,12 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await swatch('베이지').click();
       await swatch('베이지').click();
       await reset.click();
-      await swatch('검정').click();
+      if (await swatch('검정').getAttribute('aria-pressed')!=='true') await swatch('검정').click();
       await viewport.press('s');
       assert.equal(await swatch('진한 청록').isVisible(),true);
       await swatch('진한 청록').click();
       await reset.click();
-      await swatch('검정').click();
+      if (await swatch('검정').getAttribute('aria-pressed')!=='true') await swatch('검정').click();
       await win.locator('#palette-mirror').evaluate(node=>node.remove());
     });
 
@@ -1106,8 +1493,8 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     assert.equal(await symbols.getAttribute('aria-expanded'),'true');
     assert.equal(await symbol('슬래시').evaluate(node=>document.activeElement===node),true);
     await symbol('슬래시').press('ArrowDown');
-    assert.equal(await symbol('X').evaluate(node=>document.activeElement===node),true);
-    await symbol('X').press('Escape');
+    assert.equal(await symbol('X 표시').evaluate(node=>document.activeElement===node),true);
+    await symbol('X 표시').press('Escape');
     assert.equal(await symbols.getAttribute('aria-expanded'),'false');
     assert.equal(await button('텍스트').getAttribute('aria-pressed'),'true');
     assert.equal(await symbols.evaluate(node=>document.activeElement===node),true);
@@ -1151,7 +1538,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.deepEqual((await current()).items,beforeDismissal);
     };
     await symbols.click();
-    await symbol('X').click();
+    await symbol('X 표시').click();
     await dismissOnPaper(()=>click(250,180));
     await dismissOnPaper(()=>drag(250,180,290,220));
     await symbols.click();
@@ -1297,7 +1684,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     assert.equal((await current()).items[1].text,'수정한 가사');
     await button('확대').click();
     await button('화면 맞춤').click();
-    for (const [name,x] of [['슬래시',280],['X',340],['화살표',400]]) {
+    for (const [name,x] of [['슬래시',280],['X 표시',340],['화살표',400]]) {
       await symbols.click();
       await symbol(name).click();
       const count=(await current()).items.length;
@@ -1317,13 +1704,13 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     assert.notEqual(second.id,stroke.id);
 
     await button('선택').click();
-    await win.locator('svg [data-id="'+second.id+'"] polyline').click();
+    await win.locator('svg [data-id="'+second.id+'"] polyline').last().click();
     const size=win.getByRole('spinbutton',{name:'크기',exact:true});
     await size.fill('5');
     await size.press('Tab');
     assert.equal((await current()).items.at(-1).size,5);
     await button('지우개').click();
-    await win.locator('svg [data-id="'+second.id+'"] polyline').click();
+    await win.locator('svg [data-id="'+second.id+'"] polyline').last().click();
     assert.equal((await current()).items.some(item=>item.id===second.id),false);
     await button('선택').click();
     await click(120,490);

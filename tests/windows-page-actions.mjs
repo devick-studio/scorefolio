@@ -9,7 +9,7 @@ import {outline} from './windows-redesign-helpers.mjs';
 
 async function withBook(run,configure=()=>{}){
   const dir=await mkdtemp(join(tmpdir(),'scorefolio-page-actions-'));
-  const env={...process.env,SCOREFOLIO_DATA_DIR:dir};
+  const env={...process.env,SCOREFOLIO_DATA_DIR:dir,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
   delete env.ELECTRON_RUN_AS_NODE;
   let app;
   try {
@@ -106,7 +106,7 @@ test('장 우클릭은 선택과 대상 장을 유지하고 앞뒤 삽입과 합
   await win.keyboard.press('Control+z');
   await page(blank).click({button:'right'});
   assert.deepEqual(await selected(),[blank]);
-  await menu('페이지 삭제').click();
+  await menu('페이지 제거').click();
   assert.deepEqual(await order(),[cover,a,b]);
   await win.keyboard.press('Control+z');
   await win.locator('.score-editor__art').click({button:'right',position:{x:5,y:5}});
@@ -116,7 +116,7 @@ test('장 우클릭은 선택과 대상 장을 유지하고 앞뒤 삽입과 합
   await outline(win,'곡 순서');
   await button('1. 첫 곡').click();
   await win.locator('.score-editor__art [data-id] image').first().click({button:'right'});
-  await menu('선택한 페이지 2장 삭제').waitFor();
+  await menu('선택한 2페이지 제거').waitFor();
   assert.deepEqual(await selected(),[a,b]);
 }));
 
@@ -162,6 +162,7 @@ test('악보 객체 없는 장으로 만든 곡을 저장하고 다시 실행한
   assert.ok(created.entries[2].assetId);
   await button('3. 옮긴 곡').press('Shift+F10');
   await win.getByRole('menuitem',{name:'곡 설정',exact:true}).click();
+  await button('라이브러리에도 저장').click();
   await button('새 곡으로 저장').click();
   await win.locator('#modal').waitFor({state:'hidden'});
   const published=(await draft()).entries[2];

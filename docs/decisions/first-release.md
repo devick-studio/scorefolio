@@ -43,3 +43,26 @@ ui/editor.mjs의 mountEditor(host,{getAsset,onChange,onStatus})는 {show(page),f
 - 28.3 MB 원본 한 개를 사용한 실험에서 SQLite BLOB 가져오기는 128 ms, 외부 파일 스트리밍은 25 ms였다. 추가 최대 RSS는 약 85 MiB와 2 MiB였다. 첫 버전은 다중 파일 사이의 불일치 방지와 한 파일 백업을 우선한다. 매우 큰 악보집의 메모리 사용은 후속 측정 대상으로 남긴다.
 - 자동 코드 교체는 후속으로 둔다. 실제 벡터 악보와 19세기 스캔 악보의 서로 다른 위치에 정답 네 코드를 배치한 뒤 Tesseract 5.4.0 eng, PSM 11을 오프라인에서 실행했다. 원문과 기준 좌표 25 px 이내가 동시에 맞은 결과는 3/4(0.27초), 2/4(0.90초)였다. 가사·기호를 포함한 후보 토큰은 71·326개였다. 표본이 작아 일반 정확도를 추정할 수 없고, 수동 입력 대비 교정 시간 이득도 입증되지 않았다. 첫 버전은 입력한 코드의 계산을 제공한다.
 - 시험용 벡터 원본은 [Mutopia의 Amazing Grace](https://www.mutopiaproject.org/ftp/Traditional/amazing-mutopia/amazing-mutopia-a4.pdf), 스캔 원본은 [The New Jubilee Harp의 악보 53번](https://archive.org/details/harpor00bost/page/n40)이다. 시험 자료와 장치별 기록은 릴리스 산출물로 분리한다.
+
+## 작업 워커와 동시 실행 (2026-12-04)
+
+- PDF 내보내기·백업·복원은 메인 프로세스의 worker_threads 워커에서 실행한다. 200쪽 주석 PDF를 내보내는 동안 렌더러가 잰 `location()` 왕복 시간은 최대 2052 ms에서 0.8–1.6 ms로 줄었다. 앱을 종료하면 워커를 terminate하고, 남은 stage·임시 파일은 메인이 지운다.
+- 백업 워커는 앱의 쓰기 연결과 별도로 `DatabaseSync(dbPath,{readOnly:true,timeout:5000})` 연결을 열어 `VACUUM INTO`를 실행한다. 일반 연결도 검토했다. Node 26.13 실험에서 WAL 모드로 `wal_autocheckpoint=0`을 두고, 체크포인트하지 않은 행이 -wal(12392 B)에 있는 상태에서 읽기 전용 연결의 `VACUUM INTO`가 성공했다. 그 행은 사본에 들어 있었다. 열린 Store에 원본을 넣은 직후 백업하고 복원해 그 원본을 읽는 단위 테스트, 그리고 Electron 45(dev·패키지)의 백업·복원 GUI 검증도 통과했다. 쓰기 권한이 필요 없으므로 읽기 전용 연결을 쓴다.
+- 같은 종류의 작업은 하나만 실행하고, 두 번째 요청은 "이미 진행 중인 작업이 있습니다."로 거절한다. 백업과 복원은 같은 라이브러리 파일을 읽거나, 성공한 뒤 활성 연결을 바꾸므로 서로 거절한다. PDF 내보내기는 시작할 때 원본 바이트를 메인에서 복사해 넘기고 DB를 열지 않으므로 백업이나 복원과 함께 실행할 수 있다. 화면은 같은 규칙으로 메뉴와 버튼을 잠근다. 진행 문구는 작업별로 유지한다.
+- 패키지 빌드(`npm run dist -- --publish never`)의 `app.asar` 안에서 다음을 확인했다. `asarUnpack` 설정은 필요 없었다. 압축이 풀린 항목은 electron-builder가 자동으로 푼 `@napi-rs/canvas` 네이티브 모듈뿐이다.
+  - 워커 ESM(`app/worker.mjs`)을 불러온다.
+  - pdfjs 주석 렌더링이 실행된다.
+  - 글꼴 `readFile`로 출력 PDF에 NanumMyeongjo를 임베드한다.
+
+## 연결 가림·형광펜의 악보 변형 (2026-12-04)
+
+- 악보에 연결된 가림과 형광펜은 `scoreSpace:true`로 저장하고 악보 행렬을 그대로 따른다. 악보를 비균등하게 늘리거나 자르거나 회전해도 원래 덮던 원본 영역을 화면과 PDF에서 덮는다. 글자·파트 도장·펜·기호는 찌그러지면 읽기 어려워 기존 균일 배율을 유지한다.
+- 표시가 없는 기존 항목은 저장된 해석을 그대로 유지해 화면과 PDF가 바뀌지 않는다. 편집기에서 그 악보의 크기·자르기·회전·배치 복원을 적용하기 직전에, 같은 실행 취소 단계 안에서 페이지 위치가 같은 scoreSpace 좌표로 변환한다. 실행 취소하면 표시 없는 원래 항목으로 돌아온다. 표시를 저장한 파일을 이전 버전 앱으로 여는 경우는 범위에서 제외하고 스키마 이전은 두지 않는다.
+- 형광펜 선 굵기는 비등방 배율에서 방향에 따라 달라질 수 있음을 수용한다. 굵기를 따로 보정하려면 획을 별도 균일 공간에서 다시 그려야 해 화면과 PDF 경로가 갈라진다. 변환할 때 굵기 값은 두 축 배율의 기하 평균이 기존 균일 배율과 같으므로 그대로 둔다.
+- 연결된 텍스트는 파트 도장처럼 자르기 영역으로 잘라내지 않는다. 입력할 때 보이던 글자가 확정 후 사라지는 것은 오류로 인식된다.
+
+## 정적 분석(ESLint)과 코드 서명 (2026-12-04)
+
+- ESLint 10.16.0을 `@eslint/js` 10.0.1의 `recommended` 규칙, `globals` 17.15.0과 함께 도입하고 `npm run lint`를 CI에서 실행한다. 대안으로 Biome와 `tsc --checkJs`를 검토했다. Biome는 서식 도구와 한 묶음이라 기존의 압축형 코드 스타일을 바꾸라는 압력이 생기고, `tsc --checkJs`는 JSDoc 타입 주석을 전반에 요구해 첫 버전 범위를 넘는다. 미사용 변수·미정의 참조·도달 불가 코드 같은 실제 결함만 잡으면 충분하므로 서식·스타일 규칙은 넣지 않았다.
+- 전역은 영역별로 나눴다. flat config는 일치한 설정의 globals를 병합하므로 영역마다 겹치지 않게 지정했다. `ui/`는 browser만, `app/`·`scripts/`·`tests/`는 node만 허용한다. 렌더러가 불러오는 `domain/` 파일은 ES 표준 전역에 browser와 node에 모두 있는 전역(console, setTimeout, URL, TextEncoder, structuredClone 등)만 허용하고, `node:sqlite`를 쓰는 `domain/store.mjs`만 node 전역을 허용한다. Playwright의 `evaluate`에 넘기는 함수는 브라우저 문맥에서 실행되므로 `tests/windows-*.mjs`와 페이지 전역을 쓰는 두 UI 시험(`editor-ui`, `songbooks-ui`)에만 browser 전역을 더했다. `no-undef`를 끄지 않았다. `...rest`로 속성을 제외하는 구조 분해는 `ignoreRestSiblings`로 허용했다. 영역별 전역을 탐침 파일로 확인했고 `domain/`의 렌더러 공용 파일에서 위반은 없었다.
+- 코드 서명은 보류한다. 인증서는 유료이고 구입·보관 방식은 사용자가 정해야 한다. 서명하지 않은 설치 파일은 설치와 자동 업데이트 때 Windows SmartScreen 경고를 띄울 수 있다. 사용자가 인증서를 정하면 `build.win.signExecutable` 설정과 릴리스 절차에 반영한다.

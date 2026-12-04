@@ -7,7 +7,7 @@ import {PDFDocument} from 'pdf-lib';
 import {createCover,createEntry,emptyPage,newService,sourcePages} from '../domain/document.mjs';
 
 const dir=await mkdtemp(join(tmpdir(),'scorefolio-page-feedback-'));
-const env={...process.env,SCOREFOLIO_DATA_DIR:dir};
+const env={...process.env,SCOREFOLIO_DATA_DIR:dir,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 let app;
@@ -49,7 +49,7 @@ try {
   assert.equal(await page(medley.id).getAttribute('aria-pressed'),'true');
   assert.equal(await page(other.id).getAttribute('aria-pressed'),'true');
   assert.equal(await page(solo.id).getAttribute('aria-pressed'),'false');
-  assert.equal(await win.locator('#selection-count').innerText(),'2장 선택');
+  assert.equal(await win.locator('#selection-count').innerText(),'2페이지 선택');
   assert.ok(await page(other.id).evaluate(row=>
     row.getBoundingClientRect().bottom<=row.closest('#page-outline').getBoundingClientRect().bottom+1));
 
@@ -59,7 +59,7 @@ try {
   const target=await page(solo.id).boundingBox();
   const position={dataTransfer:transfer,clientX:target.x+14,clientY:target.y+3};
   await page(solo.id).dispatchEvent('dragover',position);
-  await win.getByText('2장 이동 · '+(doc.pages.indexOf(solo)+1)+'쪽 앞 · 봄의 노래',{exact:true}).waitFor();
+  await win.getByText('2페이지 이동 · '+(doc.pages.indexOf(solo)+1)+'페이지 앞 · 봄의 노래',{exact:true}).waitFor();
   await page(solo.id).dispatchEvent('drop',position);
   await win.waitForFunction(async ({docId,expected})=>{
     const draft=await window.folio.loadDraft();

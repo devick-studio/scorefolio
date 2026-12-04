@@ -1,6 +1,6 @@
-import {$,button,closeDialog,dialog,el,pagePreviewKeys,row,svg} from './controls.mjs';
+import {$,button,closeDialog,dialog,el,pagePreviewKeys,row,svg,withDialogSave} from './controls.mjs';
 import {arrangementsFor,versionName} from './library.mjs';
-import {dialogError,withDialogSave} from './version-settings.mjs';
+import {dialogError} from './version-settings.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
 import {renderPage} from './scene.mjs';
 
@@ -13,9 +13,12 @@ export function openSongPicker({songs,getAsset,onAdd,onImport,onBlank}){
   const preview=el('div',null,'workflow-preview'),stage=el('div',null,'workflow-song-sheet');
   const pageCounter=el('span',null,'muted');
   pageCounter.setAttribute('aria-live','polite');
+  // 창은 추가한 뒤에도 열어 두고, 이번 창에서 곡마다 추가한 횟수와 누적 결과를 보여 준다.
+  const summary=el('p',null,'song-picker-summary'),added=new Map();
+  summary.setAttribute('aria-live','polite');
   let selectedSong,selectedVersion,pageIndex=0,render;
-  const previous=button('이전 장',()=>{pageIndex--;paint();});
-  const next=button('다음 장',()=>{pageIndex++;paint();});
+  const previous=button('이전 페이지',()=>{pageIndex--;paint();});
+  const next=button('다음 페이지',()=>{pageIndex++;paint();});
   const available=songs.filter(song=>!song.deleted).map(song=>({
     song,
     versions:arrangementsFor(song).toSorted((a,b)=>Number(Boolean(b.preferred))-Number(Boolean(a.preferred))).map(group=>{
@@ -34,13 +37,13 @@ export function openSongPicker({songs,getAsset,onAdd,onImport,onBlank}){
     pageCounter.textContent=page?(pageIndex+1)+' / '+pages.length:'';
     stage.replaceChildren();
     if(!page){
-      stage.textContent=selectedVersion?'이 버전에는 페이지가 없습니다.':'미리 볼 편곡이 없습니다.';
+      stage.textContent=selectedVersion?'이 버전에는 페이지가 없습니다.':'미리 볼 버전이 없습니다.';
       return;
     }
     const sheet=svg();
     sheet.classList.add('workflow-paper');
     sheet.setAttribute('role','img');
-    sheet.setAttribute('aria-label','편곡 '+(pageIndex+1)+'쪽 미리보기');
+    sheet.setAttribute('aria-label','버전 '+(pageIndex+1)+'페이지 미리보기');
     stage.append(sheet);
     renderPage(sheet,page,getAsset,{signal}).catch(error=>{
       if(signal.aborted||!sheet.isConnected||!$('modal').open)return;
@@ -79,15 +82,22 @@ export function openSongPicker({songs,getAsset,onAdd,onImport,onBlank}){
       if(query)songList.append(button('검색 초기화',()=>{search.value='';draw();search.focus();}));
     }
     for(const item of results){
+      const detail=el('span',null,'song-picker-song'),count=added.get(item.song)??0;
+      detail.append(el('strong',item.song.title));
+      if(count)detail.append(el('small',count>1?'추가됨 ×'+count:'추가됨','song-picker-added'));
       const select=choice('곡 선택 '+item.song.title,item.song===selectedSong,()=>{
         selectedSong=item.song;draw();focusCurrent(songList);
-      },el('strong',item.song.title));
+      },detail);
       songList.append(select);
     }
     for(const item of current?.versions??[]){
-      const view=el('span',null,'workflow-version-info');
-      view.append(el('strong',(item.group.preferred?'★ ':'')+item.name),
-        el('small',[item.key,item.version.pages.length+'쪽',item.version.pages[0]?.form].filter(Boolean).join(' · '),'muted'));
+      const view=el('span',null,'workflow-version-info'),name=el('strong',item.name);
+      if(item.group.preferred){
+        const star=el('span','★');star.title='우선 버전';
+        name.prepend(star,' ');
+      }
+      view.append(name,
+        el('small',[item.key,item.version.pages.length+'페이지',item.version.pages[0]?.form].filter(Boolean).join(' · '),'muted'));
       versions.append(choice('버전 선택 '+item.name,item===version,()=>{
         selectedVersion=item;pageIndex=0;draw();focusCurrent(versions);
       },view));
@@ -102,18 +112,27 @@ export function openSongPicker({songs,getAsset,onAdd,onImport,onBlank}){
     catch(error){feedback.textContent=error.message;}
   }
   const add=button('악보집에 추가',()=>{
-    const {group,version}=selectedVersion;
-    return run(async()=>{await onAdd(selectedSong,group,version);if(panel.isConnected)closeDialog();});
+    const song=selectedSong,{group,version}=selectedVersion;
+    return run(async()=>{
+      await onAdd(song,group,version);
+      if(!panel.isConnected)return;
+      added.set(song,(added.get(song)??0)+1);
+      const total=[...added.values()].reduce((sum,count)=>sum+count,0);
+      summary.textContent=total+'곡 추가됨 · 마지막: '+song.title;
+      draw();
+    });
   },'primary');
   const tools=row(search,button('파일 가져오기',()=>run(onImport)),button('빈 곡 추가',()=>{closeDialog();return onBlank();}));
   tools.classList.add('song-picker-tools');
   const grid=el('div',null,'song-picker-grid');
   const songPane=el('section',null,'workflow-column'),versionPane=el('section',null,'workflow-column');
   songPane.append(el('h3','곡'),songList);
-  versionPane.append(el('h3','편곡'),versions);
-  preview.append(el('h3','편곡 미리보기'),stage,row(previous,pageCounter,next));
+  versionPane.append(el('h3','버전'),versions);
+  preview.append(el('h3','버전 미리보기'),stage,row(previous,pageCounter,next));
   grid.append(songPane,versionPane,preview);
-  const actions=row(feedback,button('취소',closeDialog),add);
+  const info=el('div',null,'song-picker-info');
+  info.append(feedback,summary);
+  const actions=row(info,button('완료',closeDialog),add);
   actions.classList.add('workflow-actions');
   panel.append(tools,grid,actions);
   box.append(panel);

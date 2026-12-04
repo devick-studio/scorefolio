@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {_electron as electron} from 'playwright-core';
 
 const folder=await mkdtemp(join(tmpdir(),'scorefolio-workflow-'));
-const env={...process.env,SCOREFOLIO_DATA_DIR:folder};
+const env={...process.env,SCOREFOLIO_DATA_DIR:folder,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.SCOREFOLIO_TEST_EXE;
 let app;
@@ -51,14 +51,16 @@ try {
   assert.equal(await button('악보집에 추가').isDisabled(),true);
   await search.fill('G');
   assert.equal(await button('버전 선택 합창').getAttribute('aria-current'),'true','검색에 맞는 편곡을 선택해야 합니다.');
-  await button('다음 장').click();
+  await button('다음 페이지').click();
   await dialog.locator('svg text').filter({hasText:'둘째 장 합창'}).waitFor();
   await button('파일 가져오기').click();
   assert.equal(await trigger.getAttribute('data-imported'),'yes');
   assert.equal(await search.inputValue(),'G','파일 선택을 취소하면 검색어를 유지해야 합니다.');
   await button('악보집에 추가').click();
-  await dialog.waitFor({state:'hidden'});
+  await dialog.getByText('1곡 추가됨 · 마지막: 하늘 노래',{exact:true}).waitFor();
   assert.equal(await trigger.getAttribute('data-result'),'a/choir/choir-v');
+  await button('완료').click();
+  await dialog.waitFor({state:'hidden'});
 
   await trigger.focus();
   await win.evaluate(()=>window.previewWorkflow());
@@ -66,7 +68,7 @@ try {
   const sheetWidth=()=>dialog.locator('.book-preview-stage > svg').evaluate(node=>node.getBoundingClientRect().width);
   const pageFit=await sheetWidth();
   assert.ok(pageFit>200,'작은 창에서도 페이지 전체가 읽을 수 있는 크기여야 합니다.');
-  await button('3쪽').click();
+  await button('3페이지').click();
   await dialog.getByText('3 / 3',{exact:true}).waitFor();
   await button('너비 맞춤').click();
   assert.equal(await button('너비 맞춤').getAttribute('aria-pressed'),'true');

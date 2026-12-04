@@ -61,9 +61,19 @@ function makeButton(text,onPress,className) {
   return button;
 }
 
+// 칩 색의 상대 휘도로 체크 색을 정한다. 밝은 색 목록을 따로 두지 않는다.
+export function swatchInk(hex) {
+  const value=parseInt(hex.slice(1),16);
+  const [red,green,blue]=[value>>16,value>>8&255,value&255].map(channel=>{
+    const linear=channel/255;
+    return linear<=0.03928?linear/12.92:((linear+0.055)/1.055)**2.4;
+  });
+  return 0.2126*red+0.7152*green+0.0722*blue>0.4?'#111111':'#ffffff';
+}
+
 function swatch(onPress) {
   const button=makeButton(null,onPress,'color-palette__swatch');
-  button.innerHTML='<span class="color-palette__chip">'+editorIcon('check','color-palette__check')+'</span>';
+  button.innerHTML='<span class="color-palette__chip">'+editorIcon('swatch-check','color-palette__check')+'</span>';
   return button;
 }
 
@@ -72,6 +82,7 @@ function paintSwatch(button,name,value,pressed) {
   button.setAttribute('aria-label',name);
   button.setAttribute('aria-pressed',String(pressed));
   button.style.setProperty('--swatch-color',value);
+  button.style.setProperty('--swatch-ink',swatchInk(value));
 }
 
 export function createColorPalette(onChange) {

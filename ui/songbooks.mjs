@@ -1,4 +1,4 @@
-import {$,el,button,field,handle,dialog,closeDialog,svg} from './controls.mjs';
+import {$,el,button,field,handle,dialog,closeDialog,svg,createContextMenu,hideContextMenu,moreIcon,withDialogSave} from './controls.mjs';
 import {bookLabels,serviceDisplayName} from '../domain/document.mjs';
 
 const viewKey='scorefolio.songbooks.view';
@@ -10,7 +10,6 @@ const paths={
   covers:'M3 4h7v16H3zM14 4h7v16h-7z',
   folder:'M3 7V5h6l2 2h10v12H3V7Z',
   add:'M12 5v14M5 12h14',
-  more:'M5 12h.1M12 12h.1M19 12h.1',
   book:'M4 3h13a3 3 0 0 1 3 3v15H7a3 3 0 0 1-3-3V3Zm0 15a3 3 0 0 1 3-3h13M8 3v12m3-7h5',
 };
 
@@ -21,7 +20,6 @@ function icon(name) {
   node.classList.add('book-icon');
   const path=document.createElementNS(node.namespaceURI,'path');
   path.setAttribute('d',paths[name]);
-  if(name==='more')path.setAttribute('stroke-width','3.5');
   node.append(path);
   return node;
 }
@@ -30,20 +28,6 @@ function choices(select,options) {
   const previous=select.value;
   select.replaceChildren(...options.map(([value,text])=>new Option(text,value)));
   if(options.some(([value])=>value===previous))select.value=previous;
-}
-
-async function saveFolderChange(panel,save) {
-  const controls=panel.querySelectorAll('button,input,select');
-  const modal=$('modal'), wait=event=>event.preventDefault();
-  modal.addEventListener('cancel',wait);
-  panel.setAttribute('aria-busy','true');
-  controls.forEach(control=>{control.disabled=true;});
-  try {return await save();}
-  finally {
-    modal.removeEventListener('cancel',wait);
-    panel.removeAttribute('aria-busy');
-    controls.forEach(control=>{control.disabled=false;});
-  }
 }
 
 export function createSongbooks(host,{catalog,openBook,editClassification,duplicateBook,deleteBook,moveBook,createFolder,renameFolder,deleteFolder,paintCover}) {
@@ -104,44 +88,14 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
   const empty=el('div',null,'book-empty');
   const listing=el('section',null,'book-listing');listing.setAttribute('aria-label','악보집 목록');
   listing.append(tools,summary,columns,results,empty);
-  const folderMenu=el('div',null,'entry-menu');
-  folderMenu.id='book-folder-menu';folderMenu.popover='auto';folderMenu.setAttribute('role','menu');
-  host.classList.add('book-browser');host.replaceChildren(filters,listing,folderMenu);
-
-  let menuOrigin;
-  function closeFolderMenu(){
-    const origin=menuOrigin;
-    folderMenu.hidePopover();origin?.focus({preventScroll:true});
-  }
-  folderMenu.addEventListener('beforetoggle',event=>{
-    if(event.newState!=='closed')return;
-    menuOrigin?.setAttribute('aria-expanded','false');menuOrigin=null;
-  });
-  folderMenu.onkeydown=event=>{
-    if(event.key==='Escape'||event.key==='Tab'){
-      if(event.key==='Escape')event.preventDefault();
-      closeFolderMenu();return;
-    }
-    const items=[...folderMenu.children],index=items.indexOf(document.activeElement);
-    const next={ArrowDown:(index+1)%items.length,ArrowUp:(index+items.length-1)%items.length,Home:0,End:items.length-1}[event.key];
-    if(next!==undefined){event.preventDefault();items[next]?.focus();}
-  };
+  host.classList.add('book-browser');host.replaceChildren(filters,listing);
 
   function showFolderMenu(event,folder,origin){
     event.preventDefault();
-    if(folderMenu.matches(':popover-open'))folderMenu.hidePopover();
-    menuOrigin=origin;
-    folderMenu.setAttribute('aria-label',folder.name+' 폴더 작업');
-    const rename=button('이름 변경',()=>{closeFolderMenu();editFolderName(folder);});
-    const remove=button('삭제',()=>{closeFolderMenu();removeFolder(folder);},'danger');
-    for(const item of [rename,remove]){item.setAttribute('role','menuitem');item.tabIndex=-1;}
-    folderMenu.replaceChildren(rename,remove);
-    origin.focus({preventScroll:true});origin.setAttribute('aria-expanded','true');
-    folderMenu.showPopover({source:origin});
-    const anchor=origin.getBoundingClientRect(),point=event.type==='contextmenu'&&event.button===2;
-    folderMenu.style.left=Math.max(4,Math.min(point?event.clientX:anchor.left,innerWidth-folderMenu.offsetWidth-4))+'px';
-    folderMenu.style.top=Math.max(4,Math.min(point?event.clientY:anchor.bottom,innerHeight-folderMenu.offsetHeight-4))+'px';
-    rename.focus();
+    createContextMenu(origin,[
+      {label:'이름 변경',action:()=>editFolderName(folder)},
+      {label:'삭제',action:()=>removeFolder(folder),style:'danger'}
+    ],{label:folder.name+' 폴더 작업',event});
   }
 
   function selectedFolder() {
@@ -160,10 +114,10 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
       event.preventDefault();
       const value=name.control.value.trim();
       if(!value){feedback.textContent='폴더 이름을 입력하세요.';name.control.focus();return;}
-      if(submit.disabled)return;
+      if(form.inert)return;
       try {
-        if(folder)await saveFolderChange(form,()=>renameFolder(folder.id,value));
-        else folderId=(await saveFolderChange(form,()=>createFolder(value))).id;
+        if(folder)await withDialogSave(form,()=>renameFolder(folder.id,value));
+        else folderId=(await withDialogSave(form,()=>createFolder(value))).id;
         draw();closeDialog();focusFolder(folder?.id);
       } catch(error) {feedback.textContent=error.message;name.control.focus();}
     };
@@ -182,7 +136,7 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     const cancel=button('취소',closeDialog);
     const confirm=button('삭제',async()=>{
       try {
-        await saveFolderChange(body,()=>deleteFolder(folder.id));
+        await withDialogSave(body,()=>deleteFolder(folder.id));
         if(selected)folderId=affected?unfiled:'';
         draw();closeDialog();focusFolder();
       } catch(error) {feedback.textContent=error.message;cancel.focus();}
@@ -217,10 +171,10 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     form.append(el('strong',name),destination.wrap,feedback,actions);box.append(form);
     form.onsubmit=async event=>{
       event.preventDefault();
-      if(submit.disabled||!destination.control.value)return;
+      if(form.inert||!destination.control.value)return;
       const next=destination.control.value===unfiled?null:destination.control.value;
       try {
-        await saveFolderChange(form,()=>moveBook(doc.id,next));
+        await withDialogSave(form,()=>moveBook(doc.id,next));
         closeDialog();focusMovedBook(doc.id,origin.classList.contains('book-more')?'.book-more':'.book-open');
       } catch(error) {feedback.textContent=error.message;destination.control.focus();}
     };
@@ -229,21 +183,29 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
 
   function drawFolders(folders) {
     if(folderId!==unfiled&&!folders.some(folder=>folder.id===folderId))folderId='';
-    if(folderMenu.matches(':popover-open'))closeFolderMenu();
+    hideContextMenu(foldersList);
     const focused=foldersList.contains(document.activeElement)?document.activeElement.dataset.folderId:null;
     folderButtons.clear();
+    const rows=[];
     for(const [id,name] of [['','전체 악보집'],[unfiled,'미분류'],...folders.map(f=>[f.id,f.name])]){
       const control=button('',()=>{folderId=id;drawResults();},'book-folder-row');
       control.dataset.folderId=id;control.title=name;
       control.append(icon(id?'folder':'list'),el('span',name));
+      let row=control;
       if(id&&id!==unfiled){
         control.setAttribute('aria-haspopup','menu');control.setAttribute('aria-expanded','false');
-        control.setAttribute('aria-controls',folderMenu.id);control.setAttribute('aria-keyshortcuts','Shift+F10');
-        const open=event=>showFolderMenu(event,{id,name},control);
-        control.oncontextmenu=open;
+        control.setAttribute('aria-keyshortcuts','Shift+F10');
+        control.oncontextmenu=event=>showFolderMenu(event,{id,name},control);
         control.onkeydown=event=>{
-          if(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10'))open(event);
+          if(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10'))showFolderMenu(event,{id,name},control);
         };
+        // 선택한 폴더는 항상, 다른 폴더는 가리키거나 초점이 있을 때 더보기를 보인다(CSS).
+        const more=el('button',null,'book-folder-more');
+        more.type='button';more.dataset.folderId=id;more.setAttribute('aria-label','「'+name+'」 폴더 작업');more.title='폴더 작업';
+        more.setAttribute('aria-haspopup','menu');more.setAttribute('aria-expanded','false');
+        more.append(moreIcon());
+        more.onclick=event=>showFolderMenu(event,{id,name},more);
+        row=el('div',null,'book-folder-item');row.append(control,more);
       }
       if(id) {
         const next=id===unfiled?null:id;
@@ -268,9 +230,9 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
           focusMovedBook(doc.id,'.book-open');
         });
       }
-      folderButtons.set(id,control);
+      folderButtons.set(id,control);rows.push(row);
     }
-    foldersList.replaceChildren(...folderButtons.values());
+    foldersList.replaceChildren(...rows);
     if(focused!==null)(folderButtons.get(focused)??folderButtons.get('')).focus({preventScroll:true});
   }
 
@@ -329,7 +291,7 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
       open.prepend(preview);covers.observe(preview);
     }
     const more=button('',event=>moreActions(doc,name,index,event.currentTarget),'book-more');
-    more.setAttribute('aria-label',name+' 더보기');more.title='더보기';more.setAttribute('aria-haspopup','dialog');more.append(icon('more'));
+    more.setAttribute('aria-label',name+' 더보기');more.title='더보기';more.setAttribute('aria-haspopup','dialog');more.append(moreIcon());
     more.setAttribute('aria-describedby',ids);
     open.draggable=true;
     open.ondragstart=event=>{

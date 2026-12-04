@@ -144,7 +144,7 @@ test('악보집에서 분류·곡 ID·검색·보기 설정과 키보드 초점�
     async function checkPending() {
       await win.keyboard.press('Escape');
       assert.equal(await win.getByRole('dialog').isVisible(),true,'폴더 저장 중에는 Esc가 대화상자를 닫을 수 없다');
-      assert.equal(await button('취소').isDisabled(),true);
+      assert.equal(await button('취소').evaluate(n=>Boolean(n.closest('[inert][aria-busy=true]'))),true,'폴더 저장 중에는 대화상자 내용을 잠근다');
       await win.evaluate(()=>window.finishFolder());
       await win.getByRole('dialog').waitFor({state:'hidden'});
     }

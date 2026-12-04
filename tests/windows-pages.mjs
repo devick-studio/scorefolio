@@ -9,7 +9,7 @@ import {createEntry,newService,sourcePages} from '../domain/document.mjs';
 import {command,inspector,outline} from './windows-redesign-helpers.mjs';
 
 const dir=await mkdtemp(join(tmpdir(),'scorefolio-pages-'));
-const env={...process.env,SCOREFOLIO_DATA_DIR:dir};
+const env={...process.env,SCOREFOLIO_DATA_DIR:dir,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
 delete env.ELECTRON_RUN_AS_NODE;
 let app;
 try {
@@ -49,7 +49,7 @@ try {
   await pages.nth(0).click();
   await win.keyboard.press('ArrowDown');
   assert.deepEqual(await selected(),[ids[1]]);
-  await button('악보집 미리보기').click();
+  await button('PDF 미리보기').click();
   const preview=win.getByRole('dialog');
   await preview.getByText('2 / 4',{exact:true}).waitFor();
   await win.keyboard.press('ArrowRight');
@@ -108,7 +108,7 @@ try {
   await win.keyboard.press('Control+z');
   assert.deepEqual(await selected(),[ids[1],ids[3]]);
   await pages.nth(0).click();await pages.nth(3).click({modifiers:['Shift']});
-  await button('페이지 관리').click();await button('선택한 4장 삭제').click();
+  await button('페이지 관리').click();await button('선택한 4페이지 제거').click();
   assert.equal(await pages.count(),0);assert.deepEqual(dialogs,[]);
   await win.keyboard.press('Control+z');assert.equal(await pages.count(),4);
   const selectionBeforeSave=await selected();
@@ -185,6 +185,7 @@ try {
   await outline(win,'곡 순서');
   await win.locator('#entries .current').press('Shift+F10');
   await win.getByRole('menuitem',{name:'곡 설정',exact:true}).click();
+  await button('라이브러리에도 저장').click();
   await button('새 버전으로 저장').click();
   await win.locator('#modal').waitFor({state:'hidden'});
   await outline(win,'페이지');
