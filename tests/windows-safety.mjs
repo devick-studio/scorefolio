@@ -380,6 +380,30 @@ test('라이브러리 악보 편집 창은 변경을 버리기 전에 묻고 창
   await modal.waitFor({state:'hidden'});
 }));
 
+test('라이브러리 악보 편집 창에서 텍스트를 확정하기 전에 닫거나 취소해도 버리기 확인이 뜬다',()=>withApp(async ({app,win,button})=>{
+  const modal=win.locator('#modal');
+  const discard=win.getByRole('dialog',{name:'변경 사항을 버릴까요?',exact:true});
+  await button('곡 라이브러리').click();
+  await button('곡 선택 저녁 찬양').click();
+  await button('악보 편집').click();
+  await modal.getByRole('button',{name:'텍스트',exact:true}).click();
+  await modal.locator('.score-editor__art').click({position:{x:60,y:75}});
+  await modal.getByRole('textbox',{name:'악보 텍스트',exact:true}).fill('입력 중인 글');
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.send('folio:closeRequested'));
+  await discard.waitFor();
+  await discard.getByRole('button',{name:'계속 편집',exact:true}).click();
+  await discard.waitFor({state:'hidden'});
+  assert.equal(await modal.isVisible(),true);
+  await modal.locator('.score-editor__art').getByText('입력 중인 글',{exact:true}).waitFor();
+  await modal.getByRole('button',{name:'텍스트',exact:true}).click();
+  await modal.locator('.score-editor__art').click({position:{x:60,y:140}});
+  await modal.getByRole('textbox',{name:'악보 텍스트',exact:true}).fill('취소 직전 글');
+  await modal.getByRole('button',{name:'취소',exact:true}).click();
+  await discard.waitFor();
+  await discard.getByRole('button',{name:'버리기',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+}));
+
 test('변경이 있는 악보집을 연 채 복원하면 먼저 저장 여부를 묻는다',()=>withApp(async ({app,win,button,menuItem,book})=>{
   await app.evaluate(({dialog})=>{
     globalThis.restorePicks=0;

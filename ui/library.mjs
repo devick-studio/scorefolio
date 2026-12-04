@@ -246,11 +246,15 @@ function editPages({api,song,a,source,versionSaved,closeGuards}) {
   }
   fields.group.addEventListener('input',touch);
   // 바꾼 내용이 있으면 취소·Esc·창 닫기 전에 버릴지 묻는다.
-  const discard=async()=>!dirty||await confirmDialog({title:'변경 사항을 버릴까요?',message:'편집한 페이지와 버전 정보가 라이브러리에 저장되지 않습니다.',
-    confirm:'버리기',cancel:'계속 편집',danger:true});
+  // 이 편집기는 onDraftPage가 없어 확정 전 입력이 dirty에 반영되지 않으므로, 묻기 전에 먼저 확정한다.
+  const discard=async()=>{
+    editor.flush();
+    return !dirty||await confirmDialog({title:'변경 사항을 버릴까요?',message:'편집한 페이지와 버전 정보가 라이브러리에 저장되지 않습니다.',
+      confirm:'버리기',cancel:'계속 편집',danger:true});
+  };
   const cancel=async()=>{if(await discard())closeDialog();};
   // 저장 중(panel.inert)에는 withDialogSave가 Esc를 막으므로 여기서는 묻지 않는다.
-  const cancelKey=event=>{if(dirty&&!panel.inert){event.preventDefault();void cancel();}};
+  const cancelKey=event=>{if(!panel.inert)editor.flush();if(dirty&&!panel.inert){event.preventDefault();void cancel();}};
   const guard=async()=>{
     if(!await discard())return false;
     dirty=false;
