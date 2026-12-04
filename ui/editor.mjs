@@ -469,20 +469,21 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     field.style.color=style.color;
   }
 
-  function viewportArea() {
+  // 화면 맞춤은 최종 상태에 스크롤바가 없다고 보고 계산해야 하므로, 이전 종이가 남긴 스크롤바를 제외할 수 있다.
+  function viewportArea(ignoreScrollbars=false) {
     const frame=viewport.getBoundingClientRect();
     const style=getComputedStyle(viewport);
     const left=parseFloat(style.paddingLeft),top=parseFloat(style.paddingTop);
     return {left:frame.left+left,top:frame.top+top,
-      width:viewport.clientWidth-left-parseFloat(style.paddingRight),
-      height:viewport.clientHeight-top-parseFloat(style.paddingBottom)};
+      width:(ignoreScrollbars?viewport.offsetWidth:viewport.clientWidth)-left-parseFloat(style.paddingRight),
+      height:(ignoreScrollbars?viewport.offsetHeight:viewport.clientHeight)-top-parseFloat(style.paddingBottom)};
   }
 
   function sizePaper() {
     viewport.toggleAttribute('data-fit-width',fitting==='width');
     if (!page || !viewport.clientWidth || !viewport.clientHeight) return;
     if (fitting) {
-      const {width,height}=viewportArea();
+      const {width,height}=viewportArea(fitting==='page');
       const fitWidth=width/A4.width;
       zoom=Math.max(1/A4.height,fitting==='width'?fitWidth:Math.min(fitWidth,height/A4.height));
     }

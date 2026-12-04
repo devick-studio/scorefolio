@@ -87,57 +87,98 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     const drag=async(...points)=>{await beginDrag(...points); await win.mouse.up();};
     const initial=await current();
     const show=async next=>win.evaluate(page=>{window.snapshot=page; editor.show(page);},next);
+    const setWindow=async(width,height)=>{
+      await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(size.width,size.height),{width,height});
+      await win.waitForFunction(size=>Math.abs(innerWidth-size.width)<30 && Math.abs(innerHeight-size.height)<30,{width,height});
+    };
 
     await t.test('창 너비와 확대 모드에 관계없이 선택 전환은 페이지와 스크롤 위치를 유지한다',async()=>{
       const items=[...initial.items,{id:'stamp',kind:'part',text:'A',x:320,y:260,parentId:null},
         {id:'cover',kind:'mask',x:260,y:290,w:50,h:20,parentId:null}];
       const geometry=async()=>[await canvas.boundingBox(),await viewport.evaluate(n=>[n.scrollLeft,n.scrollTop])];
-      for (const width of [970,450]) {
-        await app.evaluate(({BrowserWindow},w)=>BrowserWindow.getAllWindows()[0].setContentSize(w,810),width);
-        await win.waitForFunction(w=>Math.abs(innerWidth-w)<30,width);
-        await show({...initial,id:'selection-'+width,items});
-        await canvas.locator('[data-id="stamp"]').waitFor();
-        for (const fixed of [false,true]) {
-          if (fixed) {
-            await button('확대').click();
-            await viewport.evaluate(n=>n.scrollTo(15,40));
-          }
-          const before=await geometry();
-          for (const [x,y] of [[200,240],[330,270],[285,300],[60,250]]) {
-            await click(x,y);
-            assert.deepEqual(await geometry(),before);
+      try {
+        for (const width of [970,450]) {
+          await setWindow(width,810);
+          await show({...initial,id:'selection-'+width,items});
+          await canvas.locator('[data-id="stamp"]').waitFor();
+          for (const fixed of [false,true]) {
+            if (fixed) {
+              await button('확대').click();
+              await viewport.evaluate(n=>n.scrollTo(15,40));
+            }
+            const before=await geometry();
+            for (const [x,y] of [[200,240],[330,270],[285,300],[60,250]]) {
+              await click(x,y);
+              assert.deepEqual(await geometry(),before);
+            }
           }
         }
+      } finally {
+        await setWindow(1000,900);
+      }
+    });
+
+    await t.test('스크롤바가 남은 상태에서도 화면 맞춤 배율은 첫 계산에서 확정된다',async()=>{
+      await setWindow(450,810);
+      try {
+        const zoomIn=async id=>{
+          await show({...initial,id});
+          await button('확대').click();
+          assert.ok(await viewport.evaluate(n=>n.scrollWidth>n.clientWidth||n.scrollHeight>n.clientHeight));
+        };
+        await zoomIn('fit-show-a');
+        const shown=await win.evaluate(async page=>{
+          const width=()=>document.querySelector('.score-editor__paper').getBoundingClientRect().width;
+          window.snapshot=page; editor.show(page);
+          const first=width();
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          return {first,settled:width()};
+        },{...initial,id:'fit-show-b'});
+        assert.equal(shown.first,shown.settled,'show() 직후 배율과 한 프레임 뒤 배율이 같아야 한다');
+        await zoomIn('fit-button');
+        const fitted=await win.evaluate(async()=>{
+          const width=()=>document.querySelector('.score-editor__paper').getBoundingClientRect().width;
+          document.querySelector('[data-act="fit"]').click();
+          const first=width();
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          return {first,settled:width()};
+        });
+        assert.equal(fitted.first,fitted.settled,'[화면 맞춤] 직후 배율과 한 프레임 뒤 배율이 같아야 한다');
+      } finally {
+        await setWindow(1000,900);
       }
     });
 
     await t.test('Ctrl 휠은 포인터 아래 페이지 좌표를 고정하고 일반 휠은 스크롤한다',async()=>{
-      await show({...initial,id:'wheel'});
-      await score.waitFor();
-      const p=await at(135,260);
-      const dispatch=async(ctrl,deltaY)=>viewport.evaluate((n,{ctrl,deltaY,p})=>n.dispatchEvent(
-        new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey:ctrl,deltaY,clientX:p.x,clientY:p.y})),{ctrl,deltaY,p});
-      const before=await canvas.boundingBox();
-      assert.equal(await dispatch(true,-120),false);
-      assert.ok((await canvas.boundingBox()).width>before.width);
-      const checkPointer=async()=>{
-        const after=await at(135,260);
-        assert.ok(Math.hypot(after.x-p.x,after.y-p.y)<2,JSON.stringify({p,after}));
-      };
-      await checkPointer();
-      assert.equal(await dispatch(true,120),false);
-      await checkPointer();
-      assert.equal(await dispatch(false,120),true);
-      await win.mouse.move(p.x,p.y);
-      await win.keyboard.down('Control');
-      try {await win.mouse.wheel(0,-120);} finally {await win.keyboard.up('Control');}
-      await win.waitForFunction(w=>document.querySelector('.score-editor__paper').getBoundingClientRect().width>w+1,before.width);
-      await checkPointer();
-      const scrollTop=await viewport.evaluate(n=>n.scrollTop);
-      await win.mouse.wheel(0,140);
-      await win.waitForFunction(top=>document.querySelector('.score-editor__viewport').scrollTop>top,scrollTop);
-      await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1000,900));
-      await win.waitForFunction(()=>innerWidth>=900);
+      await setWindow(450,810);
+      try {
+        await show({...initial,id:'wheel'});
+        await score.waitFor();
+        const p=await at(135,260);
+        const dispatch=async(ctrl,deltaY)=>viewport.evaluate((n,{ctrl,deltaY,p})=>n.dispatchEvent(
+          new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey:ctrl,deltaY,clientX:p.x,clientY:p.y})),{ctrl,deltaY,p});
+        const before=await canvas.boundingBox();
+        assert.equal(await dispatch(true,-120),false);
+        assert.ok((await canvas.boundingBox()).width>before.width);
+        const checkPointer=async()=>{
+          const after=await at(135,260);
+          assert.ok(Math.hypot(after.x-p.x,after.y-p.y)<2,JSON.stringify({p,after}));
+        };
+        await checkPointer();
+        assert.equal(await dispatch(true,120),false);
+        await checkPointer();
+        assert.equal(await dispatch(false,120),true);
+        await win.mouse.move(p.x,p.y);
+        await win.keyboard.down('Control');
+        try {await win.mouse.wheel(0,-120);} finally {await win.keyboard.up('Control');}
+        await win.waitForFunction(w=>document.querySelector('.score-editor__paper').getBoundingClientRect().width>w+1,before.width);
+        await checkPointer();
+        const scrollTop=await viewport.evaluate(n=>n.scrollTop);
+        await win.mouse.wheel(0,140);
+        await win.waitForFunction(top=>document.querySelector('.score-editor__viewport').scrollTop>top,scrollTop);
+      } finally {
+        await setWindow(1000,900);
+      }
     });
 
     await t.test('Ctrl+휠 확대는 deltaY에 비례하고 연속 이벤트는 프레임당 한 번만 다시 그린다',async()=>{
