@@ -298,7 +298,7 @@ try {
   foldersAtBackup=await win.evaluate(()=>window.folio.listFolders());
   assert.deepEqual(foldersAtBackup.map(folder=>folder.name),['다음 달 자료','주일 자료']);
   assert.ok(catalogAtBackup.services.every(book=>book.folderId===foldersAtBackup[1].id));
-  await btn('다른 폴더로 복원').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('전환했습니다'));
+  await btn('다른 폴더로 복원').click();await win.waitForFunction(()=>document.getElementById('status').textContent==='검증된 라이브러리로 전환했습니다. 이전 라이브러리 파일은 그대로 남아 있습니다.');
   await btn('악보집').click();
   assert.equal(await win.locator('.book-results .book-open').count(),2);
   await btn('표지 보기').click();
@@ -402,7 +402,7 @@ try {
   },{destination,portable,reprint});
   await button('악보집').click();assert.equal(await win.locator('.book-results .book-open').count(),0);
   await command(win,'파일','백업 및 복원');await button('다른 폴더로 복원').click();
-  await win.waitForFunction(()=>document.querySelector('#status').textContent.includes('전환했습니다'));
+  await win.waitForFunction(()=>document.querySelector('#status').textContent==='검증된 라이브러리로 전환했습니다. 이전 라이브러리 파일은 그대로 남아 있습니다.');
   assert.deepEqual(await win.evaluate(()=>window.folio.list()),catalogAtBackup);
   assert.deepEqual(await win.evaluate(()=>window.folio.listFolders()),foldersAtBackup);
   const source=catalogAtBackup.songs[0].sources[0].assetId;

@@ -347,3 +347,13 @@ test('많은 대상 곡을 스크롤하고 키보드로 마지막 곡을 선택�
 },(doc,assetId)=>{
   for(let i=1;i<=40;i++)doc.entries.push(createEntry('추가 곡 '+i,assetId));
 }));
+
+test('#pages는 메뉴를 열기 전에는 aria-controls가 없고 열면 context-menu를 가리킨다',()=>withBook(async ({win,menu})=>{
+  await outline(win,'페이지');
+  const pages=win.locator('#pages');
+  await pages.focus();
+  assert.equal(await pages.getAttribute('aria-controls'),null);
+  await win.keyboard.press('Shift+F10');
+  await menu('새 페이지 추가').waitFor();
+  assert.equal(await pages.getAttribute('aria-controls'),'context-menu');
+},doc=>{doc.entries=[];doc.pages=[];}));

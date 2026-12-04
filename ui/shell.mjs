@@ -357,6 +357,8 @@ function drawPage(){
 // 실행 중인 명령별 진행 문구. 작업이 겹쳐도 각자의 문구와 잠금을 따로 유지한다.
 const busyTexts=new Map();
 const progressCommands={exportPdf:'export',backup:'backupRestore'};
+const progressIntervalMs=1000;
+let lastProgressAt=-Infinity;
 // 유지 중인 오류 문구가 있으면 status가 진행 문구를 쓰지 않으므로 진행 표시도 붙이지 않는다.
 function showBusy(text){status(text);if($('status').textContent===text)$('status').classList.add('busy');}
 // 실행 중인 명령의 메뉴·버튼을 잠그고 상태 영역에 진행 문구를 둔다. 오류는 호출자의 오류 표시로 그대로 전달한다.
@@ -372,6 +374,8 @@ async function withBusy(command,label,action){
       const other=[...busyTexts.values()].at(-1);
       if(other===undefined)status('');else showBusy(other);
     }
+    // 작업 중 다른 문구로 바뀐 상태에 진행 표시가 남지 않도록 마지막 작업이 끝나면 뗀다.
+    if(!busyTexts.size)$('status').classList.remove('busy');
   }
 }
 api.onProgress(({task,done,total})=>{
@@ -379,6 +383,10 @@ api.onProgress(({task,done,total})=>{
   if(!busyTexts.has(command))return;
   const text=task==='exportPdf'?`PDF 만드는 중… ${done} / ${total}페이지`:'백업 확인 중…';
   busyTexts.set(command,text);
+  // 진행 이벤트마다 aria-live 영역을 바꾸면 낭독이 쏟아지므로 마지막 갱신 뒤 1초가 지났거나 끝났을 때만 보인다.
+  const now=performance.now();
+  if(done!==total&&now-lastProgressAt<progressIntervalMs)return;
+  lastProgressAt=now;
   // 다른 작업의 오류 문구는 진행 문구로 덮지 않는다.
   if(!$('status').classList.contains('error'))showBusy(text);
 });
@@ -1028,7 +1036,7 @@ function settings(){
       dismissUndoNotice();
       session.invalidate();books.reset();closeDialog();await refresh();
       const restored=await api.loadDraft();setDoc(restored,{draft:!!restored});
-      status('검증된 라이브러리로 전환했습니다.');
+      status('검증된 라이브러리로 전환했습니다. 이전 라이브러리 파일은 그대로 남아 있습니다.');
     });}catch(error){
       if(feedback.isConnected&&$('modal').open)feedback.textContent=error.message;
       else status(error.message,true);
@@ -1089,7 +1097,7 @@ const editorButton=action=>$('editor').querySelector('[data-act='+action+']');
 const viewButton=action=>$('editor-view-controls').querySelector('[data-act='+action+']');
 const inputTarget=target=>target?.closest('input,textarea,[contenteditable=true]');
 // 편집기·페이지 목록·곡 목록·입력 요소가 맡지 않는 실행 취소는 되돌리기 알림의 동작을 실행한다.
-const noticeUndo=(action,target)=>action==='undo'&&hasUndoNotice()&&!target?.closest('#editor');
+const noticeUndo=(action,target)=>action==='undo'&&hasUndoNotice()&&!target?.closest('#editor,#editor-options,#editor-view-controls');
 function canEdit(action,target){
   if(inputTarget(target))return true;
   if(target?.closest('#pages'))return ['undo','redo','delete'].includes(action);

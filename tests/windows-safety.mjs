@@ -8,7 +8,7 @@ import {PDFDocument} from 'pdf-lib';
 import {_electron as electron} from 'playwright-core';
 import {attachVersion,createEntry,newService,sourcePages} from '../domain/document.mjs';
 import {Store} from '../domain/store.mjs';
-import {outline} from './windows-redesign-helpers.mjs';
+import {command,outline} from './windows-redesign-helpers.mjs';
 
 // 라이브러리 곡 다섯 개(같은 곡의 두 버전 포함), 폴더 하나, 휴지통 곡 두 개와 악보집 둘을 만든다.
 // 「주일 악보집」은 마킹한 저녁 찬양, 아침 찬양, 마킹 없는 저녁 찬양 순서로 담는다.
@@ -672,4 +672,58 @@ test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악
   assert.equal(await savedBook(win,book.id),null);
   assert.equal(await win.evaluate(()=>window.folio.loadDraft()),null);
   assert.equal(await win.evaluate(()=>document.querySelector('main').inert),false);
+}));
+
+test('진행 이벤트가 몰려도 상태 문구는 1초에 한 번만 바뀌고 마지막 값을 보인다',()=>withApp(async ({app,win,button,book})=>{
+  await app.evaluate(({ipcMain,BrowserWindow})=>{
+    ipcMain.removeHandler('folio:exportPdf');
+    ipcMain.handle('folio:exportPdf',async()=>{
+      const contents=BrowserWindow.getAllWindows()[0].webContents;
+      for(let i=1;i<=200;i++)contents.send('folio:progress',{task:'exportPdf',done:i,total:200});
+      await new Promise(resolve=>{globalThis.releaseExport=resolve;});
+      return false;
+    });
+  });
+  await button(book.title+' 열기').click();
+  await win.evaluate(()=>{
+    window.statusChanges=0;
+    new MutationObserver(()=>{window.statusChanges++;}).observe(document.getElementById('status'),{childList:true,characterData:true,subtree:true});
+  });
+  await command(win,'파일','PDF 내보내기');
+  await win.waitForFunction(()=>document.getElementById('status').textContent==='PDF 만드는 중… 200 / 200페이지');
+  await win.waitForTimeout(300);
+  assert.ok(await win.evaluate(()=>window.statusChanges)<=3,'진행 문구는 1초에 한 번만 바뀝니다.');
+  assert.equal(await statusText(win),'PDF 만드는 중… 200 / 200페이지');
+  assert.equal(await win.locator('#status').evaluate(node=>node.classList.contains('busy')),true);
+  // 작업 중 다른 문구가 와도 진행 표시는 남는다.
+  await showStatus(win,'다른 문구',false);
+  assert.equal(await win.locator('#status').evaluate(node=>node.classList.contains('busy')),true,'작업 중에는 진행 표시를 유지합니다.');
+  await app.evaluate(()=>globalThis.releaseExport());
+  await win.waitForFunction(()=>!document.getElementById('status').classList.contains('busy'));
+}));
+
+test('확인 대화상자는 본문을 설명으로 연결한다',()=>withApp(async ({win,button,book})=>{
+  const confirm=await deleteBook(win,button,book.title);
+  assert.equal(await confirm.getAttribute('aria-describedby'),'confirm-message');
+  assert.equal(await win.locator('#confirm-message').textContent(),await confirm.locator('p').textContent());
+  await confirm.getByRole('button',{name:'취소',exact:true}).click();
+}));
+
+test('편집기 옵션 영역에 초점이 있으면 편집 메뉴 실행 취소가 되돌리기 알림을 실행하지 않는다',()=>withApp(async ({win,button,book})=>{
+  const open=name=>button(name+' 열기');
+  await (await deleteBook(win,button,book.title)).getByRole('button',{name:'삭제',exact:true}).click();
+  await open(book.title).waitFor({state:'hidden'});
+  await undoNotice(win).waitFor();
+  await open('다른 악보집').click();
+  // 옵션 영역은 선택이 있어야 채워지므로 초점을 받을 컨트롤을 직접 둔다.
+  await win.evaluate(()=>{
+    const host=document.getElementById('editor-options');
+    const probe=document.createElement('button');probe.id='options-probe';probe.textContent='옵션';
+    host.hidden=false;host.append(probe);probe.focus();
+  });
+  assert.equal(await win.evaluate(()=>Boolean(document.activeElement?.closest('#editor-options'))),true,'옵션 영역에 초점이 있습니다.');
+  await win.locator('#app-menu').getByRole('button',{name:'편집',exact:true}).click();
+  await win.getByRole('menuitem',{name:/^실행 취소/}).click({force:true});
+  assert.equal(await undoNotice(win).isVisible(),true,'되돌리기 알림은 실행되지 않고 남습니다.');
+  assert.equal(await win.evaluate(()=>[...document.querySelectorAll('button')].some(node=>node.textContent==='「주일 악보집」 열기')),false);
 }));

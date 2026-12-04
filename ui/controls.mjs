@@ -7,7 +7,7 @@ export function el(tag,text,cls) {
 }
 // 오류 문구는 다음 사용자 입력(포인터·키)까지 유지해 뒤따르는 일반 상태 문구가 덮지 않게 한다.
 let errorShown=false,errorWatch=false;
-// 진행 표시(busy)는 진행 문구에만 붙이므로 다른 상태 문구를 쓰면 뗀다.
+// 진행 표시(busy)는 실행 중인 작업이 있는 동안 오류가 아닌 문구에도 유지한다.
 export function status(text,error=false) {
   if(!error&&errorShown)return;
   if(error&&!errorWatch){
@@ -15,7 +15,8 @@ export function status(text,error=false) {
     for(const type of ['pointerdown','keydown'])document.addEventListener(type,()=>{errorShown=false;},true);
   }
   errorShown=error;
-  $('status').textContent=text; $('status').classList.toggle('error',error); $('status').classList.remove('busy');
+  $('status').textContent=text; $('status').classList.toggle('error',error);
+  if(error||!busyCommands.size)$('status').classList.remove('busy');
 }
 // 실행 중인 명령. 같은 data-command를 가진 메뉴·버튼은 이 동안 비활성화한다.
 const busyCommands=new Set();
@@ -157,7 +158,7 @@ function confirmElement(){
   let node=document.getElementById('confirm-modal');
   if(node)return node;
   node=el('dialog',null,'confirm-dialog');
-  node.id='confirm-modal';node.setAttribute('aria-labelledby','confirm-heading');
+  node.id='confirm-modal';node.setAttribute('aria-labelledby','confirm-heading');node.setAttribute('aria-describedby','confirm-message');
   // close 이벤트는 닫은 뒤 비동기로 오므로, 그사이 새 확인이 열렸으면 이전 확인의 늦은 이벤트로 보고 새 확인을 건드리지 않는다.
   node.addEventListener('close',()=>{if(node.open)return;const state=confirmState;confirmState=null;state?.resolve(state.accepted);});
   document.body.append(node);
@@ -173,7 +174,8 @@ export function confirmDialog({title,message,confirm,cancel='취소',danger=fals
   const dismiss=button(cancel,()=>node.close());
   const accept=button(confirm,()=>{state.accepted=true;node.close();},danger?'danger-fill':'primary');
   const actions=row(dismiss,accept);actions.classList.add('confirm-actions');
-  node.replaceChildren(heading,el('p',message),actions);
+  const body=el('p',message);body.id='confirm-message';
+  node.replaceChildren(heading,body,actions);
   if(!node.open)node.showModal();
   dismiss.focus();
   return result;
