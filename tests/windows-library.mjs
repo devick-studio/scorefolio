@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {createCanvas} from '@napi-rs/canvas';
 import {PDFDocument} from 'pdf-lib';
 import {_electron as electron} from 'playwright-core';
+import {command} from './windows-redesign-helpers.mjs';
 import {Store} from '../domain/store.mjs';
 import {newService,createEntry,sourcePages} from '../domain/document.mjs';
 
@@ -180,6 +181,24 @@ try {
   assert.equal(await arrangementRow.evaluate(node=>document.activeElement===node),true);
   await win.getByRole('status').filter({hasText:'PDF 내보내기 완료'}).waitFor();
   assert.equal((await PDFDocument.load(await readFile(versionOutput))).getPageCount(),2);
+  // 라이브러리 보기에서도 파일 메뉴로 설정을 바꿀 수 있고, 버전 PDF가 설정을 따른다.
+  await command(win,'파일','PDF 내보내기 설정');
+  const layoutDialog=win.getByRole('dialog',{name:'PDF 내보내기 설정'});
+  await layoutDialog.getByRole('radio',{name:'두 쪽씩 (A4 가로)'}).check();
+  await layoutDialog.getByRole('button',{name:'닫기',exact:true}).click();
+  const spreadOutput=join(folder,'version-spread.pdf');
+  await app.evaluate(({dialog},filePath)=>{
+    dialog.showSaveDialog=async()=>({canceled:false,filePath});
+  },spreadOutput);
+  await arrangementRow.press('Shift+F10');
+  await versionMenu.waitFor();
+  await versionMenu.getByRole('menuitem',{name:'버전 PDF',exact:true}).click();
+  await versionMenu.waitFor({state:'hidden'});
+  await win.waitForFunction(()=>document.querySelector('#status').textContent.includes('PDF 내보내기 완료'));
+  const spreadPdf=await PDFDocument.load(await readFile(spreadOutput));
+  const sheetSize=spreadPdf.getPage(0).getSize();
+  assert.ok(sheetSize.width>sheetSize.height,'두 쪽씩 버전 PDF의 첫 장은 가로입니다.');
+  assert.equal(spreadPdf.getPageCount(),1);
   const previewButton=btn('악보 미리보기'),previewSheet=previewButton.locator('svg');
   const previewSize=await previewSheet.boundingBox();
   await previewButton.hover();

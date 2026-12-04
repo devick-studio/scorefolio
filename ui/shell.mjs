@@ -20,6 +20,7 @@ import {createDocumentSession} from './document-session.mjs';
 import {applyStoredTheme,mountCommands,mountWorkspace} from './workspace.mjs';
 import {openSongPicker} from './song-picker.mjs';
 import {openBookPreview} from './book-preview.mjs';
+import {openPdfLayoutSettings,readPdfLayout} from './pdf-layout.mjs';
 import {showMissingGlyphs} from './missing-glyphs.mjs';
 import {$,el,button,field,row,dialog,closeDialog,tags,status,handle,isActionPending,isCommandBusy,lockCommand,setCommandBusy,
   confirmDialog,dismissConfirmDialog,undoNotice,hasUndoNotice,runUndoNotice,dismissUndoNotice} from './controls.mjs';
@@ -384,7 +385,7 @@ api.onProgress(({task,done,total})=>{
 // fromSongbook은 내보낸 페이지가 열려 있는 악보집의 페이지일 때만 참이다. 그때만 누락 글자 위치에서 해당 페이지를 열 수 있다.
 async function exportPages(pages,name,marginMm=0,fromSongbook=false){
   editor.flush();
-  const result=await withBusy('export','PDF 만드는 중…',()=>api.exportPdf(pages,name,marginMm));
+  const result=await withBusy('export','PDF 만드는 중…',()=>api.exportPdf(pages,name,marginMm,readPdfLayout()));
   if(!result)return;
   if(!result.missingGlyphs.length)return status('PDF 내보내기 완료');
   status('PDF를 저장했습니다. 일부 글자는 표시되지 않습니다.');
@@ -1123,7 +1124,7 @@ function enableWorkspace(){
   for(const [id,fn] of Object.entries({create,save,'add-song':chooseSong,'find-first':chooseSong,'import-first':()=>pickFiles(),
     'back-to-books':backToBooks,'preview-book':bookPreview,'page-actions':pageActions,'document-info':properties}))$(id).onclick=handle(fn);
   mountCommands({canEdit,edit:runEdit,setTheme:mode=>api.setTheme(mode).catch(()=>{}),commands:{
-    create,save,properties,preview:bookPreview,export:exportService,cover:addCover,pageActions,blankPage:()=>addBlankPage(),chords,shortcuts,backup:settings,
+    create,save,properties,preview:bookPreview,export:exportService,exportSettings:openPdfLayoutSettings,cover:addCover,pageActions,blankPage:()=>addBlankPage(),chords,shortcuts,backup:settings,
     books:()=>showBooks(),library:()=>navigate('library'),songPicker:chooseSong,
     importSong:()=>pickFiles(),importPages:()=>pickFiles(null,'pages'),importCanvas:()=>pickFiles(null,'page'),
     outline:layout.toggleOutline,inspector:layout.toggleInspector,fit:()=>viewButton('fit')?.click(),
