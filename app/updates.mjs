@@ -13,6 +13,9 @@ const messages = {
   unsupported: '설치된 Windows 앱에서 업데이트를 확인할 수 있습니다.',
 };
 
+// Store판은 Store가 업데이트를 맡으므로 앱 안 확인 대신 이 안내를 보인다.
+const storeMessage = 'Microsoft Store에서 업데이트를 받습니다.';
+
 // quitAndInstall()이 예외 없이 반환했는데도 앱이 끝나지 않으면 닫기 확인을 되돌리는 시간(ms).
 const installTimeoutMs = 30000;
 
@@ -22,7 +25,7 @@ function newerStableVersion(value, currentVersion) {
 }
 
 // allowQuit(true|false): 설치 프로그램이 앱을 종료하는 동안에만 창 닫기 확인을 건너뛰도록 메인 프로세스에 알린다.
-export function createUpdates({ currentVersion, updater, home, publish = () => {}, allowQuit = () => {} }) {
+export function createUpdates({ currentVersion, updater, home, publish = () => {}, allowQuit = () => {}, windowsStore = false }) {
   const record = updater ? join(home, 'last-update-version') : null;
   let remembered = null;
   if (record) {
@@ -30,7 +33,7 @@ export function createUpdates({ currentVersion, updater, home, publish = () => {
     catch { /* 업데이트 기록은 앱 시작에 필요하지 않다. */ }
   }
   const phase = updater ? (remembered ? 'available' : 'idle') : 'unsupported';
-  let state = Object.freeze({ phase, currentVersion, version: remembered, percent: null, message: messages[phase], retryAction: null });
+  let state = Object.freeze({ phase, currentVersion, version: remembered, percent: null, message: !updater && windowsStore ? storeMessage : messages[phase], retryAction: null });
   let verifiedVersion = null;
   let installer = null;
   let installTimer = null;

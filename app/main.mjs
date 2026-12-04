@@ -60,10 +60,11 @@ async function start() {
   session.defaultSession.setPermissionRequestHandler((_contents,permission,callback,details)=>callback(allowedPermissions.includes(permission) && isAppOrigin(details.requestingUrl)));
   session.defaultSession.setPermissionCheckHandler((_contents,permission,origin)=>allowedPermissions.includes(permission) && isAppOrigin(origin));
   store.recoverImports();
-  const updater=app.isPackaged && process.platform==='win32' ? (await import('electron-updater')).default.autoUpdater : null;
+  const isStore=process.windowsStore===true;
+  const updater=app.isPackaged && process.platform==='win32' && !isStore ? (await import('electron-updater')).default.autoUpdater : null;
   const updates=createUpdates({currentVersion:app.getVersion(),updater,home,publish:snapshot=>{
     if(windowRef && !windowRef.isDestroyed()) windowRef.webContents.send('folio:updateChanged',snapshot);
-  },allowQuit:allowed=>{quitAllowed=allowed;}});
+  },allowQuit:allowed=>{quitAllowed=allowed;},windowsStore:isStore});
   for(const [name,handler] of Object.entries(updates)) protect(name,handler);
   protocol.handle('scorefolio',req=>{
     const url=new URL(req.url);
