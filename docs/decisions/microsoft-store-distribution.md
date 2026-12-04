@@ -6,6 +6,7 @@
 
 - **2트랙**: GitHub판(NSIS, 앱 안 업데이트)과 Store판(MSIX)을 함께 낸다. 앱 안 업데이트를 빼면 GitHub판 사용자가 업데이트를 받지 못하므로, 코드를 빼는 대신 실행 중 `process.windowsStore`로 판을 구분한다. Store판은 업데이트 창에 Store 안내를 보이고 `electron-updater`를 불러오지 않는다. 빌드 설정만 다르고 코드는 하나다. 빌드 때 환경 변수로 판을 구워 넣는 방식은 빌드 단계가 늘고 실행 파일과 패키지 형식이 어긋날 수 있어 제외했다.
 - **기본 라이브러리 위치**: 두 판 모두 `%USERPROFILE%\ScoreFolio`로 정했다. 문서 폴더는 OneDrive 백업 대상이 되기 쉬워 실행 중인 WAL DB가 어긋난 채 동기화될 수 있고, 랜섬웨어 방지(Controlled Folder Access)의 기본 보호 대상이라 제외했다. AppData는 MSIX가 패키지 전용 폴더로 가상화해 제거·초기화 때 지워지고, 이를 끄는 `unvirtualizedResources`는 제한 기능이라 Store 승인이 어려워 제외했다. 판마다 위치를 다르게 하면 안내와 테스트가 둘이 되어 제외했다. 기존 `%APPDATA%\scorefolio` 라이브러리 이전은 다루지 않는다.
+- **Store판 userData 분리**: Task 6 설치본 QA에서 두 결함이 나왔다. D1은 GitHub판이 만든 실제 `%APPDATA%\ScoreFolio`가 있으면 MSIX가 그 폴더를 가상화하지 않고 그대로 읽고 써서 두 판의 설정이 섞인 것이고, D2는 userData가 같아 단일 인스턴스 잠금이 충돌해 둘째 판이 안내 없이 끝난 것이다. Store판만 userData를 `%APPDATA%\ScoreFolioStore`로 바꿔(실제 위치는 `%LOCALAPPDATA%\Packages\<PFN>\LocalCache\Roaming\ScoreFolioStore`) 설정과 단일 인스턴스 잠금을 분리했다. 라이브러리 기본 위치는 그대로 함께 쓰므로 같은 라이브러리를 열면 라이브러리 잠금 안내가 나온다.
 - **라이브러리 잠금**: 두 판을 한 PC에 함께 설치해 같은 라이브러리를 동시에 열면 진행 중인 가져오기 원본을 잃을 수 있다. 안내 문구만으로는 막을 수 없어, `<db 파일>.lock`에 SQLite `BEGIN EXCLUSIVE`로 잠금을 잡는다. 이미 사용 중이면 안내 뒤 다시 시도하거나 종료하고, 프로세스가 죽으면 잠금이 풀린다.
 - **남은 일**: Partner Center 등록과 제출, CI에서 MSIX 만들기는 사용자의 결정을 기다린다.
 
