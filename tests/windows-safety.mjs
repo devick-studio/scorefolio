@@ -625,11 +625,31 @@ test('#modal의 늦은 close 이벤트는 새로 연 창의 close 처리를 소�
     c.dialog('A');c.closeDialog();c.dialog('B');
     let fired=0;c.onModalClose(()=>fired++);
     await new Promise(r=>setTimeout(r,50));
-    const stillOpen=document.getElementById('modal').open;
+    // A의 늦은 close가 B의 처리기를 부르면 before가 1이 된다.
+    const before=fired,stillOpen=document.getElementById('modal').open;
     c.closeDialog();await new Promise(r=>setTimeout(r,50));
-    return {stillOpen,fired};
+    return {before,stillOpen,fired};
   });
-  assert.deepEqual(r,{stillOpen:true,fired:1});
+  assert.deepEqual(r,{before:0,stillOpen:true,fired:1});
+}));
+
+test('변경이 있는 악보집에서 악보집 작업 창을 닫자마자 복제를 고르면 저장 확인의 선택이 그대로 반영된다',()=>withApp(async ({win,button,book})=>{
+  const ask=win.getByRole('dialog',{name:'악보집을 저장할까요?',exact:true});
+  await button(book.title+' 열기').click();
+  await button('악보집 정보').click();
+  await win.getByLabel('악보집 이름',{exact:true}).fill('복제 전 수정');
+  await win.waitForFunction(async()=>(await window.folio.loadDraft())?.title==='복제 전 수정');
+  // 보통의 탐색에서는 변경이 있는 문서를 연 채 목록이 보이지 않는다. 악보집 작업 창을 닫은 같은 작업에서
+  // 저장 확인을 여는 처리 경로(closeDialog 직후 canReplace)를 그대로 거치도록 목록만 드러낸다.
+  await win.evaluate(()=>{document.getElementById('service-home').hidden=false;});
+  await button(book.title+' 더보기').click();
+  await button('악보집 복제').click();
+  await ask.waitFor();
+  // 이전 창의 늦은 close가 저장 확인을 취소로 끝냈다면 [저장]을 눌러도 저장하지 않는다.
+  await ask.getByRole('button',{name:'저장',exact:true}).click();
+  await ask.waitFor({state:'hidden'});
+  for(let i=0;i<30&&(await savedBook(win,book.id)).title!=='복제 전 수정';i++)await win.waitForTimeout(100);
+  assert.equal((await savedBook(win,book.id)).title,'복제 전 수정','저장 확인에서 고른 [저장]이 반영됩니다.');
 }));
 
 test('열린 악보집을 삭제하는 동안 편집할 수 없고 삭제한 악보집의 초안이 남지 않는다',()=>withApp(async ({app,win,button,book})=>{
