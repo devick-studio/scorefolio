@@ -310,3 +310,33 @@
 - [ ] **Step 5: 기록**
   - 이 계획과 미룬 항목 보완 계획의 진행 기록에 검증 커밋, 환경, 명령, 관찰, 미검증 항목을 적는다.
   - 미해결 차단 결함이 있으면 해당 완료 조건은 보류로 표시한다.
+
+## 진행 기록
+
+### 실행 요약 (2026-12-04)
+
+- 브랜치 `feat/store-two-track`, 기준 `3c6b587`. 작업마다 구현 서브 에이전트 하나와 구현에 참여하지 않은 리뷰어 하나를 두었다. 마지막에 브랜치 전체 리뷰(Opus)와 수정 1회를 거쳤고, 범위 재리뷰(Sonnet)에서 모든 지적이 해결됐다는 판정을 받았다.
+- 환경: Windows 11 Pro 10.0.26300, Node 26.13.0, Electron 45.5.0, electron-builder 26.18.0, playwright-core 1.65.1. 개발 빌드(`electron .`)로 시험했다.
+- 최종 검증(`d419631`): `npm test` 331건 통과, `npm run lint` 오류 0, `timeout 300 node tests/windows-library-lock.mjs` 3/3 통과.
+
+| 작업 | 커밋 | 리뷰 | 비고 |
+| --- | --- | --- | --- |
+| 1 기본 경로·잠금·형식 문구 | 4046e95 | Sonnet, 승인 | |
+| 2 라이브러리 열기 흐름 | b17b67c | Opus, 승인 | `windows-library-lock` 3/3. gc 확인 단계 포함. |
+| 3 Store판 업데이트 분기 | f1a2541 | Sonnet, 승인 | `electron-updater`는 `app/main.mjs`의 동적 `import()` 한 곳뿐이고 Store판에서는 평가되지 않는다. |
+| 4 Store 패키지 빌드 | 1021eeb | Sonnet, 승인 | `npm run dist:store` → `ScoreFolio-Store-0.2.0.appx`. 제한 기능은 `runFullTrust`뿐이다. `MaxVersionTested`는 `10.0.18362.0`(minVersion과 같음)이며 제출 전에 다시 본다. `npm run dist -- --publish never`는 계속 `ScoreFolio-Setup-0.2.0.exe`를 만든다. |
+| 5 문서 | 6c1d179, e94d7a4 | Sonnet, 수정 1회 뒤 승인 | 테스트 인증서 정리 명령을 Subject 한정 방식으로 바꿨다. |
+| 최종 리뷰 수정 | 4a8343d, d419631 | Sonnet 범위 재리뷰 | 아래 "최종 리뷰 반영". |
+
+### 최종 리뷰 반영
+
+- 잠금 파일을 열 수 없을 때 대화상자에 라이브러리 경로 대신 `.lock` 경로를 보인다. 손상된 `.lock` 때문에 사용자가 멀쩡한 라이브러리를 지우는 일을 막는다. 이 수정으로 계획 리뷰의 M13 판단("detail에 원인이 보인다")의 근거가 실제로 성립한다.
+- 잠금 자식 프로세스 테스트가 `locked` 출력 전에 자식이 끝나면 멈추지 않고 실패한다.
+- README: Store판 업데이트 안내, 이전 라이브러리(`%APPDATA%\ScoreFolio\library.sqlite`)를 "백업 및 복원 → 다른 폴더로 복원"으로 다시 쓰는 안내.
+- Store 문서: 신뢰 저장소에는 `.cer`만 넣고 `.pfx`는 서명에만 쓴다. 개인정보 문서: 설정은 AppData, 라이브러리는 `%USERPROFILE%\ScoreFolio`.
+- 미룬 Minor(작업 리뷰 13건)는 최종 리뷰에서 병합을 막지 않는다고 분류했다. 목록은 SDD ledger에 있다.
+
+### 남은 일
+
+- Task 6(MSIX·NSIS 실기 QA와 전체 재QA)은 사용자 참석이 필요해 병합 뒤 따로 한다. 이 작업이 끝나기 전에는 릴리스 태그를 만들거나 Store에 제출하지 않는다. 이 브랜치는 GitHub판 앱 안 업데이트로 라이브러리 기본 위치를 바꾸기 때문이다.
+- Partner Center 등록 뒤 `identityName`·`publisher`·`publisherDisplayName`을 실제 값으로 바꾼다.
