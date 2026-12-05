@@ -579,3 +579,27 @@ test('checkDocument는 잘못된 송폼·키 블록과 예외 표시를 거부�
   const doc=newService();doc.header={styles:bookStyles,layout:{x:0,y:0,w:-1}};
   assert.throws(()=>checkDocument(doc),/송폼·키 위치/);
 });
+
+test('송폼이 아주 긴 기존 문서의 기본 배치는 이전 식과 같다',()=>{
+  // 이전 식: top=max(48,min(hb,MAX_HEADER_BOTTOM)), 영역 높이=A4.height-top-48
+  const top=720,areaHeight=841.89-top-48,scale=Math.min((595.28-48)/100,areaHeight/100);
+  const w=100*scale,h=100*scale;
+  assert.deepEqual(document.defaultPlacement(100,100,720),{x:(595.28-w)/2,y:top+(areaHeight-h)/2,w,h});
+});
+
+test('송폼·키 편집 이력 복원은 서식·블록·예외만 되돌리고 악보와 글자는 그대로 둔다',()=>{
+  const doc=headerBook();
+  const state=document.headerState(doc);
+  const page=doc.pages[1];
+  document.setBookHeader(doc,page,{styles:bookStyles,layout:{x:40,y:500,w:300}});
+  page.form='길어진 송폼';
+  page.items=[{id:'moved',kind:'text',x:1,y:2,text:'가'}];
+  const restored=document.restoreHeaderState(doc,state);
+  assert.equal(doc.header,undefined);
+  assert.equal(page.headerLayout,undefined);
+  assert.equal(page.headerStyles,undefined);
+  assert.equal(page.form,'길어진 송폼');
+  assert.deepEqual(page.items,[{id:'moved',kind:'text',x:1,y:2,text:'가'}]);
+  assert.ok(restored.includes(page));
+  assert.equal(doc.pages[3].headerCustom,true);
+});

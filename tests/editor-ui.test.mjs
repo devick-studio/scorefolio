@@ -1670,6 +1670,21 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await size.press('Tab');
       await button('선택').click();
     });
+
+    await t.test('송폼·키 영역 안의 텍스트는 두 번 클릭해 고치고, 송폼을 두 번 클릭하면 편집 모드를 연다',async()=>{
+      await win.evaluate(()=>{
+        editor.destroy();
+        window.headerEdits=0;
+        window.editor=mountTestEditor({onHeaderEdit:()=>{window.headerEdits++;}});
+      });
+      await show({id:'header-dblclick',form:'1절',key:'',items:[{id:'top-text',kind:'text',parentId:null,x:300,y:30,text:'메모',size:16}]});
+      await canvas.locator('[data-id="top-text"] text').dblclick();
+      assert.equal(await win.evaluate(()=>window.headerEdits),0);
+      assert.equal(await field.isVisible(),true);
+      await win.keyboard.press('Escape');
+      await canvas.locator('g:not([data-id]) > text').dblclick();
+      assert.equal(await win.evaluate(()=>window.headerEdits),1);
+    });
     await show(initial);
     await score.waitFor();
 

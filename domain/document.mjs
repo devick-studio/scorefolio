@@ -36,7 +36,8 @@ export function createEntry(title,assetId,songId=uid()) {
 export function defaultPlacement(width,height,area=0) {
   const range=typeof area==='number'?{top:area,bottom:A4.height}:area;
   const top=Math.max(48,Math.min(range.top,MAX_HEADER_BOTTOM));
-  const areaHeight=Math.max(96,Math.min(A4.height-48,range.bottom)-top);
+  // 숫자(기존 저장값) 영역은 이전 식과 같은 결과를 내도록 최소 높이를 기존 하한(48pt)으로 둔다.
+  const areaHeight=Math.max(48,Math.min(A4.height-48,range.bottom)-top);
   const scale=Math.min((A4.width-48)/width,areaHeight/height);
   const w=width*scale,h=height*scale;
   return {x:(A4.width-w)/2,y:top+(areaHeight-h)/2,w,h};
@@ -283,6 +284,29 @@ export function setBookHeader(doc,activePage,settings) {
 
 export function setPageHeader(page,{styles,layout}) {
   writeHeader(page,{styles,layout:clampHeaderLayout(layout)});
+}
+
+const HEADER_STATE_KEYS=['headerStyles','headerLayout','headerCustom'];
+
+// 송폼·키 편집 모드 실행 취소용 상태. 글자와 악보 배치는 담지 않는다(복원 뒤 현재 글자 기준으로 다시 맞춘다).
+export function headerState(doc) {
+  return structuredClone({header:doc.header,pages:doc.pages.map(page=>Object.fromEntries(
+    [['id',page.id],...HEADER_STATE_KEYS.filter(key=>Object.hasOwn(page,key)).map(key=>[key,page[key]])]))});
+}
+
+// 상태를 되돌리고 되돌린 페이지를 돌려준다. 호출한 쪽이 기본 배치 악보를 다시 맞춘다.
+export function restoreHeaderState(doc,state) {
+  if(state.header)doc.header=structuredClone(state.header);else delete doc.header;
+  const restored=[];
+  for(const saved of state.pages){
+    const page=doc.pages.find(item=>item.id===saved.id);
+    if(!page)continue;
+    for(const key of HEADER_STATE_KEYS){
+      if(Object.hasOwn(saved,key))page[key]=structuredClone(saved[key]);else delete page[key];
+    }
+    restored.push(page);
+  }
+  return restored;
 }
 
 // 예외를 끄면 악보집 공통값으로 되돌린다.

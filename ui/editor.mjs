@@ -1385,7 +1385,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         if (!inside) onHeaderExit?.();
         return;
       }
-      if (inside) {
+      // 송폼·키 영역 안에 놓인 마킹은 기존처럼 그 마킹을 고친다.
+      const under=hit(document.elementFromPoint(event.clientX,event.clientY));
+      if (inside && (!under || under.kind==='score')) {
         onHeaderEdit();
         return;
       }

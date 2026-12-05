@@ -1,4 +1,4 @@
-import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,applyBookHeader,pageHeaderSettings,setBookHeader,setPageHeader,setHeaderCustom} from '../domain/document.mjs';
+import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,applyBookHeader,pageHeaderSettings,setBookHeader,setPageHeader,setHeaderCustom,headerState,restoreHeaderState} from '../domain/document.mjs';
 import {documentAssets} from '../domain/store-document.mjs';
 import {DEFAULT_HEADER_LAYOUT,bookPageLayout} from '../domain/geometry.mjs';
 import {isMinorKey,keyModeMismatch,transpose} from '../domain/chords.mjs';
@@ -304,23 +304,10 @@ function refreshPageIdentity(){
 }
 // 송폼·키 편집 모드. 위치·폭·서식·예외 전환만 모드 안에서 단계별로 되돌린다(글자는 제외).
 let headerMode=false,headerDoc=null,headerUndo=[],headerRedo=[];
-const headerKeys=['headerStyles','headerLayout','headerCustom','defaultHeaderBottom','items'];
-function headerSnapshot(){
-  return structuredClone({header:doc.header,pages:doc.pages.map(page=>Object.fromEntries(
-    [['id',page.id],...headerKeys.filter(key=>Object.hasOwn(page,key)).map(key=>[key,page[key]])]))});
-}
 function rememberHeader(){
-  headerUndo.push(headerSnapshot());
+  headerUndo.push(headerState(doc));
   if(headerUndo.length>50)headerUndo.shift();
   headerRedo=[];
-}
-function restoreHeader({header,pages}){
-  if(header)doc.header=header;else delete doc.header;
-  for(const saved of pages){
-    const page=doc.pages.find(p=>p.id===saved.id);
-    if(!page)continue;
-    for(const key of headerKeys){if(Object.hasOwn(saved,key))page[key]=saved[key];else delete page[key];}
-  }
 }
 function enterHeaderMode(){
   const p=currentPage();
@@ -354,8 +341,9 @@ function headerHistory(direction){
   const [from,to]=direction==='undo'?[headerUndo,headerRedo]:[headerRedo,headerUndo];
   if(!from.length)return;
   editor.flush();
-  to.push(headerSnapshot());
-  restoreHeader(from.pop());
+  to.push(headerState(doc));
+  // 글자는 이력에 없으므로 되돌린 서식·블록과 현재 글자를 기준으로 기본 배치 악보를 다시 맞춘다.
+  for(const page of restoreHeaderState(doc,from.pop()))if(page.kind!=='cover')fitDefaultScoreBelowHeader(page,pagePlacementArea(page));
   changed();drawOutline();drawPage();
 }
 function headerControls(p){
