@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fromPieces, formatState, normalizeFormats, richLines, toggleFormat } from '../domain/rich-text.mjs';
+
+test('정규화는 범위를 글자 길이에 맞춰 자르고 정렬·병합하며 서식 없는 범위를 버린다', () => {
+  assert.equal(normalizeFormats('abc', undefined), undefined);
+  assert.equal(normalizeFormats('abc', [{ from: 0, to: 2 }]), undefined);
+  assert.deepEqual(normalizeFormats('abcdef', [{ from: 3, to: 99, italic: true }, { from: 0, to: 2, bold: true }]),
+    [{ from: 0, to: 2, bold: true }, { from: 3, to: 6, italic: true }]);
+  assert.deepEqual(normalizeFormats('abcdef', [{ from: 0, to: 3, bold: true }, { from: 3, to: 5, bold: true }]),
+    [{ from: 0, to: 5, bold: true }], '서식이 같은 이웃 범위는 합친다');
+  assert.deepEqual(normalizeFormats('abcdef', [{ from: 0, to: 4, bold: true }, { from: 2, to: 6, italic: true }]),
+    [{ from: 0, to: 2, bold: true }, { from: 2, to: 4, bold: true, italic: true }, { from: 4, to: 6, italic: true }],
+    '겹치는 범위는 겹치지 않게 나눈다');
+  assert.equal(normalizeFormats('ab', [{ from: 5, to: 9, bold: true }]), undefined, '글자 밖 범위는 버린다');
+});
+
+test('줄바꿈은 양쪽 서식이 같을 때만 이어지고 줄바꿈만 있는 범위는 남기지 않는다', () => {
+  assert.deepEqual(normalizeFormats('a\nb', [{ from: 0, to: 3, bold: true }]), [{ from: 0, to: 3, bold: true }]);
+  assert.deepEqual(normalizeFormats('a\nb', [{ from: 0, to: 1, bold: true }]), [{ from: 0, to: 1, bold: true }]);
+  assert.deepEqual(normalizeFormats('a\nb', [{ from: 0, to: 1, bold: true }, { from: 2, to: 3, italic: true }]),
+    [{ from: 0, to: 1, bold: true }, { from: 2, to: 3, italic: true }]);
+  assert.equal(normalizeFormats('a\n', [{ from: 1, to: 2, bold: true }]), undefined);
+});
+
+test('줄과 조각으로 나누고 줄 시작 위치를 함께 돌려준다', () => {
+  assert.deepEqual(richLines('ab\ncd', [{ from: 1, to: 4, bold: true }]), [
+    { start: 0, pieces: [{ text: 'a', bold: false, italic: false }, { text: 'b', bold: true, italic: false }] },
+    { start: 3, pieces: [{ text: 'c', bold: true, italic: false }, { text: 'd', bold: false, italic: false }] }
+  ]);
+  assert.deepEqual(richLines('a\r\n\nb'), [
+    { start: 0, pieces: [{ text: 'a', bold: false, italic: false }] },
+    { start: 3, pieces: [] },
+    { start: 4, pieces: [{ text: 'b', bold: false, italic: false }] }
+  ], '\\r\\n도 한 줄바꿈이고 빈 줄과 서식이 없는 글자도 다룬다');
+  assert.deepEqual(richLines(undefined), [{ start: 0, pieces: [] }]);
+  assert.deepEqual(richLines('a\n'), [
+    { start: 0, pieces: [{ text: 'a', bold: false, italic: false }] },
+    { start: 2, pieces: [] }
+  ], '끝 줄바꿈은 빈 줄로 남는다');
+});
+
+test('조각 목록에서 글자와 정규화된 서식을 만든다', () => {
+  assert.deepEqual(fromPieces([{ text: 'a', bold: false, italic: false }, { text: 'b\nc', bold: true, italic: false },
+    { text: 'd', bold: true, italic: true }]), { text: 'ab\ncd', formats: [{ from: 1, to: 4, bold: true }, { from: 4, to: 5, bold: true, italic: true }] });
+  assert.deepEqual(fromPieces([{ text: 'abc' }]), { text: 'abc' });
+  assert.deepEqual(fromPieces([]), { text: '' });
+});
+
+test('전체 토글은 모든 글자가 켜져 있으면 끄고 아니면 모두 켠다', () => {
+  assert.deepEqual(toggleFormat('abc', undefined, 'bold'), [{ from: 0, to: 3, bold: true }]);
+  assert.deepEqual(toggleFormat('abc', [{ from: 0, to: 1, bold: true }], 'bold'), [{ from: 0, to: 3, bold: true }]);
+  assert.equal(toggleFormat('abc', [{ from: 0, to: 3, bold: true }], 'bold'), undefined);
+  assert.deepEqual(toggleFormat('abc', [{ from: 0, to: 3, bold: true }], 'italic'), [{ from: 0, to: 3, bold: true, italic: true }]);
+  assert.deepEqual(toggleFormat('abc', [{ from: 0, to: 3, bold: true, italic: true }], 'bold'), [{ from: 0, to: 3, italic: true }]);
+  assert.deepEqual(toggleFormat('a\nb', [{ from: 0, to: 1, bold: true }, { from: 2, to: 3, bold: true }], 'bold'), undefined,
+    '줄바꿈은 켜짐 판정에서 제외한다');
+  assert.equal(toggleFormat('\n', undefined, 'bold'), undefined, '글자가 없으면 서식을 만들지 않는다');
+});
+
+test('상태 조회는 모두 켜짐, 모두 꺼짐, 섞임을 구분한다', () => {
+  assert.equal(formatState('abc', undefined, 'bold'), 'none');
+  assert.equal(formatState('abc', [{ from: 0, to: 3, bold: true }], 'bold'), 'all');
+  assert.equal(formatState('abc', [{ from: 1, to: 2, bold: true }], 'bold'), 'mixed');
+  assert.equal(formatState('abc', [{ from: 0, to: 3, bold: true }], 'italic'), 'none');
+  assert.equal(formatState('a\nb', [{ from: 0, to: 1, bold: true }, { from: 2, to: 3, bold: true }], 'bold'), 'all');
+  assert.equal(formatState('', undefined, 'bold'), 'none');
+});

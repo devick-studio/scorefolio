@@ -13,7 +13,13 @@ import {
   BlendMode,
   LineCapStyle,
   setLineJoin,
-  LineJoinStyle
+  LineJoinStyle,
+  degrees,
+  setGraphicsState,
+  setLineWidth,
+  setStrokingColor,
+  setTextRenderingMode,
+  TextRenderingMode
 } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import {
@@ -32,6 +38,7 @@ import {
   itemCrop,
   strokePoints
 } from '../domain/geometry.mjs';
+import { richLines } from '../domain/rich-text.mjs';
 
 function ink(hex) {
   let value = hex.replace(/^#/, '');
@@ -254,17 +261,33 @@ async function paintMark(page, item, getFont, fit) {
       textColor = ink(stamp.textColor);
     }
     page.pushOperators(matrix(1, 0, 0, -1, x, baseline));
-    // 줄마다 정렬 오프셋을 주려고 한 줄씩 그린다. 줄 간격은 화면과 같은 1.25배다.
-    const lines = text.split(/\r\n|\r|\n/);
-    const offsets = alignedLineOffsets(item.align, lines.map(line => font.widthOfTextAtSize(line, size)), item.width);
-    lines.forEach((line, index) => page.drawText(line, {
-      x: offsets[index],
-      y: -index * size * 1.25,
-      font,
-      size,
-      color: textColor,
-      opacity
-    }));
+    // 줄마다 정렬 오프셋을 주려고 한 줄씩, 서식이 다른 조각은 차례로 그린다. 줄 간격은 화면과 같은 1.25배다.
+    // 굵은 글꼴 파일은 나눔고딕에만 있고, 나눔명조 굵게는 외곽선을 더해 합성한다.
+    const boldFont = item.kind === 'text' && fontName(item) === '나눔고딕' ? await getFont(HEADER_FONT) : undefined;
+    const faceOf = piece => (piece.bold && boldFont) || font;
+    const lines = richLines(text, item.kind === 'text' ? item.formats : undefined);
+    const offsets = alignedLineOffsets(item.align, lines.map(({ pieces }) =>
+      pieces.reduce((sum, piece) => sum + faceOf(piece).widthOfTextAtSize(piece.text, size), 0)), item.width);
+    let outline;
+    lines.forEach(({ pieces }, index) => {
+      let x = offsets[index];
+      for (const piece of pieces) {
+        const face = faceOf(piece);
+        const synthetic = piece.bold && !boldFont;
+        if (synthetic) {
+          outline ??= page.node.newExtGState('GS', page.doc.context.obj({ Type: 'ExtGState', CA: opacity }));
+          page.pushOperators(pushGraphicsState(), setGraphicsState(outline), setLineJoin(LineJoinStyle.Round),
+            setTextRenderingMode(TextRenderingMode.FillAndOutline), setLineWidth(size * 0.03), setStrokingColor(textColor));
+        }
+        page.drawText(piece.text, {
+          x, y: -index * size * 1.25, font: face, size, color: textColor, opacity,
+          // 기울임 글꼴이 없어 가로 기울기 0.25(약 14도)로 합성한다.
+          ...(piece.italic && { xSkew: degrees(Math.atan(0.25) * 180 / Math.PI) })
+        });
+        if (synthetic) page.pushOperators(popGraphicsState());
+        x += face.widthOfTextAtSize(piece.text, size);
+      }
+    });
     return;
   }
   const blendMode = item.kind === 'highlight' ? BlendMode.Multiply : undefined;

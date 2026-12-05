@@ -1,5 +1,6 @@
 import { A4, inversePoint, itemMatrix, markingScale, markStyle, partStampLayout, sourceCrop, strokePoints, transformPoint } from './geometry.mjs';
 import {defaultPlacement} from './document.mjs';
+import {richLines} from './rich-text.mjs';
 
 export { markingScale } from './geometry.mjs';
 
@@ -229,9 +230,10 @@ function extendMoveBounds(bounds,item,parent,measureText) {
     const {size}=markStyle(item);
     const text=String(item.text ?? '');
     if (!text.trim()) include(item.x,item.y);
-    for (const [index,line] of text.split(/\r?\n/).entries()) {
+    for (const [index,{start,pieces}] of richLines(text).entries()) {
+      const line=pieces.map(piece=>piece.text).join('');
       if (!line.trim()) continue;
-      const metrics=measureText?.(item,line);
+      const metrics=measureText?.(item,line,start);
       if (!metrics) return false;
       includeText(item.x,item.y+size+index*size*1.25,metrics);
     }
@@ -497,7 +499,7 @@ export function marqueeSelection(items,rect,measureText) {
 // 크기는 글자 크기(fontSize)와 선 굵기(strokeWidth)를 나눠, 글자와 선을 함께 골랐을 때 한 값으로 바꾸지 않는다.
 const STROKE_PROPERTIES=['color','opacity','strokeWidth'];
 export const MARK_PROPERTIES=Object.freeze({
-  text:['color','opacity','fontSize','font','align'],
+  text:['color','opacity','fontSize','font','align','bold','italic'],
   part:['color','opacity','fontSize','partText','notation','stampStyle'],
   pen:STROKE_PROPERTIES,highlight:STROKE_PROPERTIES,line:STROKE_PROPERTIES,
   mask:['color','opacity'],

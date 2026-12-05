@@ -4,7 +4,7 @@ import { inversePoint, scoreMatrix, transformPoint } from '../domain/geometry.mj
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument, degrees, rgb } from 'pdf-lib';
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createCanvas } from '@napi-rs/canvas';
 
 const score = {
@@ -605,6 +605,50 @@ test('PDF는 CRLF로 나뉜 텍스트도 화면처럼 줄을 나누고 정렬한
     const found = (await (await pdf.getPage(1)).getTextContent()).items.filter(i => i.str.trim());
     const [long, short] = ['가나다라마', '가'].map(s => found.find(i => i.str === s));
     assert.ok(long && short, '두 줄이 따로 그려진다');
+    assert.ok(Math.abs(long.transform[4] + long.width - short.transform[4] - short.width) < 0.5, '두 줄의 오른쪽 끝이 같다');
+  } finally { await pdf.loadingTask.destroy(); }
+});
+test('PDF는 굵은 조각을 굵은 글꼴로, 기울임 조각을 기울기 행렬로 그린다', async () => {
+  const items = [
+    { kind: 'text', x: 60, y: 100, text: 'BbCcDd', size: 20, formats: [{ from: 0, to: 2, bold: true }, { from: 2, to: 4, italic: true }, { from: 4, to: 6, bold: true }] },
+    { kind: 'text', x: 60, y: 200, text: 'Zz', size: 20 }
+  ];
+  const { bytes } = await exportPdf([{ items }], async () => null);
+  const pdf = await getDocument({ data: bytes }).promise;
+  try {
+    const found = (await (await pdf.getPage(1)).getTextContent()).items.filter(i => i.str.trim());
+    const [bold, italic, bold2, plain] = ['Bb', 'Cc', 'Dd', 'Zz'].map(s => found.find(i => i.str === s));
+    assert.ok(bold && italic && bold2 && plain, '조각마다 따로 그려진다');
+    assert.equal(bold.fontName, bold2.fontName);
+    assert.notEqual(bold.fontName, plain.fontName, '굵은 조각은 굵은 글꼴 파일을 쓴다');
+    assert.equal(italic.fontName, plain.fontName, '기울임만 있는 조각은 같은 글꼴이다');
+    const slant = i => i.transform[1] / i.transform[0];
+    assert.ok(Math.abs(Math.abs(slant(italic)) - 0.25) < 0.01, '기울기 0.25 행렬로 그린다');
+    assert.ok(Math.abs(slant(plain)) < 1e-6 && Math.abs(slant(bold)) < 1e-6, '기울임이 아닌 조각은 기울지 않는다');
+    assert.ok(Math.abs(bold2.transform[4] - italic.transform[4] - italic.width) < 1, '조각이 이어서 놓인다');
+  } finally { await pdf.loadingTask.destroy(); }
+});
+test('PDF는 굵은 글꼴이 없는 나눔명조 굵게를 채우기와 외곽선으로 합성한다', async () => {
+  const modes = async items => {
+    const { bytes } = await exportPdf([{ items }], async () => null);
+    const pdf = await getDocument({ data: bytes }).promise;
+    try {
+      const { fnArray, argsArray } = await (await pdf.getPage(1)).getOperatorList();
+      return argsArray.filter((_, i) => fnArray[i] === OPS.setTextRenderingMode).map(args => args[0]);
+    } finally { await pdf.loadingTask.destroy(); }
+  };
+  const base = { kind: 'text', x: 60, y: 100, text: 'Bold', size: 20, font: '나눔명조' };
+  assert.deepEqual(await modes([base]), []);
+  assert.deepEqual(await modes([{ ...base, formats: [{ from: 0, to: 2, bold: true }] }]), [2]);
+  assert.deepEqual(await modes([{ ...base, font: '나눔고딕', formats: [{ from: 0, to: 2, bold: true }] }]), [], '나눔고딕은 합성하지 않는다');
+});
+test('PDF는 서식 있는 줄도 조각 너비의 합으로 정렬한다', async () => {
+  const items = [{ kind: 'text', x: 100, y: 100, text: '가나다라마\n가', size: 20, align: 'right', formats: [{ from: 0, to: 5, bold: true }] }];
+  const { bytes } = await exportPdf([{ items }], async () => null);
+  const pdf = await getDocument({ data: bytes }).promise;
+  try {
+    const found = (await (await pdf.getPage(1)).getTextContent()).items.filter(i => i.str.trim());
+    const [long, short] = ['가나다라마', '가'].map(s => found.find(i => i.str === s));
     assert.ok(Math.abs(long.transform[4] + long.width - short.transform[4] - short.width) < 0.5, '두 줄의 오른쪽 끝이 같다');
   } finally { await pdf.loadingTask.destroy(); }
 });

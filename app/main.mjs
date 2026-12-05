@@ -72,7 +72,7 @@ async function start() {
   protocol.handle('scorefolio',req=>{
     const url=new URL(req.url);
     const rel=decodeURIComponent(url.pathname).slice(1);
-    if(url.host!=='local' || rel.includes('..') || rel.includes('\\') || !/^(ui\/|assets\/|domain\/(chords|document|store-document|geometry|editor|page-sequence|asset-mime|library-metadata)\.mjs$|node_modules\/pdfjs-dist\/)/.test(rel)) return new Response(null,{status:403});
+    if(url.host!=='local' || rel.includes('..') || rel.includes('\\') || !/^(ui\/|assets\/|domain\/(chords|document|store-document|geometry|editor|page-sequence|asset-mime|library-metadata|rich-text)\.mjs$|node_modules\/pdfjs-dist\/)/.test(rel)) return new Response(null,{status:403});
     return net.fetch(pathToFileURL(path.join(root,rel)).href);
   });
   for(const name of ['list','service','firstPage','saveLibrary','importLibrary','saveService','deleteService','moveServiceToFolder','renameService','saveDraft','discardDraft','loadDraft','listFolders','createFolder','renameFolder','deleteFolder','asset','saveArrangement','saveVersion','updateSong','updateArrangement','holdAsset','cancelImport','purgeTrash','emptyTrash','duplicateArrangement','restoreVersion','version']) protect(name,(...args)=>store[name](...args));

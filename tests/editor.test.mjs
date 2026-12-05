@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { liftIntoPage, canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, moveItem, pagePoint, pasteItems, prepareSelectionMove, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, sharedProperties, stampPoints, switchParent } from '../domain/editor.mjs';
+import { itemBounds, liftIntoPage, canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, moveItem, pagePoint, pasteItems, prepareSelectionMove, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, sharedProperties, stampPoints, switchParent } from '../domain/editor.mjs';
 import { inversePoint, itemCrop, itemMatrix, markingScale, scoreMatrix, strokePoints, toScoreSpace, transformPoint } from '../domain/geometry.mjs';
 
 const score={id:'score',kind:'score',nativeWidth:120,nativeHeight:100,x:30,y:20,w:100,h:80,angle:90,crop:{x:10,y:20,w:100,h:80}};
@@ -672,7 +672,7 @@ test('stampPoints는 클릭만 한 기호를 클릭점 가운데에 놓고 끌�
 
 test('sharedProperties는 고른 마킹 모두에 있는 속성 키만 돌려준다',()=>{
   const keys=kinds=>[...sharedProperties(kinds.map(kind=>({kind})))].sort();
-  assert.deepEqual(keys(['text','text']),['align','color','font','fontSize','opacity']);
+  assert.deepEqual(keys(['text','text']),['align','bold','color','font','fontSize','italic','opacity']);
   assert.deepEqual(keys(['text','part']),['color','fontSize','opacity']);
   // 글자 크기와 선 굵기는 다른 속성이라 함께 고르면 크기를 편집하지 않는다.
   assert.deepEqual(keys(['text','pen']),['color','opacity']);
@@ -680,4 +680,11 @@ test('sharedProperties는 고른 마킹 모두에 있는 속성 키만 돌려준
   assert.deepEqual(keys(['pen','highlight','line']),['color','opacity','strokeWidth']);
   assert.deepEqual(keys(['mask','text']),['color','opacity']);
   assert.deepEqual(keys([]),[]);
+});
+
+test('텍스트 경계 측정은 줄마다 줄 시작 위치를 함께 받는다',()=>{
+  const calls=[];
+  const item={id:'t',kind:'text',x:10,y:10,size:10,text:'ab\n\ncd',formats:[{from:4,to:6,bold:true}]};
+  itemBounds(item,undefined,(target,line,start)=>{calls.push([line,start]);return measureText();});
+  assert.deepEqual(calls,[['ab',0],['cd',4]],'빈 줄은 재지 않고 둘째 줄은 글자 위치 4에서 시작한다');
 });

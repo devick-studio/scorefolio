@@ -678,6 +678,20 @@ test('텍스트 마킹의 글자 정렬은 left·center·right만 허용한다',
   assert.throws(()=>checkDocument(withText('justify')),{message});
 });
 
+test('텍스트 마킹의 formats는 정렬된 비겹침 범위일 때만 허용한다',()=>{
+  const message='마킹의 종류, 좌표 또는 스타일을 확인해 주세요.';
+  const withFormats=(formats,text='가사 한줄')=>{
+    const doc=scoreSpaceDocument();
+    doc.pages[0].items.push({id:'text',kind:'text',x:0,y:0,text,formats});
+    return doc;
+  };
+  for(const ok of [undefined,[],[{from:0,to:2,bold:true}],[{from:0,to:2,bold:true},{from:2,to:5,italic:true,bold:true}],[{from:0,to:5}]])
+    assert.doesNotThrow(()=>checkDocument(withFormats(ok)));
+  for(const bad of ['bold',{},[null],[{from:0,to:0,bold:true}],[{from:-1,to:2,bold:true}],[{from:0,to:6,bold:true}],[{from:1.5,to:3,bold:true}],
+    [{from:2,to:4,bold:true},{from:0,to:1,bold:true}],[{from:0,to:3,bold:true},{from:2,to:4,bold:true}],[{from:0,to:2,bold:'yes'}],[{from:0,to:2,italic:false}]])
+    assert.throws(()=>checkDocument(withFormats(bad)),{message},JSON.stringify(bad));
+});
+
 test('sortFilesByName은 파일 이름을 숫자 크기 순으로 정렬하고 원래 배열은 두지 않는다',()=>{
   const files=[{name:'곡 10.pdf'},{name:'곡 2.pdf'},{name:'곡 1.png'}];
   assert.deepEqual(document.sortFilesByName(files).map(file=>file.name),['곡 1.png','곡 2.pdf','곡 10.pdf']);
