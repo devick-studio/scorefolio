@@ -1,7 +1,8 @@
 import {newService,defaultServiceTitle,titleHasDate,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,combinedSourcePages,sortFilesByName,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,applyBookHeader,pageHeaderSettings,setBookHeader,setPageHeader,setHeaderCustom,headerState,restoreHeaderState} from '../domain/document.mjs';
 import {documentAssets} from '../domain/store-document.mjs';
-import {DEFAULT_HEADER_LAYOUT,alignHeaderLayout,bookPageLayout} from '../domain/geometry.mjs';
-import {pageHeaderBox,pagePlacementArea,prepareHeaderFont,renderPage} from './scene.mjs';
+import {DEFAULT_HEADER_LAYOUT,alignHeaderLayout,bookPageLayout,clampHeaderLayout} from '../domain/geometry.mjs';
+import {measureMarkText,pageHeaderBox,pagePlacementArea,prepareHeaderFont,renderPage} from './scene.mjs';
+import {liftIntoPage} from '../domain/editor.mjs';
 import {alignCommands,mountEditor} from './editor.mjs';
 import {editorIcon} from './editor-icons.mjs';
 import {enableArrowInput} from './arrow-input.mjs';
@@ -943,6 +944,15 @@ function appendBookMargin(host) {
     editor.flush();
     const previous=pageHeight();
     doc.marginMm=value;
+    const next=pageHeight();
+    // 여백을 줄여 페이지가 짧아지면 아래로 넘친 내용과 송폼·키 블록을 새 페이지 안으로 올린다.
+    if(next<previous){
+      if(doc.header)doc.header.layout=clampHeaderLayout(doc.header.layout,next);
+      for(const page of doc.pages){
+        if(page.headerLayout)page.headerLayout=clampHeaderLayout(page.headerLayout,next);
+        page.items=liftIntoPage(page.items,next,measureMarkText);
+      }
+    }
     for(const page of doc.pages)if(page.kind!=='cover')fitScore(page,previous);
     changed();closeDialog();drawService();
   })));

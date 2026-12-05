@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, moveItem, pagePoint, pasteItems, prepareSelectionMove, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, sharedProperties, stampPoints, switchParent } from '../domain/editor.mjs';
+import { liftIntoPage, canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, moveItem, pagePoint, pasteItems, prepareSelectionMove, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, sharedProperties, stampPoints, switchParent } from '../domain/editor.mjs';
 import { inversePoint, itemCrop, itemMatrix, markingScale, scoreMatrix, strokePoints, toScoreSpace, transformPoint } from '../domain/geometry.mjs';
 
 const score={id:'score',kind:'score',nativeWidth:120,nativeHeight:100,x:30,y:20,w:100,h:80,angle:90,crop:{x:10,y:20,w:100,h:80}};
@@ -181,6 +181,20 @@ test('이동을 준비한 뒤 선택을 바꿔도 계산한 경계와 이동 대
   const [moved,unchanged]=movement.apply({x:-200,y:0});
   near(moved,{x:0,y:200});
   assert.equal(unchanged,other);
+});
+
+test('페이지 높이가 줄면 아래로 넘친 내용을 위쪽 여유만큼 함께 올린다',()=>{
+  const low={id:'low',kind:'mask',x:20,y:860,w:20,h:30};
+  const high={id:'high',kind:'mask',x:80,y:100,w:20,h:30};
+  const child={id:'child',kind:'mask',parentId:'s',x:5,y:5,w:5,h:5};
+  const [a,b]=liftIntoPage([low,high],841.89);
+  near(a,{x:20,y:841.89-30});
+  near(b,{x:80,y:100-(890-841.89)});
+  const fits=[high];
+  assert.equal(liftIntoPage(fits,841.89),fits,'넘치지 않으면 그대로 둔다');
+  const [top]=liftIntoPage([{...low,y:10,h:900}],841.89);
+  near(top,{x:20,y:0});
+  assert.equal(liftIntoPage([high,child],841.89)[1],child);
 });
 
 test('여백으로 늘어난 페이지 높이까지 이동하고 그 경계에서 멈춘다',()=>{

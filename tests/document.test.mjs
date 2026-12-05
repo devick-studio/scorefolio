@@ -444,6 +444,20 @@ test('여백으로 늘어난 논리 높이를 송폼 배치·악보 기본 배�
   assert.ok(Math.abs(items[0].y+items[0].h-height)<1e-9,'아래 끝까지 붙여 넣을 수 있다');
 });
 
+test('여백 악보집에서 A4 아래로 넘친 곡 페이지는 버전으로 꺼낼 때 위로 올린다',()=>{
+  const doc={...newService(),marginMm:30},entry=createEntry('곡','asset');
+  doc.entries.push(entry);
+  const [page]=sourcePages(entry,[{width:600,height:848}]);
+  Object.assign(page.items[0],{y:200,h:700});
+  page.items.push({id:'note',kind:'text',parentId:null,x:40,y:120,text:'메모',size:16});
+  doc.pages.push(page);
+  const [extracted]=extractPages(doc,entry.id);
+  const lift=900-841.89;
+  assert.ok(Math.abs(extracted.items[0].y-(200-lift))<1e-9);
+  assert.ok(Math.abs(extracted.items[1].y-(120-lift))<1e-9);
+  assert.equal(page.items[0].y,200,'악보집 페이지는 바꾸지 않는다');
+});
+
 test('곡 페이지가 붙인 버전 그대로인지 비교해 마킹·송폼 수정을 찾는다',()=>{
   const doc=newService();
   const asset='asset-a',entry=createEntry('비교 곡',asset);

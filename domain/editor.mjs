@@ -356,6 +356,21 @@ export function editorHistory() {
   };
 }
 
+// 페이지 높이가 줄었을 때(여백 축소) 아래로 넘친 내용을 위쪽 여유만큼 함께 올린다.
+// 악보에 연결된 마킹은 악보 좌표라 악보를 따라간다. 잴 수 없는 객체(글꼴 준비 전)는 경계 계산에서 뺀다.
+export function liftIntoPage(items,pageHeight,measureText) {
+  const byId=new Map(items.map(item=>[item.id,item]));
+  let top=Infinity,bottom=-Infinity;
+  for (const item of items) {
+    const b=itemBounds(item,byId.get(item.parentId),measureText);
+    if (!b) continue;
+    top=Math.min(top,b.top);bottom=Math.max(bottom,b.bottom);
+  }
+  const dy=Math.min(bottom-pageHeight,top);
+  if (!(dy>0)) return items;
+  return items.map(item=>item.parentId?item:moveItem(item,undefined,{x:0,y:0},{x:0,y:-dy}));
+}
+
 // 보이는 모양의 페이지 좌표 경계다. 글꼴이 준비되지 않아 측정할 수 없으면 undefined다.
 export function itemBounds(item,parent,measureText) {
   const bounds={left:Infinity,top:Infinity,right:-Infinity,bottom:-Infinity};

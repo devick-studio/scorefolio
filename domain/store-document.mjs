@@ -118,6 +118,27 @@ export function documentAssets(doc,extra) {
   return ids;
 }
 
+// 여백 악보집은 논리 페이지가 A4보다 길다. 곡 버전(여백 없는 A4)으로 꺼낼 때 A4 아래로 넘친 만큼 위쪽 여유 안에서 올린다.
+// 경계는 악보로만 잰다. 악보에 연결된 마킹은 악보 좌표라 함께 따라오고, 페이지에 놓인 객체는 같은 만큼 옮긴다.
+function liftScores(page) {
+  const bounds = page.items.filter(item => item.kind === 'score').map(scoreBounds);
+  if (!bounds.length) return page;
+  const dy = Math.min(Math.max(...bounds.map(b => b.bottom)) - A4.height, Math.min(...bounds.map(b => b.top)));
+  if (!(dy > 0)) return page;
+  const items = page.items.map(item => {
+    if (item.parentId) return item;
+    if (item.points) return { ...item, points: item.points.map(([x, y, ...rest]) => [x, y - dy, ...rest]) };
+    if (item.anchor) return { ...item, anchor: { ...item.anchor, y: item.anchor.y - dy } };
+    return { ...item, y: item.y - dy };
+  });
+  return { ...page, items };
+}
+function scoreBounds(item) {
+  const theta=(item.angle||0)*Math.PI/180, c=Math.abs(Math.cos(theta)), s=Math.abs(Math.sin(theta));
+  const cx=item.x+item.w/2,cy=item.y+item.h/2,rx=(c*item.w+s*item.h)/2,ry=(s*item.w+c*item.h)/2;
+  return {left:cx-rx,right:cx+rx,top:cy-ry,bottom:cy+ry};
+}
+
 export function extractPages(doc, entryId) {
   const pages = [];
   for (const page of doc.pages) {
@@ -130,19 +151,13 @@ export function extractPages(doc, entryId) {
     }
     if (scores.length === selected.size && !page.shared) {
       // 예외 표시는 악보집 맥락이라 버전에 저장하지 않는다.
-      if (Object.hasOwn(page, 'headerCustom')) {
-        const { headerCustom, ...rest } = page;
-        pages.push(rest);
-      } else pages.push(page);
+      const { headerCustom, ...rest } = page;
+      pages.push(liftScores(Object.hasOwn(page, 'headerCustom') ? rest : page));
     } else {
       // 메들리의 공통 지시와 페이지에 직접 놓은 객체는 예배에 속한다.
       const items=structuredClone(page.items.filter(item=>selected.has(item.id)||selected.has(item.parentId)));
       const group=items.filter(item=>item.kind==='score');
-      const bounds=group.map(item=>{
-        const theta=(item.angle||0)*Math.PI/180, c=Math.abs(Math.cos(theta)), s=Math.abs(Math.sin(theta));
-        const cx=item.x+item.w/2,cy=item.y+item.h/2,rx=(c*item.w+s*item.h)/2,ry=(s*item.w+c*item.h)/2;
-        return {left:cx-rx,right:cx+rx,top:cy-ry,bottom:cy+ry};
-      });
+      const bounds=group.map(scoreBounds);
       const dx=(A4.width-Math.min(...bounds.map(b=>b.left))-Math.max(...bounds.map(b=>b.right)))/2;
       const dy=(A4.height-Math.min(...bounds.map(b=>b.top))-Math.max(...bounds.map(b=>b.bottom)))/2;
       for(const item of group){item.x+=dx;item.y+=dy;}
