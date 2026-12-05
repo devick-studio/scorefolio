@@ -571,7 +571,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         .map(([key,p])=>[key,pagePoint(parent,p,item)]);
     }
     const className='score-editor__outline'+(preview?' score-editor__outline--preview':'');
-    rootNode.append(svg('polygon',{class:className,points:corners.map(([,p])=>p.x+','+p.y).join(' ')}));
+    rootNode.append(svg('polygon',{class:className,'data-outline':item.id,points:corners.map(([,p])=>p.x+','+p.y).join(' ')}));
     if (handles) {
       for (const [key,point] of resizeHandles(item)) {
         const p=pagePoint(parent,point,item);
@@ -1190,6 +1190,12 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     redrawOverlay();
   }
 
+  function insideSelected(p) {
+    const point=new DOMPoint(p.x,p.y);
+    return [...selectedIds].map(itemById).find(item=>item && item.kind!=='score' &&
+      overlay.querySelector(`[data-outline="${item.id}"]`)?.isPointInFill(point));
+  }
+
   function startDrag(event) {
     if (drag) {
       event.preventDefault();
@@ -1226,6 +1232,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const p=getPoint(event);
     const item=hit(event.target);
     const handle=event.target.dataset.handle;
+    let inside;
     viewport.focus({preventScroll:true});
     if (mode==='erase') {
       if (item && item.kind!=='score') deleteItems(new Set([item.id]));
@@ -1243,6 +1250,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         const exact=pagePoint(owner(obj),resizeHandles(obj).find(([key])=>key===handle)[1],obj);
         const type=obj.kind==='score' && event.shiftKey?'crop-handle':'resize';
         drag={type,item:obj,handle,from:p,offset:{x:exact.x-p.x,y:exact.y-p.y},width:obj.kind==='text'?textLayout(obj)?.content.width:undefined};
+      } else if ((!item || (item.kind==='score' && !selectedIds.has(item.id))) && (inside=insideSelected(p))) {
+        // 선택한 마킹의 윤곽 안이지만 글자·도형이 아닌 곳은 대상이 작업대나 뒤의 악보라, 그대로 두면 범위 선택이 된다. 선택을 옮긴다.
+        drag={type:'move',item:inside,from:p,clientX:event.clientX,clientY:event.clientY};
       } else if (!item || (item.kind==='score' && !selectedIds.has(item.id))) {
         // 선택되지 않은 악보는 클릭해 선택한 뒤 끌어야 옮겨지고, 바로 끌면 범위 선택이 된다.
         drag={type:'marquee',from:p,click:item,base:new Set()};

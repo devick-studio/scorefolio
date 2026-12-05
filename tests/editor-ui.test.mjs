@@ -2662,6 +2662,30 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       const pasted=(await current()).items.slice(2);
       assert.deepEqual(pasted.map(item=>[item.boxFill,item.boxStroke]),[['#1d4ed8','#111111'],['#fff000',undefined]],'복사해도 상자 속성이 유지된다');
     });
+    await t.test('선택한 텍스트의 윤곽 안 글자가 없는 곳을 눌러 끌어도 범위 선택이 아니라 이동한다',async()=>{
+      // 윤곽 안인데 글자가 아닌 곳을 누르면 대상이 작업대(paper)가 되어 범위 선택이 시작되던 결함의 회귀 검사다. 악보 위와 빈 곳 모두 확인한다.
+      const note={id:'wide',kind:'text',text:'너비',x:150,y:620,size:16,width:200,parentId:null};
+      const overScore={id:'over',kind:'text',text:'악보 위',x:150,y:300,size:16,width:200,parentId:null};
+      await show({id:'inside-outline',form:'',key:'',items:[initial.items[0],note,overScore]});
+      for (const [id,y] of [['wide',620],['over',300]]) {
+        const node=canvas.locator(`[data-id="${id}"]`);
+        await node.waitFor();
+        await node.locator('text').click();
+        const outline=await win.locator('.score-editor__overlay .score-editor__outline').boundingBox();
+        const glyph=await node.locator('text').boundingBox();
+        assert.ok(outline.x+outline.width>glyph.x+glyph.width+40,'윤곽이 글자보다 넓다');
+        const press={x:outline.x+outline.width-20,y:outline.y+outline.height/2};
+        await win.mouse.move(press.x,press.y); await win.mouse.down();
+        await win.mouse.move(press.x+30,press.y+20,{steps:6});
+        assert.equal(await win.locator('.score-editor__marquee').count(),0,id+': 범위 선택이 시작되지 않는다');
+        await win.mouse.up();
+        const moved=(await current()).items.find(item=>item.id===id);
+        assert.ok(moved.x>150+5 && moved.y>y+3,id+': '+JSON.stringify(moved));
+        await button('실행 취소').click();
+        await click(300,780);
+      }
+    });
+
     assert.deepEqual(errors,[]);
   } finally {
     await app?.close();
