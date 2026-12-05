@@ -2,9 +2,9 @@ import {
   alignItems, canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, localPoint, pagePoint, pasteItems, prepareSelectionMove,
   limitResize, marqueeSelection, resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent,
 } from '../domain/editor.mjs';
-import { A4, fontName, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, toScoreSpace, validPartText } from '../domain/geometry.mjs';
+import { A4, MIN_HEADER_WIDTH, clampHeaderLayout, fontName, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, toScoreSpace, validPartText } from '../domain/geometry.mjs';
 import { pageAfterEditingItems } from '../domain/document.mjs';
-import { measureMarkText, pagePlacementArea, renderPage } from './scene.mjs';
+import { measureMarkText, pageHeaderBox, pagePlacementArea, renderPage } from './scene.mjs';
 import { editorIcon } from './editor-icons.mjs';
 import { enableArrowInput } from './arrow-input.mjs';
 import { createColorPalette } from './color-palette.mjs';
@@ -164,7 +164,8 @@ function buildEditor(host) {
   return {root,paper,content,art,overlay,marginGuide};
 }
 
-export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,revealOptions,activateOptions,viewHost,onDraftPage=()=>{},onStatus=()=>{}}) {
+export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,revealOptions,activateOptions,viewHost,onDraftPage=()=>{},onStatus=()=>{},
+  onHeaderEdit,onHeaderLayout,onHeaderExit,onHeaderHistory}) {
   const {root,paper,content,art,overlay,marginGuide}=buildEditor(host);
   const viewport=root.querySelector('.score-editor__viewport');
   const stage=paper.parentElement;
@@ -233,6 +234,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   let proportional=true;
   let destroyed=false;
   let alignCount=0;
+  // 송폼·키 편집 모드: 악보와 마킹은 잠그고 블록만 옮기거나 폭을 바꾼다(문서 기록은 셸이 한다).
+  let headerMode=false;
 
   function itemById(id) { return page?.items.find(item=>item.id===id); }
   function selected() { return selectedIds.size===1?itemById(selectedIds.values().next().value):undefined; }
@@ -273,18 +276,18 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const kind=mark?.kind ?? (multi?marks[0].kind:mode);
     for (const key of [...directTools,'pan']) {
       const button=tools[key];
-      button.disabled=!page;
+      button.disabled=!page || (headerMode && key!=='pan');
       button.setAttribute('aria-pressed',String(key===mode || (mode==='crop' && key==='select')));
     }
     syncPanCursor();
-    symbolButton.disabled=!page;
+    symbolButton.disabled=!page || headerMode;
     symbolButton.setAttribute('aria-pressed',String(symbolTools.includes(mode)));
     for (const key of symbolTools) tools[key].setAttribute('aria-checked',String(key===symbolTool));
     for (const button of [actions.minus,actions.plus,actions.fit]) button.disabled=!page;
-    actions.undo.disabled=!history.canUndo || !page;
-    actions.redo.disabled=!history.canRedo || !page;
+    actions.undo.disabled=!page || (!headerMode && !history.canUndo);
+    actions.redo.disabled=!page || (!headerMode && !history.canRedo);
     actions.copy.disabled=actions.delete.disabled=!selectedIds.size;
-    actions.paste.disabled=!page || !clipboard;
+    actions.paste.disabled=!page || !clipboard || headerMode;
     actions.crop.setAttribute('aria-pressed',String(mode==='crop'));
     scoreOptions.hidden=!editingScore;
     partOptions.hidden=kind!=='part' || multi;
@@ -411,6 +414,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       }
       return;
     }
+    if (headerMode) {
+      drawHeaderBox();
+      return;
+    }
     if (drag?.rect) {
       const {left,top,right,bottom}=drag.rect;
       for (const id of new Set([...drag.base,...drag.hits])) {
@@ -450,6 +457,43 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       const item=itemById(id);
       if (item) outline(overlay,item,false,selectedIds.size===1 && mode==='select' && (item.kind==='score' || item.kind==='mask'));
     }
+  }
+
+  function headerInside(point,box=pageHeaderBox(page)) {
+    return point.x>=box.x && point.x<=box.x+box.w && point.y>=box.y && point.y<=box.y+box.h;
+  }
+
+  function drawHeaderBox() {
+    if (!page) return;
+    const box=pageHeaderBox(page);
+    const {x,y,w}=drag?.header ?? box;
+    overlay.append(svg('rect',{class:'score-editor__header-box',x,y,width:w,height:box.h}));
+    for (const [key,edge] of [['w',x],['e',x+w]]) {
+      overlay.append(svg('rect',{class:'score-editor__header-handle','data-header-handle':key,
+        x:edge-3/zoom,y:y+box.h/2-9/zoom,width:6/zoom,height:18/zoom}));
+    }
+  }
+
+  function headerDragLayout({type,handle,from,start},p) {
+    const dx=p.x-from.x,dy=p.y-from.y;
+    if (type==='header-move') return clampHeaderLayout({...start,x:start.x+dx,y:start.y+dy});
+    if (handle==='e') return clampHeaderLayout({...start,w:start.w+dx});
+    const right=start.x+start.w,x=Math.max(0,Math.min(start.x+dx,right-MIN_HEADER_WIDTH));
+    return clampHeaderLayout({x,y:start.y,w:right-x});
+  }
+
+  function headerKey(event) {
+    const key=event.key.toLowerCase();
+    const steps={arrowleft:[-1,0],arrowright:[1,0],arrowup:[0,-1],arrowdown:[0,1]};
+    if (event.ctrlKey && key==='z') onHeaderHistory?.(event.shiftKey?'redo':'undo');
+    else if (event.ctrlKey && key==='y') onHeaderHistory?.('redo');
+    else if (key==='escape') onHeaderExit?.();
+    else if (steps[key] && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      const [dx,dy]=steps[key].map(value=>value*(event.shiftKey?10:1));
+      const {x,y,w}=pageHeaderBox(page);
+      onHeaderLayout?.(clampHeaderLayout({x:x+dx,y:y+dy,w}));
+    } else return;
+    event.preventDefault();
   }
 
   function repaint() {
@@ -800,6 +844,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   }
 
   function goHistory(direction) {
+    if (headerMode) {
+      onHeaderHistory?.(direction);
+      return;
+    }
     finishText();
     cancelDrag();
     nudge=null;
@@ -895,6 +943,17 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     // 여백 영역은 선택 도구의 범위 선택만 시작할 수 있다.
     if(event.target===paper && content.style.transform && mode!=='select')return;
     if (!page || event.button!==0 || mode==='pan' || pan || event.target.closest('.score-editor__input')) return;
+    if (headerMode) {
+      const p=getPoint(event),box=pageHeaderBox(page);
+      const handle=event.target.dataset?.headerHandle;
+      viewport.focus({preventScroll:true});
+      if (handle || headerInside(p,box)) {
+        drag={type:handle?'header-resize':'header-move',handle,from:p,start:{x:box.x,y:box.y,w:box.w},pointerId:event.pointerId};
+        paper.setPointerCapture(event.pointerId);
+      }
+      event.preventDefault();
+      return;
+    }
     if (typing) {
       finishText();
       // 입력을 확정한 뒤 클릭한 다른 객체가 있으면 그 객체를 선택한다.
@@ -967,6 +1026,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   }
 
   function updateDragPreview(p,straight) {
+    if (drag.type==='header-move' || drag.type==='header-resize') {
+      drag.header=headerDragLayout(drag,p);
+      redrawOverlay();
+      return;
+    }
     const {type,from,item}=drag;
     drag.to=p;
     const parent=owner(item);
@@ -1040,6 +1104,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const marquee=drag;
     const {type,preview,from,item,moveTo,movePlan}=drag;
     cancelDrag();
+    if (type==='header-move' || type==='header-resize') {
+      const {header,start}=marquee;
+      if (header && (header.x!==start.x || header.y!==start.y || header.w!==start.w)) onHeaderLayout?.(header);
+      return;
+    }
     if (type==='marquee') {
       if (marquee.hits) selectedIds=new Set([...marquee.base,...marquee.hits]);
       else if (!event || (Object.hasOwn(marquee,'toggle') && !marquee.toggle)) return;
@@ -1308,6 +1377,19 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   paper.addEventListener('lostpointercapture',cancelDrag);
   paper.addEventListener('dblclick',event=>{
     if(event.target===paper && content.style.transform)return;
+    // 송폼·키 영역을 두 번 클릭하면 편집 모드에 들어가고, 편집 중 영역 밖을 두 번 클릭하면 나간다.
+    if (page && !drag && !typing && (headerMode || (onHeaderEdit && mode==='select' && page.kind!=='cover' &&
+        (page.form || page.key) && !event.ctrlKey && !event.shiftKey))) {
+      const inside=headerInside(getPoint(event));
+      if (headerMode) {
+        if (!inside) onHeaderExit?.();
+        return;
+      }
+      if (inside) {
+        onHeaderEdit();
+        return;
+      }
+    }
     if (!page || drag || typing || mode!=='select' || spaceHeld || event.ctrlKey || event.shiftKey) return;
     // 포인터 캡처를 사용하므로 더블클릭의 이벤트 타깃 대신 화면 아래 객체를 찾는다.
     const item=hit(document.elementFromPoint(event.clientX,event.clientY));
@@ -1347,6 +1429,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       syncPanCursor();
       // 버튼의 Space 입력은 캔버스 드래그를 시작하기 전까지 기본 키보드 동작을 따른다.
       if (event.target===viewport) event.preventDefault();
+      return;
+    }
+    if (headerMode) {
+      headerKey(event);
       return;
     }
     const toolKey=/^\p{Script=Hangul}$/u.test(key)?event.code.slice(3).toLowerCase():key;
@@ -1455,7 +1541,23 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     applyItems([...page.items,...items],{onReplay});
     viewport.focus({preventScroll:true});
   }
-  return {show,flush,insertScores,fitWidth:()=>setZoom(null,undefined,'width'),setContentScale(scale){
+  function setHeaderMode(on) {
+    const next=Boolean(on && page);
+    if (next===headerMode) {
+      if (next) redrawOverlay();
+      return;
+    }
+    if (next) {
+      flush();
+      closeSymbols();
+      selectedIds.clear();
+    }
+    headerMode=next;
+    paper.toggleAttribute('data-header-mode',next);
+    syncControls();
+    redrawOverlay();
+  }
+  return {show,flush,insertScores,setHeaderMode,fitWidth:()=>setZoom(null,undefined,'width'),setContentScale(scale){
     content.style.transform=scale===1?'':`scale(${scale})`;
     marginGuide.style.display=scale===1?'none':'';
   },dropPoint:event=>paper.contains(event.target)?getPoint(event):undefined,destroy(){

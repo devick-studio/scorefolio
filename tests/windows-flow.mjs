@@ -162,16 +162,16 @@ try {
   await win.getByLabel('이 페이지 송폼').fill('A×2 → C');
   await btn('곡 전체에 적용').click();await btn('2페이지 · A×2 → C').click();
   await win.getByLabel('이 페이지 송폼').fill('C [목소리로]');
-  await btn('송폼·키 서식').click();
-  const formStyle=win.getByRole('group',{name:'송폼',exact:true});
-  const keyStyle=win.getByRole('group',{name:'표시 키',exact:true});
+  await btn('송폼·키 편집').click();
+  const formStyle=win.getByRole('group',{name:'송폼 서식',exact:true});
+  const keyStyle=win.getByRole('group',{name:'키 서식',exact:true});
   const swatches=group=>group.getByRole('group',{name:'빠른 색상',exact:true});
   assert.equal(await swatches(formStyle).count(),1,'송폼 색상을 한 번에 고를 수 있어야 합니다.');
   const formBlue=swatches(formStyle).getByRole('button',{name:'진한 파랑',exact:true});
   await formBlue.click();
   assert.equal(await formBlue.getAttribute('aria-pressed'),'true');
   const blueInk='#1e3a8a';
-  const formatDialog=win.getByRole('dialog',{name:'송폼·키 서식',exact:true});
+  const formatDialog=win.locator('.header-style-fields');
   const formSize=formStyle.getByLabel('크기 (pt)');
   await formBlue.click();
   await formSize.click();
@@ -199,16 +199,16 @@ try {
   assert.equal(await swatches(keyStyle).getByRole('button',{name:'자두색',exact:true}).count(),0);
   assert.equal(await swatches(keyStyle).getByRole('button',{name:'검정',exact:true}).getAttribute('aria-pressed'),'true');
   await formStyle.getByLabel('글꼴').selectOption('나눔명조');
+  // 악보집 공통 서식은 모든 페이지에, 이 페이지만 다르게 켠 뒤의 서식은 이 페이지에만 적용된다.
   await formStyle.getByLabel('크기 (pt)').fill('28');
+  await formStyle.getByLabel('크기 (pt)').press('Tab');
   await keyStyle.getByLabel('크기 (pt)').fill('16');
-  await win.getByLabel('이 곡의 모든 페이지에 서식 적용').check();
-  await btn('서식 적용').click();
-  await win.locator('#modal').waitFor({state:'hidden'});
-  await btn('송폼·키 서식').click();
+  await keyStyle.getByLabel('크기 (pt)').press('Tab');
+  await win.locator('#editor svg text[font-family="나눔명조"][font-size="28"]').waitFor();
+  await win.getByLabel('이 페이지만 다르게',{exact:true}).check();
   await formStyle.getByLabel('크기 (pt)').fill('30');
-  await btn('서식 적용').click();
+  await formStyle.getByLabel('크기 (pt)').press('Tab');
   await win.locator('#editor svg text[font-family="나눔명조"][font-size="30"]').waitFor();
-  await btn('송폼·키 서식').click();
   const formPlum=swatches(formStyle).getByRole('button',{name:'자두색',exact:true});
   await formPlum.click();
   if(process.env.SCOREFOLIO_QA_OUTPUT){
@@ -217,8 +217,8 @@ try {
     await win.keyboard.press('Escape');
   }
   assert.equal(await formPlum.getAttribute('aria-pressed'),'true');
-  await btn('서식 적용').click();
   await win.locator('#editor svg text[fill="#703050"]').waitFor();
+  await btn('편집 닫기').click();
   await win.evaluate(()=>{
     document.querySelector('#save').click();
     document.querySelector('#entries button').dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}));
@@ -358,9 +358,9 @@ try {
   await reopened.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(920,640));
   await win.waitForFunction(()=>innerWidth<=920);
   await inspector(win);
-  await win.getByRole('button',{name:'송폼·키 서식',exact:true}).click();
-  const form=win.getByRole('group',{name:'송폼',exact:true});
-  const key=win.getByRole('group',{name:'표시 키',exact:true});
+  await win.getByRole('button',{name:'송폼·키 편집',exact:true}).click();
+  const form=win.getByRole('group',{name:'송폼 서식',exact:true});
+  const key=win.getByRole('group',{name:'키 서식',exact:true});
   assert.equal(await form.getByRole('button',{name:'자두색',exact:true}).isVisible(),true);
   assert.equal(await form.getByRole('button',{name:'진한 빨강',exact:true}).isVisible(),true);
   assert.equal(await key.getByRole('button',{name:'자두색',exact:true}).count(),0);
@@ -381,7 +381,7 @@ try {
   await win.locator('#pages').click({button:'right'});
   await win.getByRole('menuitem',{name:'새 페이지 추가',exact:true}).click();
   await inspector(win);
-  await btn('송폼·키 서식').click();
+  await btn('송폼·키 편집').click();
   assert.equal(await form.getByRole('button',{name:'자두색',exact:true}).isVisible(),true);
   assert.equal(await form.getByRole('button',{name:'진한 빨강',exact:true}).isVisible(),true);
   assert.equal(await key.getByRole('button',{name:'자두색',exact:true}).count(),0);

@@ -1,6 +1,6 @@
-import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,applyBookHeader} from '../domain/document.mjs';
+import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,applyBookHeader,pageHeaderSettings,setBookHeader,setPageHeader,setHeaderCustom} from '../domain/document.mjs';
 import {documentAssets} from '../domain/store-document.mjs';
-import {bookPageLayout} from '../domain/geometry.mjs';
+import {DEFAULT_HEADER_LAYOUT,bookPageLayout} from '../domain/geometry.mjs';
 import {isMinorKey,keyModeMismatch,transpose} from '../domain/chords.mjs';
 import {assetMime} from '../domain/asset-mime.mjs';
 import {inspectAsset,pagePlacementArea,prepareHeaderFont,renderPage} from './scene.mjs';
@@ -9,7 +9,7 @@ import {enableArrowInput} from './arrow-input.mjs';
 import {PageSequence} from '../domain/page-sequence.mjs';
 import {mountPageList} from './page-list.mjs';
 import {mountEntryList} from './entry-list.mjs';
-import {editHeaderStyles} from './header-styles.mjs';
+import {headerStyleFields} from './header-styles.mjs';
 import {createSongbooks} from './songbooks.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
 import {arrangementsFor,createLibrary,versionName} from './library.mjs';
@@ -71,7 +71,9 @@ function pageChanged(page){
 const editor=mountEditor($('editor'),{getAsset,onStatus:status,onChange:pageChanged,
   optionsHost:$('editor-options'),viewHost:$('editor-view-controls'),
   revealOptions:()=>layout.showProperties(),activateOptions:()=>layout.showProperties('page',{open:false}),
-  onDraftPage:pageChanged,canPasteScore:id=>id==null||doc?.entries.some(entry=>entry.id===id)});
+  onDraftPage:pageChanged,canPasteScore:id=>id==null||doc?.entries.some(entry=>entry.id===id),
+  onHeaderEdit:()=>enterHeaderMode(),onHeaderExit:()=>exitHeaderMode(),onHeaderHistory:direction=>headerHistory(direction),
+  onHeaderLayout:layout=>changeHeader({...pageHeaderSettings(currentPage()),layout})});
 const session=createDocumentSession({api,editor,status,onDocument:showDocument,onSaveState:setSaveState,onBusyChange:syncSaveControls,onSaved:refresh});
 const {changed,save,canReplace,setDoc}=session;
 function setSaveState(message){
@@ -300,6 +302,91 @@ function refreshPageIdentity(){
   identity.replaceChildren(el('small',scopeName,'muted'));
   if(related.length)identity.append(el('small',(owner?'함께 수록된 곡':'수록된 곡')+' · '+related.map(entry=>entry.title).join(', '),'muted'));
 }
+// 송폼·키 편집 모드. 위치·폭·서식·예외 전환만 모드 안에서 단계별로 되돌린다(글자는 제외).
+let headerMode=false,headerDoc=null,headerUndo=[],headerRedo=[];
+const headerKeys=['headerStyles','headerLayout','headerCustom','defaultHeaderBottom','items'];
+function headerSnapshot(){
+  return structuredClone({header:doc.header,pages:doc.pages.map(page=>Object.fromEntries(
+    [['id',page.id],...headerKeys.filter(key=>Object.hasOwn(page,key)).map(key=>[key,page[key]])]))});
+}
+function rememberHeader(){
+  headerUndo.push(headerSnapshot());
+  if(headerUndo.length>50)headerUndo.shift();
+  headerRedo=[];
+}
+function restoreHeader({header,pages}){
+  if(header)doc.header=header;else delete doc.header;
+  for(const saved of pages){
+    const page=doc.pages.find(p=>p.id===saved.id);
+    if(!page)continue;
+    for(const key of headerKeys){if(Object.hasOwn(saved,key))page[key]=saved[key];else delete page[key];}
+  }
+}
+function enterHeaderMode(){
+  const p=currentPage();
+  if(!p||p.kind==='cover')return;
+  editor.flush();
+  headerMode=true;headerDoc=doc;headerUndo=[];headerRedo=[];
+  layout.showProperties('page',{open:true});
+  drawPage();
+}
+function exitHeaderMode(){
+  if(!headerMode)return;
+  headerMode=false;headerDoc=null;headerUndo=[];headerRedo=[];
+  drawPage();
+}
+// 예외 페이지는 그 페이지에만, 아니면 악보집 공통값으로 표지·예외를 뺀 모든 페이지에 기록한다.
+// 서식 입력은 패널을 다시 그리지 않아 색상표·입력의 포커스를 유지한다.
+function changeHeader(settings,{redrawPanel=true}={}){
+  editor.flush();
+  const page=currentPage();
+  if(!page||page.kind==='cover'||JSON.stringify(settings)===JSON.stringify(pageHeaderSettings(page)))return;
+  rememberHeader();
+  let pages;
+  if(page.headerCustom){setPageHeader(page,settings);pages=[page];}
+  else pages=setBookHeader(doc,page,settings);
+  for(const item of pages)fitDefaultScoreBelowHeader(item,pagePlacementArea(item));
+  changed();drawOutline();
+  if(redrawPanel)drawPage();
+  else{editor.show(currentPage(),{keepHistory:true});editor.setHeaderMode(headerMode);}
+}
+function headerHistory(direction){
+  const [from,to]=direction==='undo'?[headerUndo,headerRedo]:[headerRedo,headerUndo];
+  if(!from.length)return;
+  editor.flush();
+  to.push(headerSnapshot());
+  restoreHeader(from.pop());
+  changed();drawOutline();drawPage();
+}
+function headerControls(p){
+  const settings=pageHeaderSettings(p);
+  const notice=el('p',p.headerCustom?'이 페이지만 다르게 편집 중 · 이 페이지에만 적용됩니다.'
+    :'악보집 공통 서식 편집 중 · 표지와 예외 페이지를 뺀 모든 페이지에 적용됩니다.','muted');
+  const own=el('input');own.type='checkbox';own.checked=Boolean(p.headerCustom);
+  const ownLabel=el('label');ownLabel.append(own,' 이 페이지만 다르게');
+  own.addEventListener('change',()=>{
+    editor.flush();
+    const page=currentPage();
+    rememberHeader();
+    setHeaderCustom(doc,page,own.checked);
+    fitDefaultScoreBelowHeader(page,pagePlacementArea(page));
+    changed();drawOutline();drawPage();
+  });
+  const styles=headerStyleFields(settings.styles,next=>changeHeader({...pageHeaderSettings(currentPage()),styles:next},{redrawPanel:false}));
+  const position=(label,key)=>{
+    const f=field(label,Math.round(settings.layout[key]*10)/10,{type:'number'});
+    f.control.step='any';
+    f.control.addEventListener('change',()=>{
+      if(!Number.isFinite(f.control.valueAsNumber))return;
+      const current=pageHeaderSettings(currentPage());
+      changeHeader({...current,layout:{...current.layout,[key]:f.control.valueAsNumber}});
+    });
+    return f.wrap;
+  };
+  const reset=button('기본 위치로',()=>changeHeader({...pageHeaderSettings(currentPage()),layout:{...DEFAULT_HEADER_LAYOUT}}));
+  const close=button('편집 닫기',exitHeaderMode,'primary');
+  return {top:[notice,ownLabel],bottom:[styles,el('h4','블록 위치'),row(position('X (pt)','x'),position('Y (pt)','y'),position('폭 (pt)','w')),row(reset,close)]};
+}
 // 악보집에 들어오는 페이지에 송폼·키 공통값을 적용하고 기본 배치 악보를 다시 맞춘다.
 function admitPage(page){
   if(applyBookHeader(doc,page))fitDefaultScoreBelowHeader(page,pagePlacementArea(page));
@@ -307,6 +394,7 @@ function admitPage(page){
 function drawPage(){
   editor.setContentScale(bookPageLayout(doc.marginMm).scale);
   const p=currentPage(),bar=$('page-fields');bar.replaceChildren();
+  if(headerMode&&(headerDoc!==doc||!p||p.kind==='cover')){headerMode=false;headerDoc=null;headerUndo=[];headerRedo=[];}
   if(p?.id!==propertiesPage){
     propertiesPage=p?.id;layout.showProperties('page',{open:false});
   }
@@ -327,19 +415,7 @@ function drawPage(){
     f.control.rows=3;
     enableArrowInput(f.control);
     const k=field('표시 키',p.key,{oninput:value=>editHeader('key',value)});
-    const format=button('송폼·키 서식',()=>{
-      editor.flush();
-      const active=currentPage();
-      const sameSong=page=>pageHasEntry(page,entryId);
-      editHeaderStyles(active,Boolean(sameSong(active)),(styles,all)=>{
-        for(const page of doc.pages){
-          if(page.id!==active.id && !(all && sameSong(page)))continue;
-          page.headerStyles=structuredClone(styles);
-          fitDefaultScoreBelowHeader(page,pagePlacementArea(page));
-        }
-        changed();drawOutline();drawPage();
-      });
-    });
+    const format=p.kind==='cover'?null:button('송폼·키 편집',enterHeaderMode);
     const apply=button('곡 전체에 적용',()=>{
       editor.flush();
       const page=currentPage(),song=songOnPage(page);
@@ -351,12 +427,16 @@ function drawPage(){
     scope.append(el('p'),apply);
     const identity=el('div');identity.id='page-identity';
     const index=doc.pages.indexOf(p)+1;
-    bar.append(el('h3','페이지 · '+index),f.wrap,k.wrap,format,scope,identity);
+    if(headerMode){
+      const {top,bottom}=headerControls(p);
+      bar.append(el('h3','송폼·키 편집 · 페이지 '+index),...top,f.wrap,k.wrap,scope,...bottom,identity);
+    }else bar.append(el('h3','페이지 · '+index),f.wrap,k.wrap,...(format?[format]:[]),scope,identity);
     refreshPageIdentity();
   }else{
     bar.append(el('p','편집할 페이지를 추가하세요.','muted'));
   }
   editor.show(p??null,{keepHistory:true});
+  editor.setHeaderMode(headerMode);
 }
 // 실행 중인 명령별 진행 문구. 작업이 겹쳐도 각자의 문구와 잠금을 따로 유지한다.
 const busyTexts=new Map();

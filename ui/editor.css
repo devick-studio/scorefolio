@@ -323,6 +323,22 @@
   vector-effect: non-scaling-stroke;
 }
 .score-editor__align { flex-wrap: wrap; }
+.score-editor__paper[data-header-mode] .score-editor__art g[data-id] { opacity: .35; cursor: default; }
+.score-editor__header-box {
+  fill: color-mix(in srgb, var(--sheet-accent, var(--edit-accent)) 6%, transparent);
+  stroke: var(--sheet-accent, var(--edit-accent));
+  stroke-width: 1.2px;
+  stroke-dasharray: 5 3;
+  vector-effect: non-scaling-stroke;
+}
+.score-editor__header-handle {
+  pointer-events: all;
+  cursor: ew-resize;
+  fill: var(--sheet, white);
+  stroke: var(--sheet-accent, var(--edit-accent));
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
 .score-editor__align[hidden] { display: none; }
 .score-editor__handle {
   pointer-events: all;
