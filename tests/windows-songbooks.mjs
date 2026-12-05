@@ -215,6 +215,23 @@ try {
   await button('표지 보기').press('Enter');
   assert.equal(await button('표지 보기').getAttribute('aria-pressed'),'true');
   assert.deepEqual(await shown(),list);
+  await win.emulateMedia({forcedColors:'active'});
+  try {
+    const shadows=await win.evaluate(()=>{
+      // 강제 색 모드는 box-shadow를 none으로 덮으므로 테두리 색까지 함께 비교한다.
+      const shadow=selector=>{
+        const style=getComputedStyle(document.querySelector(selector));
+        return [style.boxShadow,style.borderTopColor,style.borderInlineStartColor].join('|');
+      };
+      return {
+        folderSelected:shadow('.book-folder-row[aria-pressed=true]'),folderPlain:shadow('.book-folder-row[aria-pressed=false]'),
+        viewSelected:shadow('.book-views button[aria-pressed=true]'),viewPlain:shadow('.book-views button[aria-pressed=false]')};
+    });
+    assert.notEqual(shadows.folderSelected,shadows.folderPlain,`강제 색 모드에서 선택한 폴더 행이 구분됩니다. ${JSON.stringify(shadows)}`);
+    assert.notEqual(shadows.viewSelected,shadows.viewPlain,`강제 색 모드에서 눌린 보기 토글이 구분됩니다. ${JSON.stringify(shadows)}`);
+  } finally {
+    await win.emulateMedia({forcedColors:'none'});
+  }
   const moreWithin=await button(updated+' 더보기').evaluate(button=>{
     const action=button.getBoundingClientRect(),item=button.closest('.book-item').getBoundingClientRect();
     return action.top>=item.top && action.bottom<=item.bottom;
