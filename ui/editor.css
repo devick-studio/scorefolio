@@ -242,7 +242,7 @@
 }
 @position-try --palette-clamped { top: auto; bottom: 8px; }
 .color-palette__grid { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 6px; padding: 2px; }
-.color-palette__grid button.color-palette__swatch { width: 100%; height: auto; aspect-ratio: 1; padding: 2px; border-radius: 6px; }
+.color-palette__grid button.color-palette__swatch { width: 100%; height: auto; min-height: 0; aspect-ratio: 1; padding: 2px; border-radius: 6px; }
 .color-palette__grid .color-palette__chip { border-radius: 4px; }
 .color-palette__footer { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
 .color-palette__color-name { margin: 0; font-size: 12px; }

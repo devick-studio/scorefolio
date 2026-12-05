@@ -215,6 +215,25 @@ try {
   await button('표지 보기').press('Enter');
   assert.equal(await button('표지 보기').getAttribute('aria-pressed'),'true');
   assert.deepEqual(await shown(),list);
+  await win.emulateMedia({forcedColors:'active'});
+  try {
+    // 강제 색 모드는 box-shadow와 배경을 덮으므로 사용자가 실제로 보는 두꺼운 테두리 색만 비교한다.
+    const marks=await win.evaluate(()=>{
+      const mark=selector=>{
+        const style=getComputedStyle(document.querySelector(selector));
+        return {width:parseFloat(style.borderInlineStartWidth),color:style.borderInlineStartColor};
+      };
+      return {
+        folderSelected:mark('.book-folder-row[aria-pressed=true]'),folderPlain:mark('.book-folder-row[aria-pressed=false]'),
+        viewSelected:mark('.book-views button[aria-pressed=true]'),viewPlain:mark('.book-views button[aria-pressed=false]')};
+    });
+    const detail=JSON.stringify(marks);
+    assert.ok(marks.folderSelected.width>0 && marks.folderSelected.color!==marks.folderPlain.color,`강제 색 모드에서 선택한 폴더 행이 구분됩니다. ${detail}`);
+    assert.ok(marks.viewSelected.width>0 && marks.viewPlain.width===marks.viewSelected.width && marks.viewSelected.color!==marks.viewPlain.color,
+      `강제 색 모드에서 눌린 보기 토글이 같은 두께의 다른 색 테두리로 구분됩니다. ${detail}`);
+  } finally {
+    await win.emulateMedia({forcedColors:'none'});
+  }
   const moreWithin=await button(updated+' 더보기').evaluate(button=>{
     const action=button.getBoundingClientRect(),item=button.closest('.book-item').getBoundingClientRect();
     return action.top>=item.top && action.bottom<=item.bottom;

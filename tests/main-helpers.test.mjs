@@ -43,6 +43,9 @@ test('friendlyFsError는 읽기 전용과 매핑하지 않은 오류 코드도 �
   const readOnly=friendlyFsError(Object.assign(new Error('EROFS: read-only file system, open'),{code:'EROFS'}));
   assert.equal(readOnly.message,'읽기 전용 위치라 쓸 수 없습니다. 다른 위치를 선택하세요.');
   assert.equal(readOnly.code,'EROFS');
+  const missing=friendlyFsError(Object.assign(new Error('ENOENT: no such file or directory, open'),{code:'ENOENT'}));
+  assert.equal(missing.message,'파일이나 폴더를 찾을 수 없습니다. 위치를 확인한 뒤 다시 시도하세요.');
+  assert.equal(missing.code,'ENOENT');
   const unmapped=friendlyFsError(Object.assign(new Error('EISDIR: illegal operation on a directory, read'),{code:'EISDIR'}));
   assert.equal(unmapped.message,'파일을 처리하지 못했습니다. 다시 시도하세요. (EISDIR)');
   assert.equal(unmapped.code,'EISDIR');

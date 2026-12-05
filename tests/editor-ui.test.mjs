@@ -1315,6 +1315,12 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.ok(Math.abs(pickerBox.x-expectedX)<3 && Math.abs(pickerBox.y-triggerBox.y-triggerBox.height-4)<3,
         `색상표는 활성 색상 칩 바로 아래에 열립니다. ${JSON.stringify({triggerBox,pickerBox})}`);
       assert.ok(await catalog.getByRole('button').count()>=48);
+      const swatchSizes=await catalog.locator('.color-palette__swatch').evaluateAll(nodes=>nodes.map(node=>{
+        const box=node.getBoundingClientRect();
+        return {width:box.width,height:box.height};
+      }));
+      assert.ok(swatchSizes.length>=48 && swatchSizes.every(size=>Math.abs(size.width-size.height)<=0.5),
+        `색상표의 모든 칸은 정사각형입니다. ${JSON.stringify(swatchSizes.find(size=>Math.abs(size.width-size.height)>0.5))}`);
       const darkBlue=catalog.getByRole('button',{name:'진한 파랑',exact:true});
       assert.equal(await darkBlue.evaluate(node=>document.activeElement===node),true);
       await darkBlue.press('ArrowRight');

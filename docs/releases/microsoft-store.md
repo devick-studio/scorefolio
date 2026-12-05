@@ -60,11 +60,11 @@ npm run dist:store
    Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ScoreFolio Test'
    ```
 
-   목록이 의도한 인증서뿐이면 지운다. `Cert:\CurrentUser\My`에는 개인 키가 있으므로 `-DeleteKey`로 키까지 지운다(`Remove-Item`만으로는 개인 키가 남는다). 내보낸 `.pfx`와 `.cer` 파일도 `%TEMP%`에서 지운다.
+   목록이 의도한 인증서뿐이면 지운다. `Cert:\CurrentUser\My`에는 개인 키가 있으므로 `-DeleteKey`로 키까지 지운다(`Remove-Item`만으로는 개인 키가 남는다). `-DeleteKey`는 파이프로 넘기면 동작하지 않으므로 `-Path`로 경로를 준다. Windows PowerShell 5.1(`powershell.exe`)에서 확인했다. 내보낸 `.pfx`와 `.cer` 파일도 `%TEMP%`에서 지운다.
 
    ```powershell
    Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=ScoreFolio Test' | Remove-Item   # 관리자 PowerShell
-   Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ScoreFolio Test' | Remove-Item -DeleteKey
+   Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ScoreFolio Test' | ForEach-Object { Remove-Item -Path $_.PSPath -DeleteKey }   # Windows PowerShell 5.1
    Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=ScoreFolio Test'   # 결과가 비어야 한다
    Remove-Item $env:TEMP\scorefolio-test.pfx, $env:TEMP\scorefolio-test.cer
    ```
