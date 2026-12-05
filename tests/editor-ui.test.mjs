@@ -1891,6 +1891,33 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal(await outlines.count(),0,'끌지 않은 작업대 클릭은 선택을 푼다');
     });
 
+    await t.test('Ctrl+]·Ctrl+[와 순서 버튼은 그리기 순서를 바꾸고 한 번에 되돌린다',async()=>{
+      const stamp=(id,x,y)=>({id,kind:'part',parentId:null,x,y,text:'A',size:18,stampStyle:'outline',notation:'letters'});
+      const before={id:'layer-order',form:'',key:'',items:[stamp('a',50,100),stamp('b',200,300),stamp('c',400,600)]};
+      const ids=async()=>(await current()).items.map(item=>item.id).join('');
+      await show(before);
+      await canvas.locator('[data-id="c"]').waitFor();
+      await canvas.locator('[data-id="a"]').click();
+      assert.equal(await button('뒤로 보내기').isDisabled(),true,'맨 뒤 객체는 더 내려가지 않는다');
+      assert.equal(await button('앞으로 가져오기').isDisabled(),false);
+      await win.keyboard.press('Control+]');
+      assert.equal(await ids(),'bac');
+      await win.keyboard.press('Control+Shift+]');
+      assert.equal(await ids(),'bca');
+      assert.equal(await button('앞으로 가져오기').isDisabled(),true);
+      assert.equal(await button('맨 앞으로 가져오기').isDisabled(),true);
+      await win.keyboard.press('Control+[');
+      assert.equal(await ids(),'bac');
+      await button('맨 뒤로 보내기').click();
+      assert.equal(await ids(),'abc');
+      assert.equal(await button('뒤로 보내기').isDisabled(),true);
+      assert.ok((await button('앞으로 가져오기').getAttribute('data-tooltip')).includes('Ctrl+]'));
+      await win.keyboard.press('Control+Shift+[');
+      assert.equal(await ids(),'abc','맨 뒤에서는 문서가 바뀌지 않는다');
+      await button('실행 취소').click();
+      assert.equal(await ids(),'bac','한 번의 실행 취소는 한 번의 순서 변경만 되돌린다');
+    });
+
     await t.test('크기 조절은 내용 영역 경계에서 멈춘다',async()=>{
       await show({id:'resize-limit',form:'',key:'',items:[layoutScore({x:300,y:500})]});
       await canvas.locator('[data-id="layout-score"]').waitFor();

@@ -355,6 +355,7 @@
   vector-effect: non-scaling-stroke;
 }
 .score-editor__align[hidden] { display: none; }
+.score-editor__order[hidden] { display: none; }
 .score-editor__handle {
   pointer-events: all;
   fill: var(--sheet, white);

@@ -1,5 +1,5 @@
 import {
-  alignItems, canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, localPoint, pagePoint, pasteItems, prepareSelectionMove,
+  alignItems, canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, localPoint, pagePoint, pasteItems, prepareSelectionMove, reorderItems,
   limitResize, marqueeSelection, resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent, constrainAxis, snapAngle, placementOrigin, sharedProperties,
 } from '../domain/editor.mjs';
 import { A4, MIN_HEADER_WIDTH, bookPageLayout, clampHeaderLayout, fontName, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, toScoreSpace, validPartText } from '../domain/geometry.mjs';
@@ -25,6 +25,8 @@ const partTexts={letters:[['A'],['B'],['C'],['D'],['E'],['F']],sections:[
 const partStyles={outline:'테두리',filled:'채움',plain:'글자만'};
 export const alignCommands=[['left','왼쪽 정렬'],['hcenter','가로 가운데 정렬'],['right','오른쪽 정렬'],
   ['top','위쪽 정렬'],['vcenter','세로 가운데 정렬'],['bottom','아래쪽 정렬']];
+const orderCommands=[['front','맨 앞으로 가져오기','Ctrl+Shift+]','Control+Shift+BracketRight'],['forward','앞으로 가져오기','Ctrl+]','Control+BracketRight'],
+  ['backward','뒤로 보내기','Ctrl+[','Control+BracketLeft'],['back','맨 뒤로 보내기','Ctrl+Shift+[','Control+Shift+BracketLeft']];
 const textAligns=[['left','왼쪽 맞춤'],['center','가운데 맞춤'],['right','오른쪽 맞춤']];
 const textFormats=[['bold','굵게','Ctrl+B','Control+B'],['italic','기울임','Ctrl+I','Control+I']];
 // 악보 여백에 둔 파트 도장도 악보에 붙도록 가장자리에서 이 거리(pt)까지는 가장 가까운 악보에 연결한다.
@@ -160,6 +162,11 @@ function buildEditor(host) {
         <span class="score-editor__align-buttons">${alignCommands.map(([key,label])=>`<button type="button" class="score-editor__icon-button" data-align="${key}"
           aria-label="${label}" data-tooltip="${label}">${editorIcon('align-'+key)}</button>`).join('')}</span>
       </div>
+      <div class="score-editor__cluster score-editor__order" data-options="order" role="group" aria-label="순서" hidden>
+        <span>순서</span>
+        ${orderCommands.map(([key,label,hint,shortcut])=>`<button type="button" class="score-editor__icon-button" data-order="${key}"
+          aria-label="${label}" data-tooltip="${label} (${hint})" aria-keyshortcuts="${shortcut}">${editorIcon('order-'+key)}</button>`).join('')}
+      </div>
       <span class="score-editor__note" data-note></span>
     </div>
     <div class="score-editor__viewport" tabindex="0" aria-label="악보 편집 캔버스">
@@ -207,6 +214,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   const textAlignButtons=[...textAlignGroup.querySelectorAll('[data-text-align]')];
   const textStyleGroup=root.querySelector('[data-text-styles]');
   const alignReferences=Array.from(alignOptions.querySelectorAll('[data-align-reference]'));
+  const orderOptions=root.querySelector('[data-options="order"]');
+  const orderButtons=Array.from(orderOptions.querySelectorAll('[data-order]'));
   const alignButtons=Array.from(alignOptions.querySelectorAll('[data-align]'));
   const tools=Object.fromEntries(Array.from(root.querySelectorAll('[data-tool]'),node=>[node.dataset.tool,node]));
   const actions=Object.fromEntries(Array.from(root.querySelectorAll('[data-act]'),node=>[node.dataset.act,node]));
@@ -339,6 +348,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       for (const input of alignReferences) input.checked=input.value===(alignCount>1?'selection':'page');
     }
     for (const input of alignReferences) input.disabled=input.value==='selection' && selectedIds.size<2;
+    orderOptions.hidden=!page || !selectedIds.size;
+    for (const button of orderButtons) button.disabled=!page || reorderItems(page.items,selectedIds,button.dataset.order)===page.items;
     if (optionsHost) {
       const target=editingScore?'악보':mark?labels[stampKind(mark) ?? mark.kind]:null;
       optionsHost.hidden=!page || !(editingScore || style || selectedIds.size>1);
@@ -1565,6 +1576,12 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (result.error) report(result.error);
     else if (result.items.some((other,index)=>other!==page.items[index])) applyItems(result.items,{message:'정렬했습니다.'});
   });
+  function reorder(command) {
+    if (!page || !selectedIds.size) return;
+    const items=reorderItems(page.items,selectedIds,command);
+    if (items!==page.items) applyItems(items,{message:orderCommands.find(([key])=>key===command)[1].replace('가져오기','가져왔').replace('보내기','보냈')+'습니다.'});
+  }
+  for (const button of orderButtons) button.addEventListener('click',()=>reorder(button.dataset.order));
   actions.restore.addEventListener('click',()=>{if (selected()?.kind==='score') updateItem(restoreScore(selected(),page.defaultHeaderBottom,pageLayout.height),'악보 배치를 복원했습니다.');});
   actions.rotateLeft.addEventListener('click',()=>rotate((selected()?.angle ?? 0)-90));
   actions.rotateRight.addEventListener('click',()=>rotate((selected()?.angle ?? 0)+90));
@@ -1640,6 +1657,15 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     // 속성 입력란의 값을 먼저 확정한 뒤 선택을 푼다. 선택을 먼저 풀면 입력란이 숨어 값이 버려진다.
     viewport.focus({preventScroll:true});
     if (mode==='crop') changeMode('select');
+    if (mode==='select') {
+      // 작업대에서도 빈 종이처럼 범위 선택을 시작한다. 포인터 캡처는 종이에 건다.
+      const additive=event.ctrlKey || event.shiftKey;
+      drag={type:'marquee',from:getPoint(event),base:new Set(additive?selectedIds:[]),pointerId:event.pointerId,
+        ...(additive?{toggle:null}:{click:null})};
+      paper.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
     if (selectedIds.size) select(null);
   });
   paper.addEventListener('pointermove',updateDrag);
@@ -1657,15 +1683,6 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (page && !drag && !typing && (headerMode || (onHeaderEdit && mode==='select' && page.kind!=='cover' &&
         (page.form || page.key) && !event.ctrlKey && !event.shiftKey))) {
       const inside=headerInside(getPoint(event));
-    if (mode==='select') {
-      // 작업대에서도 빈 종이처럼 범위 선택을 시작한다. 포인터 캡처는 종이에 건다.
-      const additive=event.ctrlKey || event.shiftKey;
-      drag={type:'marquee',from:getPoint(event),base:new Set(additive?selectedIds:[]),pointerId:event.pointerId,
-        ...(additive?{toggle:null}:{click:null})};
-      paper.setPointerCapture(event.pointerId);
-      event.preventDefault();
-      return;
-    }
       if (headerMode) {
         if (!inside) onHeaderExit?.();
         return;
@@ -1753,7 +1770,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     else if (event.ctrlKey && key==='y') goHistory('redo');
     else if (tool && (tool!=='crop' || selected()?.kind==='score')) changeMode(tool==='symbol'?symbolTool:tool);
     else if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && (toolKey==='b' || toolKey==='i')) handled=toggleTextFormat(toolKey==='b'?'bold':'italic');
-    else if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && toolKey==='a') selectAll();
+    else if (event.ctrlKey && !event.altKey && !event.metaKey && (event.code==='BracketRight' || event.code==='BracketLeft')) {
+      reorder(event.code==='BracketRight'?(event.shiftKey?'front':'forward'):(event.shiftKey?'back':'backward'));
+    } else if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && toolKey==='a') selectAll();
     else if ((key==='delete' || key==='backspace') && selectedIds.size) deleteItems(selectedIds);
     else if (key.startsWith('arrow') && mode==='select' && selectedIds.size && !drag &&
         !event.ctrlKey && !event.altKey && !event.metaKey) nudgeSelection(event);

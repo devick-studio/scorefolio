@@ -480,6 +480,41 @@ export function alignItems(items,ids,command,reference,area,measureText) {
   })};
 }
 
+// 선택한 단위들의 상대 순서를 지키며 한 방향으로 옮긴다. 인접한 선택 묶음은 선택되지 않은 단위 하나를 넘는다.
+function reorderList(list,selected,command) {
+  const flags=list.map(selected);
+  if (command==='front') return [...list.filter((_,i)=>!flags[i]),...list.filter((_,i)=>flags[i])];
+  if (command==='back') return [...list.filter((_,i)=>flags[i]),...list.filter((_,i)=>!flags[i])];
+  const result=[...list],moved=[...flags];
+  const forward=command==='forward';
+  for (let n=0;n<result.length-1;n++) {
+    const i=forward?result.length-2-n:n+1,j=forward?i+1:i-1;
+    if (moved[i] && !moved[j]) {
+      [result[i],result[j]]=[result[j],result[i]];
+      [moved[i],moved[j]]=[moved[j],moved[i]];
+    }
+  }
+  return result;
+}
+
+// 레이어 순서 변경. 최상위 객체는 자식 마킹 묶음째, 자식은 같은 부모의 형제 사이에서만 옮긴다.
+// 바뀐 것이 없으면 원래 배열을 그대로 돌려준다.
+export function reorderItems(items,ids,command) {
+  const selection=new Set(ids);
+  const known=new Set(items.map(item=>item.id));
+  const children=new Map();
+  const roots=[];
+  for (const item of items) {
+    if (item.parentId && known.has(item.parentId)) {
+      if (!children.has(item.parentId)) children.set(item.parentId,[]);
+      children.get(item.parentId).push(item);
+    } else roots.push(item);
+  }
+  const result=reorderList(roots,item=>selection.has(item.id),command).flatMap(root=>
+    [root,...reorderList(children.get(root.id) ?? [],item=>selection.has(item.id),command)]);
+  return result.every((item,index)=>item===items[index])?items:result;
+}
+
 // 범위 사각형 판정: 악보는 경계 전체가 들어올 때, 나머지 객체는 겹칠 때 고른다.
 export function marqueeSelection(items,rect,measureText) {
   const byId=new Map(items.map(item=>[item.id,item]));
