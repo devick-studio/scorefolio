@@ -293,7 +293,7 @@ test('설치 실패 뒤 다시 시도하면 이전 시도의 타이머가 새 �
 test('Store판은 업데이트 확인 대신 Store 안내를 보인다', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'scorefolio-updates-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const updates = createUpdates({ currentVersion: '1.0.0', updater: null, home, windowsStore: true });
+  const updates = createUpdates({ currentVersion: '0.1.0', updater: null, home, windowsStore: true });
   const expected = { phase: 'unsupported', message: 'Microsoft Store에서 업데이트를 받습니다.' };
   assert.deepEqual({ phase: updates.updateState().phase, message: updates.updateState().message }, expected);
   await updates.checkUpdate();
@@ -303,7 +303,7 @@ test('Store판은 업데이트 확인 대신 Store 안내를 보인다', async (
 test('개발 빌드는 지금 안내를 유지한다', (t) => {
   const home = mkdtempSync(join(tmpdir(), 'scorefolio-updates-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const state = createUpdates({ currentVersion: '1.0.0', updater: null, home }).updateState();
+  const state = createUpdates({ currentVersion: '0.1.0', updater: null, home }).updateState();
   assert.equal(state.phase, 'unsupported');
   assert.equal(state.message, '설치된 Windows 앱에서 업데이트를 확인할 수 있습니다.');
 });

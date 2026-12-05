@@ -203,7 +203,7 @@
     - `createUpdates({…, windowsStore:isStore})`
 
 - [ ] **Step 1: 실패하는 테스트**: 'Store판은 업데이트 확인 대신 Store 안내를 보인다'
-  - `createUpdates({currentVersion:'1.0.0', updater:null, home, windowsStore:true}).updateState()`가 `{phase:'unsupported', message:'Microsoft Store에서 업데이트를 받습니다.'}`를 포함하는지 확인한다.
+  - `createUpdates({currentVersion:'0.1.0', updater:null, home, windowsStore:true}).updateState()`가 `{phase:'unsupported', message:'Microsoft Store에서 업데이트를 받습니다.'}`를 포함하는지 확인한다.
   - `checkUpdate()` 뒤에도 같은 상태인지 확인한다.
   - '개발 빌드는 지금 안내를 유지한다'(`windowsStore` 생략)
 - [ ] **Step 2: 실패 확인**: `node --test tests/updates.test.mjs`
