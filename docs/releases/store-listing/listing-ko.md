@@ -91,6 +91,18 @@ PDF 악보
 | `05-transpose.png` | 코드 진행을 원하는 키로 바로 조옮김 |
 | `06-editor-dark.png` | 눈이 편한 어두운 테마 |
 
+## 로고
+
+1:1 Store 로고는 `logos/`에 있다(투명 배경 PNG).
+
+| 칸 | 파일 |
+| --- | --- |
+| 300×300 | `logos/logo-300x300.png` |
+| 150×150 | `logos/logo-150x150.png` |
+| 71×71 | `logos/logo-71x71.png` |
+
+앱 아이콘(`assets/scorefolio.ico`)의 가장 큰 프레임이 256px이라, 그 도형을 `logos/make-logos.py`로 다시 그려 만들었다. 크기를 더 만들려면 `python make-logos.py 1080`처럼 실행한다(Pillow 필요).
+
 ## 추가 항목
 
 | 항목 | 값 |
