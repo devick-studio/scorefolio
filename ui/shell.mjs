@@ -1304,6 +1304,7 @@ function shortcuts(){
     ['F2','곡 순서에서 곡 이름 변경 · 악보집 목록에서 악보집 이름 변경'],['Alt+↑ / Alt+↓','곡 순서 변경'],
     ['Delete / Backspace','선택한 객체 삭제 · 곡 순서에서는 Delete로 곡 제거 · 페이지 목록에서는 선택한 페이지 제거'],
     ['방향키 / Shift+방향키','선택한 객체를 1pt / 10pt 이동'],['Ctrl+A','현재 페이지의 모든 객체 선택'],
+    ['Ctrl+B / Ctrl+I','선택한 텍스트 · 편집 중인 글자의 굵게 / 기울임'],
     ['Ctrl+휠','포인터를 중심으로 확대·축소'],['Space+드래그','악보 화면 이동']
   ])list.append(el('dt',keys),el('dd',meaning));
   box.append(list);

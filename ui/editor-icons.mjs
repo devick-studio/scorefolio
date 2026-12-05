@@ -13,6 +13,8 @@ const paths={
   'text-left':'<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>',
   'text-center':'<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>',
   'text-right':'<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>',
+  'text-bold':'<path d="M7 4.5h6a3.5 3.5 0 0 1 0 7H7zm0 7h7.5a3.5 3.5 0 0 1 0 7H7z"/>',
+  'text-italic':'<path d="M10 4.5h8M6 19.5h8M14.5 4.5l-5 15"/>',
   'align-left':'<path d="M4 3v18"/><rect x="7" y="6" width="12" height="4" rx="1"/><rect x="7" y="14" width="7" height="4" rx="1"/>',
   'align-hcenter':'<path d="M12 3v18"/><rect x="5" y="6" width="14" height="4" rx="1"/><rect x="8" y="14" width="8" height="4" rx="1"/>',
   'align-right':'<path d="M20 3v18"/><rect x="5" y="6" width="12" height="4" rx="1"/><rect x="10" y="14" width="7" height="4" rx="1"/>',

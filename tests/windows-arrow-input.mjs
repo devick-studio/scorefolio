@@ -106,11 +106,11 @@ try {
   await book.locator('.score-editor__art').click({position:{x:60,y:75}});
   const bookText=book.getByRole('textbox',{name:'악보 텍스트',exact:true});
   await arrow();
-  assert.equal(await bookText.inputValue(),'→');
+  assert.equal(await bookText.innerText(),'→');
   await bookText.press('Control+Z');
-  assert.equal(await bookText.inputValue(),'-');
+  assert.equal(await bookText.innerText(),'-');
   await bookText.press('Control+Y');
-  assert.equal(await bookText.inputValue(),'→');
+  assert.equal(await bookText.innerText(),'→');
   await bookText.press('Control+Enter');
   await book.locator('.score-editor__art').getByText('→',{exact:true}).waitFor();
   await win.waitForFunction(async()=>{
@@ -130,7 +130,7 @@ try {
   await modal.locator('.score-editor__art').click({position:{x:60,y:75}});
   const libraryText=modal.getByRole('textbox',{name:'악보 텍스트',exact:true});
   await arrow();
-  assert.equal(await libraryText.inputValue(),'→');
+  assert.equal(await libraryText.innerText(),'→');
   await libraryText.press('Control+Enter');
   await button('현재 버전 업데이트',modal).click();
   await modal.waitFor({state:'hidden'});

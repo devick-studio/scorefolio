@@ -7,6 +7,8 @@ import { pageAfterEditingItems } from '../domain/document.mjs';
 import { measureMarkText, pageHeaderBox, pagePlacementArea, renderPage } from './scene.mjs';
 import { editorIcon } from './editor-icons.mjs';
 import { enableArrowInput } from './arrow-input.mjs';
+import { formatState, normalizeFormats, setFormat } from '../domain/rich-text.mjs';
+import { acceptPlainText, editableAccess, fillField, readField } from './text-field.mjs';
 import { createColorPalette } from './color-palette.mjs';
 
 import {finishOutsideAppMenu} from './controls.mjs';
@@ -24,6 +26,7 @@ const partStyles={outline:'테두리',filled:'채움',plain:'글자만'};
 export const alignCommands=[['left','왼쪽 정렬'],['hcenter','가로 가운데 정렬'],['right','오른쪽 정렬'],
   ['top','위쪽 정렬'],['vcenter','세로 가운데 정렬'],['bottom','아래쪽 정렬']];
 const textAligns=[['left','왼쪽 맞춤'],['center','가운데 맞춤'],['right','오른쪽 맞춤']];
+const textFormats=[['bold','굵게','Ctrl+B','Control+B'],['italic','기울임','Ctrl+I','Control+I']];
 // 악보 여백에 둔 파트 도장도 악보에 붙도록 가장자리에서 이 거리(pt)까지는 가장 가까운 악보에 연결한다.
 const PART_LINK_DISTANCE=48;
 const paletteKinds={slash:'symbol',cross:'symbol',arrow:'symbol',line:'symbol'};
@@ -145,6 +148,10 @@ function buildEditor(host) {
           ${textAligns.map(([key,label])=>`<button type="button" class="score-editor__icon-button" data-text-align="${key}"
             aria-label="${label}" data-tooltip="${label}" aria-pressed="false">${editorIcon('text-'+key)}</button>`).join('')}
         </span>
+        <span class="score-editor__text-style" data-text-styles role="group" aria-label="글자 서식">
+          ${textFormats.map(([key,label,hint,shortcut])=>`<button type="button" class="score-editor__icon-button" data-text-format="${key}"
+            aria-label="${label}" data-tooltip="${label} (${hint})" aria-keyshortcuts="${shortcut}" aria-pressed="false">${editorIcon('text-'+key)}</button>`).join('')}
+        </span>
       </div>
       <div class="score-editor__cluster score-editor__align" data-options="align" role="group" aria-label="정렬" hidden>
         <span>정렬 기준</span>
@@ -198,6 +205,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   const alignOptions=root.querySelector('[data-options="align"]');
   const textAlignGroup=root.querySelector('[data-text-aligns]');
   const textAlignButtons=[...textAlignGroup.querySelectorAll('[data-text-align]')];
+  const textStyleGroup=root.querySelector('[data-text-styles]');
   const alignReferences=Array.from(alignOptions.querySelectorAll('[data-align-reference]'));
   const alignButtons=Array.from(alignOptions.querySelectorAll('[data-align]'));
   const tools=Object.fromEntries(Array.from(root.querySelectorAll('[data-tool]'),node=>[node.dataset.tool,node]));
@@ -222,6 +230,16 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   const palette=createColorPalette(color=>editStyle('color',color));
   options.linked.parentElement.after(palette.element);
   const quick=optionsHost?createQuickBar():null;
+  for (const group of [textStyleGroup,quick?.styles].filter(Boolean)) {
+    // 편집 중에는 버튼이 초점을 가져가지 않아야 편집 상자의 선택과 커서가 유지된다.
+    group.addEventListener('mousedown',event=>{
+      if (typing && event.target.closest('[data-text-format]')) event.preventDefault();
+    });
+    group.addEventListener('click',event=>{
+      const button=event.target.closest('[data-text-format]');
+      if (button && !button.disabled) toggleTextFormat(button.dataset.textFormat);
+    });
+  }
   const symbolItems=symbolTools.map(key=>tools[key]);
   const defaults=Object.fromEntries(Object.keys(labels).filter(kind=>!['select','erase'].includes(kind))
     .map(kind=>[kind,{...markStyle({kind}),font:'나눔고딕'}]));
@@ -342,6 +360,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (!style) {
       palette.update(null);
       syncQuick(false,false);
+      syncFormatButtons();
       return;
     }
     const visual=markStyle({kind,...style});
@@ -371,6 +390,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     textAlignGroup.hidden=!shared.has('align');
     const align=common(other=>other.align ?? 'left');
     for (const button of textAlignButtons) button.setAttribute('aria-pressed',String(button.dataset.textAlign===align));
+    textStyleGroup.hidden=!shared.has('bold');
     if (shared.has('partText')) {
       const text=common(other=>other.text),notation=common(other=>other.notation),stampStyle=common(other=>other.stampStyle);
       options.partText.value=text ?? '';
@@ -389,6 +409,49 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     }
     const quickTargets=marks.length?marks.map(other=>other.kind):[kind];
     syncQuick(shared.has('partText'),Boolean(page) && !editingScore && quickTargets.every(other=>quickKinds.includes(other)),paletteChoice);
+    syncFormatButtons();
+  }
+
+  // 굵게·기울임 버튼의 상태다. 편집 중에는 커서나 고른 범위, 아니면 고른 텍스트 전체를 따른다.
+  // 고른 텍스트가 없으면 편집을 시작하기 전까지 누를 수 없다.
+  function syncFormatButtons() {
+    const marks=modelMarks().filter(item=>item.kind==='text');
+    const buttons=[...textStyleGroup.querySelectorAll('[data-text-format]'),...(quick?.styles.querySelectorAll('[data-text-format]') ?? [])];
+    for (const button of buttons) {
+      const key=button.dataset.textFormat;
+      let pressed;
+      if (typing) pressed=document.queryCommandState(key)?'true':'false';
+      else {
+        const states=marks.map(item=>formatState(item.text,item.formats,key));
+        pressed=states.length && states.every(state=>state==='all')?'true':states.every(state=>state==='none')?'false':'mixed';
+      }
+      button.setAttribute('aria-pressed',pressed);
+      button.disabled=!typing && !marks.length;
+    }
+  }
+
+  // 편집 중에는 편집 상자의 선택에, 아니면 고른 텍스트 전체에 굵게·기울임을 적용한다. 적용할 곳이 없으면 false다.
+  function toggleTextFormat(key) {
+    if (typing) {
+      document.execCommand(key);
+      draftText();
+      syncFormatButtons();
+      return true;
+    }
+    const marks=mode==='select'?[...selectedIds].map(itemById).filter(item=>item?.kind==='text'):[];
+    if (!marks.length) return false;
+    const on=!marks.every(item=>formatState(item.text,item.formats,key)==='all');
+    const ids=new Set(marks.map(item=>item.id));
+    const items=page.items.map(item=>{
+      if (!ids.has(item.id)) return item;
+      const formats=setFormat(item.text,item.formats,key,on);
+      if (JSON.stringify(formats)===JSON.stringify(normalizeFormats(item.text,item.formats))) return item;
+      const next={...item,formats};
+      if (!formats) delete next.formats;
+      return next;
+    });
+    if (items.some((item,i)=>item!==page.items[i])) applyItems(items);
+    return true;
   }
 
   // 악보집 편집은 속성을 오른쪽 패널로 옮기므로 자주 쓰는 속성을 도구 모음 아래 한 줄에도 보인다.
@@ -404,9 +467,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       for (const element of [clone,...clone.querySelectorAll('[data-opt]')]) element.removeAttribute('data-opt');
       return clone;
     };
-    const size=copy(options.size.parentElement),font=copy(options.font.parentElement),aligns=copy(textAlignGroup);
+    const size=copy(options.size.parentElement),font=copy(options.font.parentElement),aligns=copy(textAlignGroup),styles=copy(textStyleGroup);
     const notation=copy(notationButtons[0].parentElement),choices=partChoices.map(copy);
-    bar.append(colors.element,size,font,aligns,notation,...choices);
+    bar.append(colors.element,size,font,aligns,styles,notation,...choices);
     toolbar.after(bar);
     const forward=(from,to)=>from.addEventListener('change',()=>{
       to.value=from.value;
@@ -426,7 +489,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       const button=event.target.closest('[data-part-text]');
       if (button) editPart({text:button.dataset.partText});
     });
-    return {bar,colors,size,font,aligns,notation,choices};
+    return {bar,colors,size,font,aligns,styles,notation,choices};
   }
 
   // allParts는 고른 마킹이 모두 파트 도장(또는 파트 도장 도구)인지다. 그때는 도장 표기와 글자만 보인다.
@@ -440,6 +503,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     quick.size.hidden=!show || part || options.size.parentElement.hidden;
     quick.font.hidden=!show || options.font.parentElement.hidden;
     quick.aligns.hidden=!show || textAlignGroup.hidden;
+    quick.styles.hidden=!show || textStyleGroup.hidden;
     quick.notation.hidden=!part;
     for (const group of quick.choices) group.hidden=true;
     if (!show) return;
@@ -997,19 +1061,31 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   function startText(point,existing) {
     finishText();
     const item=existing ?? newMark('text',point);
-    const field=document.createElement('textarea');
+    const field=document.createElement('div');
     field.className='score-editor__input';
+    field.contentEditable='true';
+    field.setAttribute('role','textbox');
+    field.setAttribute('aria-multiline','true');
     field.setAttribute('aria-label','악보 텍스트');
-    field.setAttribute('aria-description','Ctrl+Enter로 적용하고 Esc로 취소합니다.');
+    field.setAttribute('aria-description','Ctrl+Enter로 적용하고 Esc로 취소합니다. Ctrl+B로 굵게, Ctrl+I로 기울임을 적용합니다.');
     field.spellcheck=false;
-    field.value=item.text;
-    typing={field,item,existing:Boolean(existing),lastDraft:item.text};
+    fillField(field,item);
+    const watch=()=>{if (typing?.field===field) syncFormatButtons();};
+    document.addEventListener('selectionchange',watch);
+    typing={field,item,existing:Boolean(existing),lastDraft:draftKey(readField(field)),stopWatching:()=>document.removeEventListener('selectionchange',watch)};
     content.append(field);
     positionTyping();
     redrawOverlay();
     field.focus({preventScroll:true});
-    field.setSelectionRange(existing?0:field.value.length,field.value.length);
-    enableArrowInput(field);
+    // 기존 텍스트는 전체를 고르고, 새 텍스트는 커서를 끝에 둔다.
+    const range=document.createRange();
+    range.selectNodeContents(field);
+    if (!existing) range.collapse(false);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    enableArrowInput(field,editableAccess(field));
+    acceptPlainText(field);
+    syncFormatButtons();
     field.addEventListener('input',draftText);
     field.addEventListener('compositionend',draftText);
     // 입력 중 속성 컨트롤로 초점을 옮기면 텍스트 도구를 유지한다. 빈 입력이 닫히며 선택 도구로 돌아가면 그 컨트롤이 숨어 클릭이 사라진다.
@@ -1024,23 +1100,37 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         event.stopPropagation();
         finishText(event.key==='Escape');
         viewport.focus({preventScroll:true});
+      } else if (event.key==='Enter') {
+        // 줄바꿈을 <br>로 통일해 블록이 생기지 않게 한다.
+        event.preventDefault();
+        document.execCommand('insertLineBreak');
+      } else if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && ['KeyB','KeyI','KeyU'].includes(event.code)) {
+        // 밑줄(Ctrl+U)은 지원하지 않으므로 Chromium 기본 동작도 막는다.
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.code!=='KeyU') toggleTextFormat(event.code==='KeyB'?'bold':'italic');
       }
     });
   }
 
-  function textItems({item,existing},text) {
+  const draftKey=({text,formats})=>JSON.stringify([text,formats]);
+
+  function textItems({item,existing},{text,formats}) {
     const items=page.items;
     if (!text.trim()) return existing?items.filter(other=>other.id!==item.id):items;
-    if (text===item.text) return items;
-    const updated={...item,text};
+    if (text===item.text && JSON.stringify(formats)===JSON.stringify(normalizeFormats(item.text,item.formats))) return items;
+    const updated={...item,text,formats};
+    if (!formats) delete updated.formats;
     return existing?items.map(other=>other.id===item.id?updated:other):[...items,updated];
   }
 
   function draftText() {
-    if (!typing || typing.lastDraft===typing.field.value) return;
-    typing.lastDraft=typing.field.value;
+    if (!typing) return;
+    const content=readField(typing.field);
+    if (typing.lastDraft===draftKey(content)) return;
+    typing.lastDraft=draftKey(content);
     typing.drafted=true;
-    onDraftPage(structuredClone({...page,items:textItems(typing,typing.lastDraft)}));
+    onDraftPage(structuredClone({...page,items:textItems(typing,content)}));
   }
 
   function finishText(cancel=false,{keepTool=false}={}) {
@@ -1048,14 +1138,16 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const editing=typing;
     const {field,item,drafted}=editing;
     typing=null;
-    const items=cancel?page.items:textItems(editing,field.value);
+    editing.stopWatching();
+    const content=readField(field);
+    const items=cancel?page.items:textItems(editing,content);
     field.remove();
     if (editing.returnToSelect && !keepTool) mode='select';
     for (const node of art.querySelectorAll('[data-id]')) node.style.removeProperty('visibility');
     if (items!==page.items) {
       selectedIds=new Set([item.id]);
       mode='select';
-      applyItems(items,{message:field.value.trim()?'텍스트를 적용했습니다.':'텍스트를 삭제했습니다.'});
+      applyItems(items,{message:content.text.trim()?'텍스트를 적용했습니다.':'텍스트를 삭제했습니다.'});
     } else if (drafted) {
       onDraftPage(structuredClone(page));
     }
@@ -1651,6 +1743,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     } else if (event.ctrlKey && key==='z') goHistory(event.shiftKey?'redo':'undo');
     else if (event.ctrlKey && key==='y') goHistory('redo');
     else if (tool && (tool!=='crop' || selected()?.kind==='score')) changeMode(tool==='symbol'?symbolTool:tool);
+    else if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && (toolKey==='b' || toolKey==='i')) handled=toggleTextFormat(toolKey==='b'?'bold':'italic');
     else if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && toolKey==='a') selectAll();
     else if ((key==='delete' || key==='backspace') && selectedIds.size) deleteItems(selectedIds);
     else if (key.startsWith('arrow') && mode==='select' && selectedIds.size && !drag &&

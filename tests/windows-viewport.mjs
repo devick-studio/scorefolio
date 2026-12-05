@@ -226,13 +226,13 @@ test('Windows 악보집과 라이브러리에서 페이지 맞춤과 화면 이�
       await win.keyboard.press('End');
       await win.keyboard.press('Space');
       await win.keyboard.insertText('뒤');
-      assert.equal(await text.inputValue(),'앞 뒤');
+      assert.equal(await text.innerText(),'앞 뒤');
       const typing=await layout(viewport);
       await drag(win,{x:x+80,y:y+50},-16,-20,'middle');
       const moved=await layout(viewport);
       assert.ok(moved.left<typing.left-12 && moved.top<typing.top-15);
       assert.equal(await text.evaluate(node=>document.activeElement===node),true);
-      assert.equal(await text.inputValue(),'앞 뒤');
+      assert.equal(await text.innerText(),'앞 뒤');
       await text.press('Escape');
       assert.equal(await buttonOf(book,'실행 취소').isDisabled(),true);
     });

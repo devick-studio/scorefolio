@@ -18,6 +18,7 @@ import {
   sourceCrop,
   strokePoints
 } from '../domain/geometry.mjs';
+import { richLines } from '../domain/rich-text.mjs';
 
 const svgNS = 'http://www.w3.org/2000/svg';
 const pdfDir = new URL('../node_modules/pdfjs-dist/', import.meta.url);
@@ -87,14 +88,17 @@ function element(tag, attrs = {}) {
   return node;
 }
 
+// 나눔고딕은 굵은 글꼴 파일을 같은 패밀리의 굵기 700으로 함께 등록해 font-weight: bold가 실제 굵은 글꼴을 쓰게 한다.
+const BOLD_FACES = { 나눔고딕: HEADER_FONT };
+
 function loadFont(name) {
   if (!loadedFonts.has(name)) {
-    const uri = new URL('../assets/' + FONTS[name], import.meta.url).href;
-    const face = new FontFace(name, 'url(' + JSON.stringify(uri) + ')');
-    const loading = face
-      .load()
-      .then(font => {
-        document.fonts.add(font);
+    const url = file => 'url(' + JSON.stringify(new URL('../assets/' + file, import.meta.url).href) + ')';
+    const faces = [new FontFace(name, url(FONTS[name]))];
+    if (BOLD_FACES[name]) faces.push(new FontFace(name, url(FONTS[BOLD_FACES[name]]), { weight: '700' }));
+    const loading = Promise.all(faces.map(face => face.load()))
+      .then(fonts => {
+        for (const font of fonts) document.fonts.add(font);
         readyFonts.add(name);
       })
       .catch(error => {
@@ -112,9 +116,9 @@ export async function prepareHeaderFont(page = {}) {
 }
 
 let measureContext;
-function measureText(text, size, font, kerning) {
+function measureText(text, size, font, kerning, style = '') {
   measureContext ??= document.createElement('canvas').getContext('2d');
-  measureContext.font = size + 'px "' + font + '"';
+  measureContext.font = style + size + 'px "' + font + '"';
   measureContext.fontKerning = kerning;
   return measureContext.measureText(text);
 }
@@ -123,11 +127,27 @@ function headerMeasure(text, size, font) {
   return measureText(text, size, font, 'none').width;
 }
 
-export function measureMarkText(item, text) {
+// lineStart는 text 안에서 이 줄이 시작하는 위치로, 서식(굵게·기울임) 조각을 찾는 데 쓴다.
+export function measureMarkText(item, text, lineStart = 0) {
   const stamp = item.kind === 'part';
   const font = stamp ? HEADER_FONT : fontName(item);
   // 새 글꼴이 준비되기 전에는 대체 글꼴로 이동 경계를 계산하지 않는다.
-  if (readyFonts.has(font)) return measureText(text, markStyle(item).size, font, stamp ? 'none' : 'auto');
+  if (!readyFonts.has(font)) return;
+  const { size } = markStyle(item);
+  const pieces = item.kind === 'text' && item.formats?.length
+    ? richLines(item.text, item.formats).find(line => line.start === lineStart)?.pieces : undefined;
+  if (!pieces?.some(piece => piece.bold || piece.italic)) return measureText(text, size, font, stamp ? 'none' : 'auto');
+  // 조각마다 재서 이어 붙인다. 가장자리 값은 줄 시작 기준으로 합친다.
+  const total = { width: 0, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 0, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 0 };
+  for (const [index, piece] of pieces.entries()) {
+    const metrics = measureText(piece.text, size, font, 'auto', (piece.italic ? 'italic ' : '') + (piece.bold ? 'bold ' : ''));
+    if (index === 0) total.actualBoundingBoxLeft = metrics.actualBoundingBoxLeft;
+    total.actualBoundingBoxRight = Math.max(total.actualBoundingBoxRight, total.width + metrics.actualBoundingBoxRight);
+    total.actualBoundingBoxAscent = Math.max(total.actualBoundingBoxAscent, metrics.actualBoundingBoxAscent);
+    total.actualBoundingBoxDescent = Math.max(total.actualBoundingBoxDescent, metrics.actualBoundingBoxDescent);
+    total.width += metrics.width;
+  }
+  return total;
 }
 
 // pageHeight는 여백에 따라 늘어난 논리 페이지 높이다(bookPageLayout().height).
@@ -271,17 +291,26 @@ async function paintItem(item, getAsset, screenScale) {
       'font-family': name,
       'xml:space': 'preserve'
     });
-    const lines = String(item.text ?? '').split(/\r?\n/);
+    const lines = richLines(item.text, item.formats);
     // 정렬한 글자는 text-anchor로 상자 가운데나 오른쪽 끝에 맞춰 줄마다 다시 재지 않는다.
     let x = item.x;
     if (item.align === 'center' || item.align === 'right') {
-      const box = item.width ?? Math.max(0, ...lines.map(line => measureMarkText(item, line)?.width ?? 0));
+      const box = item.width ?? Math.max(0, ...lines.map(({ start, pieces }) =>
+        measureMarkText(item, pieces.map(piece => piece.text).join(''), start)?.width ?? 0));
       x += item.align === 'center' ? box / 2 : box;
       node.setAttribute('text-anchor', item.align === 'center' ? 'middle' : 'end');
     }
-    for (const [index, line] of lines.entries()) {
+    for (const [index, { pieces }] of lines.entries()) {
       const span = element('tspan', { x, y: item.y + size + index * size * 1.25 });
-      span.textContent = line;
+      if (pieces.some(piece => piece.bold || piece.italic)) {
+        for (const piece of pieces) {
+          const part = element('tspan');
+          if (piece.bold) part.setAttribute('font-weight', 'bold');
+          if (piece.italic) part.setAttribute('font-style', 'italic');
+          part.textContent = piece.text;
+          span.append(part);
+        }
+      } else span.textContent = pieces.map(piece => piece.text).join('');
       node.append(span);
     }
     return node;

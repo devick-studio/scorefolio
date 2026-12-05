@@ -250,9 +250,9 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
         await cdp.send('Input.insertText',{text:'-'});
         await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',windowsVirtualKeyCode:189,key:'-',code:'Minus'});
       } finally { await cdp.detach(); }
-      assert.equal(await field.inputValue(),'후렴-');
+      assert.equal(await field.innerText(),'후렴-');
       await win.keyboard.press('Shift+Period');
-      assert.equal(await field.inputValue(),'후렴→');
+      assert.equal(await field.innerText(),'후렴→');
       await field.press('Escape');
     });
 
@@ -357,7 +357,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await click(400,600,2);
       await field.fill('abc');
       await field.press('Backspace');
-      assert.equal(await field.inputValue(),'ab');
+      assert.equal(await field.innerText(),'ab');
       assert.deepEqual((await current()).items.map(item=>item.id),['sample','bs']);
       await field.press('Escape');
       await win.evaluate(()=>{draftPages.length=0;});
@@ -908,7 +908,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.ok(moved.x>text.x+20 && moved.y>text.y+12);
       assert.equal(await field.isVisible(),false);
       await textNode.click();
-      assert.equal(await field.inputValue(),text.text);
+      assert.equal(await field.innerText(),text.text);
       await field.press('Escape');
 
       await viewport.press('a');
@@ -1176,7 +1176,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       }
       await click(200,300);
       await field.press('v');
-      assert.equal(await field.inputValue(),'v');
+      assert.equal(await field.innerText(),'v');
       assert.equal(await button('텍스트').getAttribute('aria-pressed'),'true');
       await field.press('Escape');
       await win.locator('#page-list').press('b');
@@ -2044,7 +2044,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
 
     await click(150,210,2);
     await field.press('t');
-    assert.equal(await field.inputValue(),'t');
+    assert.equal(await field.innerText(),'t');
     await field.fill('추가 가사 T');
     await field.press('Control+Enter');
     let page=await current();
@@ -2342,6 +2342,191 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await win.locator('#view-controls').getByRole('button',{name:'화면 맞춤',exact:true}).click();
       assert.deepEqual(await paper.boundingBox(),pageFit);
       await win.evaluate(()=>editor.destroy());
+    });
+
+    await t.test('텍스트 굵게·기울임은 편집 중 고른 범위와 커서 뒤 입력에 적용되고 Ctrl+U는 무시한다',async()=>{
+      const last=async()=>(await current()).items.at(-1);
+      await win.evaluate(()=>{window.editor=mountTestEditor();});
+      await show({id:'format-edit',form:'',key:'',items:[]});
+      await click(150,210,2);
+      await field.waitFor();
+      await field.pressSequentially('abcdef');
+      await field.press('Home');
+      await field.press('ArrowRight');
+      await field.press('Shift+ArrowRight');
+      await field.press('Shift+ArrowRight');
+      await field.press('Control+b');
+      await field.press('Control+u');
+      assert.equal(await field.evaluate(node=>node.innerHTML.includes('<u')),false);
+      await field.press('Control+Enter');
+      let item=await last();
+      assert.equal(item.text,'abcdef');
+      assert.deepEqual(item.formats,[{from:1,to:3,bold:true}],'고른 범위만 굵게');
+
+      // 커서만 있으면 그 뒤 입력부터 적용한다.
+      await show({id:'format-caret',form:'',key:'',items:[]});
+      await click(150,210,2);
+      await field.waitFor();
+      await field.pressSequentially('ab');
+      await field.press('Control+i');
+      await field.pressSequentially('cd');
+      await field.press('Control+i');
+      await field.pressSequentially('ef');
+      await field.press('Control+Enter');
+      item=await last();
+      assert.equal(item.text,'abcdef');
+      assert.deepEqual(item.formats,[{from:2,to:4,italic:true}]);
+
+      // Ctrl+U만 누르면 서식이 생기지 않는다.
+      await show({id:'format-underline',form:'',key:'',items:[]});
+      await click(150,210,2);
+      await field.waitFor();
+      await field.pressSequentially('ab');
+      await field.press('Control+a');
+      await field.press('Control+u');
+      await field.press('Control+Enter');
+      item=await last();
+      assert.equal(item.text,'ab');
+      assert.equal(item.formats,undefined);
+    });
+
+    await t.test('선택한 텍스트에 Ctrl+B·Ctrl+I를 누르면 전체에 토글하고 실행 취소는 한 단계다',async()=>{
+      const texts=()=>current().then(page=>page.items.filter(item=>item.kind==='text'));
+      await show({id:'format-object',form:'',key:'',items:[
+        {id:'f1',kind:'text',text:'abc\ndef',x:100,y:200,size:24,parentId:null},
+        {id:'f2',kind:'text',text:'ghi',x:100,y:320,size:24,parentId:null},
+        {id:'f3',kind:'mask',x:300,y:320,w:40,h:20,parentId:null},
+      ]});
+      const bold=button('굵게');
+      await canvas.locator('[data-id="f1"] text').click({position:{x:4,y:8}});
+      assert.equal(await bold.getAttribute('aria-pressed'),'false');
+      await win.keyboard.press('Control+b');
+      assert.deepEqual((await texts())[0].formats,[{from:0,to:7,bold:true}]);
+      // 나눔고딕 굵은 글꼴 파일이 같은 패밀리의 굵기 700으로 등록된다(굵은 글꼴과 보통 글꼴은 글자 너비가 같다).
+      assert.equal(await win.evaluate(()=>document.fonts.check('bold 20px "나눔고딕"') && [...document.fonts].some(face=>face.family==='나눔고딕' && face.weight==='700' && face.status==='loaded')),true);
+      assert.equal(await bold.getAttribute('aria-pressed'),'true');
+      assert.equal(await canvas.locator('[data-id="f1"] tspan tspan[font-weight=bold]').count(),2,'줄마다 굵은 조각을 그린다');
+      await win.keyboard.press('Control+b');
+      assert.equal((await texts())[0].formats,undefined);
+      assert.equal(await bold.getAttribute('aria-pressed'),'false');
+      await win.keyboard.press('Control+b');
+      await button('실행 취소').click();
+      assert.equal((await texts())[0].formats,undefined,'Ctrl+Z 한 번으로 전체가 돌아온다');
+      await button('다시 실행').click();
+      assert.deepEqual((await texts())[0].formats,[{from:0,to:7,bold:true}]);
+
+      // 텍스트 둘(과 텍스트가 아닌 마킹)을 고르면 모두 적용하고, 섞이면 mixed로 알린다.
+      await canvas.locator('[data-id="f1"] text').click({position:{x:4,y:8}});
+      await canvas.locator('[data-id="f2"] text').click({modifiers:['Control']});
+      assert.equal(await bold.getAttribute('aria-pressed'),'mixed');
+      await win.keyboard.press('Control+b');
+      assert.deepEqual((await texts()).map(item=>item.formats),[[{from:0,to:7,bold:true}],[{from:0,to:3,bold:true}]]);
+      assert.equal(await bold.getAttribute('aria-pressed'),'true');
+      await win.keyboard.press('Control+i');
+      assert.deepEqual((await texts()).map(item=>item.formats?.[0].italic),[true,true]);
+      await canvas.locator('[data-id="f3"]').click({modifiers:['Control']});
+      await win.keyboard.press('Control+i');
+      assert.deepEqual((await texts()).map(item=>item.formats?.[0].italic),[undefined,undefined],'텍스트가 아닌 마킹이 섞여도 텍스트에만 적용한다');
+      const before=await current();
+      await win.keyboard.press('Control+u');
+      assert.deepEqual(await current(),before,'Ctrl+U는 아무 변화가 없다');
+
+      // 패널 버튼도 같은 경로이고, 텍스트 도구만 켜져 있으면 편집을 시작하기 전까지 누를 수 없다.
+      await button('선택').click();
+      await win.keyboard.press('Escape');
+      await button('텍스트').click();
+      assert.equal(await bold.isDisabled(),true);
+      await button('선택').click();
+      await canvas.locator('[data-id="f2"] text').click();
+      await bold.click();
+      assert.equal((await texts())[1].formats,undefined,'버튼으로 전체를 끈다');
+      await button('기울임').click();
+      assert.deepEqual((await texts())[1].formats,[{from:0,to:3,italic:true}]);
+    });
+
+    await t.test('줄바꿈과 끝 줄바꿈을 보존하고 붙여 넣기는 서식 없이 들어가며 Esc는 서식 변경을 취소한다',async()=>{
+      const last=async()=>(await current()).items.at(-1);
+      await show({id:'format-lines',form:'',key:'',items:[]});
+      await click(150,210,2);
+      await field.waitFor();
+      await field.pressSequentially('a');
+      await field.press('Enter');
+      await field.pressSequentially('b');
+      await field.press('Enter');
+      await field.press('Control+Enter');
+      let item=await last();
+      assert.equal(item.text,'a\nb\n');
+      await canvas.locator(`[data-id="${item.id}"] text`).dblclick({position:{x:3,y:6}});
+      await field.press('Control+Enter');
+      assert.equal((await last()).text,'a\nb\n','끝 줄바꿈이 편집을 거쳐도 남는다');
+
+      await app.evaluate(({clipboard,ClipboardItem})=>clipboard.write([new ClipboardItem({
+        'text/plain':new Blob(['붙임'],{type:'text/plain'}),'text/html':new Blob(['<b><i>붙임</i></b>'],{type:'text/html'}),
+      })]));
+      await show({id:'format-paste',form:'',key:'',items:[]});
+      await click(150,210,2);
+      await field.waitFor();
+      await field.press('Control+v');
+      await field.press('Control+Enter');
+      item=await last();
+      assert.equal(item.text,'붙임');
+      assert.equal(item.formats,undefined,'붙여 넣은 글자에 서식이 없다');
+
+      await show({id:'format-cancel',form:'',key:'',items:[{id:'fc',kind:'text',text:'abc',x:100,y:200,size:24,parentId:null}]});
+      await canvas.locator('[data-id="fc"] text').dblclick();
+      await field.press('Control+b');
+      await field.press('Escape');
+      assert.equal((await last()).formats,undefined);
+    });
+
+    await t.test('편집 중 굵게 버튼은 편집 상자의 선택을 유지한 채 그 범위에 적용된다',async()=>{
+      await show({id:'format-button',form:'',key:'',items:[]});
+      await click(150,210,2);
+      await field.waitFor();
+      await field.pressSequentially('abc');
+      await field.press('Home');
+      await field.press('ArrowRight');
+      await field.press('Shift+ArrowRight');
+      const bold=button('굵게');
+      assert.equal(await bold.isEnabled(),true);
+      await bold.click();
+      assert.equal(await field.evaluate(node=>document.activeElement===node),true,'버튼을 눌러도 초점이 편집 상자에 남는다');
+      assert.equal(await bold.getAttribute('aria-pressed'),'true');
+      // 선택 변경 알림은 비동기라 상태가 따라오기를 기다린다.
+      const pressed=expected=>win.waitForFunction(value=>document.querySelector('[data-text-format=bold]').getAttribute('aria-pressed')===value,expected);
+      await field.press('ArrowRight');
+      await pressed('true');
+      await field.press('ArrowRight');
+      await pressed('false');
+      await field.press('Control+Enter');
+      assert.deepEqual((await current()).items.at(-1).formats,[{from:1,to:2,bold:true}]);
+    });
+
+    await t.test('빠른 속성 막대에도 굵게·기울임 버튼이 있고 패널과 같은 상태를 보인다',async()=>{
+      await win.evaluate(()=>{
+        editor.destroy();
+        const optionsHost=document.createElement('aside');
+        optionsHost.id='editor-options';
+        optionsHost.style.cssText='position:absolute;right:0;top:48px;width:200px';
+        document.body.append(optionsHost);
+        window.editor=mountTestEditor({optionsHost});
+        window.snapshot={id:'quick-format',form:'',key:'',items:[
+          {id:'q1',kind:'text',text:'굵게',x:210,y:180,size:24,parentId:null},
+          {id:'q2',kind:'text',text:'둘째',x:210,y:300,size:24,parentId:null,formats:[{from:0,to:1,italic:true}]},
+        ]};
+        editor.show(snapshot);
+      });
+      const quick=win.getByRole('group',{name:'빠른 속성',exact:true});
+      const properties=win.locator('#editor-options');
+      await canvas.locator('[data-id="q1"] text').click();
+      await quick.getByRole('button',{name:'굵게',exact:true}).click();
+      assert.deepEqual((await current()).items[0].formats,[{from:0,to:2,bold:true}]);
+      assert.equal(await quick.getByRole('button',{name:'굵게',exact:true}).getAttribute('aria-pressed'),'true');
+      assert.equal(await properties.getByRole('button',{name:'굵게',exact:true}).getAttribute('aria-pressed'),'true');
+      await canvas.locator('[data-id="q2"] text').click({modifiers:['Control']});
+      assert.equal(await quick.getByRole('button',{name:'굵게',exact:true}).getAttribute('aria-pressed'),'mixed');
+      assert.equal(await quick.getByRole('button',{name:'기울임',exact:true}).getAttribute('aria-pressed'),'mixed');
+      await win.evaluate(()=>{editor.destroy();document.querySelector('#editor-options').remove();});
     });
     assert.deepEqual(errors,[]);
   } finally {

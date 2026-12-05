@@ -377,7 +377,7 @@
   top: 0;
   left: 0;
   box-sizing: content-box;
-  field-sizing: content;
+  width: max-content;
   min-width: 9em;
   max-width: none;
   min-height: 1.25em;
@@ -388,10 +388,10 @@
   outline: 2px solid var(--sheet-accent, var(--edit-accent));
   background: color-mix(in srgb, var(--sheet, #fff) 95%, transparent);
   line-height: 1.25;
-  resize: none;
   white-space: pre;
   transform-origin: 0 0;
   user-select: text;
+  cursor: text;
 }
 .score-editor__empty {
   position: absolute;
@@ -451,5 +451,13 @@
   .score-editor__bar--options { height: 48px; }
   .score-editor__viewport { padding: 12px; }
 }
-.score-editor__text-align { display: inline-flex; gap: 2px; }
-.score-editor__text-align[hidden] { display: none; }
+.score-editor__icon-button[aria-pressed=mixed]::before {
+  content: '';
+  position: absolute;
+  inset-inline: 33%;
+  bottom: 2px;
+  border-bottom: 2px dotted currentColor;
+}
+.score-editor__icon-button[data-text-format] .score-editor__icon { stroke-width: 2.4; }
+:is(.score-editor__text-align,.score-editor__text-style) { display: inline-flex; gap: 2px; }
+:is(.score-editor__text-align,.score-editor__text-style)[hidden] { display: none; }
