@@ -180,6 +180,8 @@ main:has(#workspace:not([hidden]))>#service-view { overflow: hidden; }
     box-shadow: inset 0 0 0 2px Highlight;
     border-color: Highlight;
   }
+  /* 보기 토글은 기본 테두리가 0이라 선택 표시가 보이지 않으므로 두 상태 모두 같은 두께의 테두리를 둔다. */
+  .book-views button { border: 2px solid Canvas; }
   .panel-splitter { border-color: currentColor; }
   .app-menu nav button.active,.outline-tabs button[aria-selected=true] { border: 1px solid Highlight; }
 }
