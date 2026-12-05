@@ -613,6 +613,20 @@ export class Store {
     });
   }
 
+  renameService(id, title) {
+    const trimmed = typeof title === 'string' ? title.trim() : '';
+    if (!trimmed) throw new Error('악보집 이름을 입력해 주세요.');
+    return this.#write(() => {
+      const row=this.#db.prepare('SELECT document,digest FROM services WHERE id=?').get(id);
+      if(!row)throw new Error('악보집을 찾을 수 없습니다.');
+      const service=verifiedDocument(row);
+      service.title=trimmed;
+      const document=JSON.stringify(service);
+      this.#db.prepare('UPDATE services SET document=?,digest=? WHERE id=?').run(document,sha(document),id);
+      return trimmed;
+    });
+  }
+
   deleteService(id) {
     this.#write(() => {
       const removed=this.#replacedAssets(id,null);

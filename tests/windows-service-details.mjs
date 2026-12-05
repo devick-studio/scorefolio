@@ -198,7 +198,7 @@ try {
   },path.join(folder,'output.pdf'));
 
   await btn('새 악보집').click();
-  assert.equal(await field('악보집 이름').inputValue(),'');
+  assert.equal(await field('악보집 이름').inputValue(),today()+' 악보집','새 악보집은 기본 이름을 미리 채운다');
   assert.equal(await field('날짜').inputValue(),today());
   assert.equal(await field('악보집 이름').getAttribute('placeholder'),null);
   assert.equal(await serviceStatus.count(),0);
@@ -236,7 +236,7 @@ try {
   await btn('닫기').click();
   assert.ok(await win.locator('.score-editor__content').evaluate(c=>c.getBoundingClientRect().width<c.parentElement.getBoundingClientRect().width));
   await btn('악보집 정보').click();
-  assert.equal(await field('악보집 이름').inputValue(),'');
+  assert.equal(await field('악보집 이름').inputValue(),'2024-12-01 악보집');
   await field('날짜').fill('2024-12-08');
   await save('2024-12-08 악보집');
 
@@ -259,8 +259,8 @@ try {
   assert.equal(await field('시간').inputValue(),'09:30');
   assert.equal(await field('라벨').inputValue(),'새벽기도회, 연습');
   assert.equal(await serviceStatus.count(),0);
-  assert.equal(await field('악보집 이름').inputValue(),'');
-  await save('2024-12-08 새벽기도회');
+  assert.equal(await field('악보집 이름').inputValue(),'2024-12-08 악보집','기본 이름은 날짜를 따라간다');
+  await save('2024-12-08 악보집');
 
   await command(win,'파일','PDF 내보내기');
   await status.getByText('PDF 내보내기 완료',{exact:true}).waitFor();
@@ -268,19 +268,19 @@ try {
   await win.locator('#modal').getByRole('button',{name:'PDF 내보내기',exact:true}).click();
   await btn('닫기').click();
   assert.deepEqual(await app.evaluate(()=>globalThis.suggestedPdfNames),[
-    '2024-12-01 악보집.pdf','2024-12-08 새벽기도회.pdf','2024-12-08 새벽기도회.pdf',
+    '2024-12-01 악보집.pdf','2024-12-08 악보집.pdf','2024-12-08 악보집.pdf',
   ]);
 
   await btn('악보집 목록으로').click();
   await search.fill('새벽기도회');
-  await btn('2024-12-08 새벽기도회 더보기').click();
+  await btn('2024-12-08 악보집 더보기').click();
   await btn('악보집 복제').click();
   assert.equal(await field('날짜').inputValue(),today());
-  assert.equal(await field('악보집 이름').inputValue(),'');
+  assert.equal(await field('악보집 이름').inputValue(),today()+' 악보집','기본 이름의 복제는 새 날짜의 기본 이름을 쓴다');
   assert.equal(await field('라벨').inputValue(),'새벽기도회, 연습');
   assert.equal(await field('시간').inputValue(),'09:30');
   assert.equal(await serviceStatus.count(),0);
-  await save(today()+' 새벽기도회');
+  await save(today()+' 악보집');
 
   const legacy={...newService(),title:'직접 붙인 이전 이름',date:'',time:'10:00',type:'주일예배',status:'인도 완료'};
   const legacyMark={id:'legacy-mark',kind:'text',x:65,y:100,font:'나눔명조',size:18,text:'마킹'};
@@ -299,7 +299,7 @@ try {
   await save(legacy.title);
   await btn('악보집 목록으로').click();
   assert.deepEqual(await books.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label'))),
-    [today()+' 새벽기도회 열기','2024-12-08 새벽기도회 열기',legacy.title+' 열기']);
+    [today()+' 악보집 열기','2024-12-08 악보집 열기',legacy.title+' 열기']);
   await search.fill(legacy.type);
   await open(legacy.title).waitFor();
   assert.doesNotMatch(await win.locator('.book-item').innerText(),/인도 완료/);

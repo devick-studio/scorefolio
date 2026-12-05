@@ -7,7 +7,12 @@ export function today() {
   return [now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'), String(now.getDate()).padStart(2,'0')].join('-');
 }
 export function newService() {
-  return {id:uid(),title:'',date:today(),time:'',type:'',entries:[],pages:[]};
+  const date=today();
+  return {id:uid(),title:defaultServiceTitle(date),date,time:'',type:'',entries:[],pages:[]};
+}
+// 새 악보집 이름의 기본값. 이름 칸을 비우면 이 값으로 돌아간다.
+export function defaultServiceTitle(date) {
+  return [date,'악보집'].filter(Boolean).join(' ');
 }
 export function bookLabels(doc) {
   if(Array.isArray(doc.labels))return doc.labels;
@@ -19,7 +24,9 @@ export function serviceDisplayName(doc) {
   return [doc.date,bookLabels(doc)[0]||'악보집'].filter(Boolean).join(' ');
 }
 export function servicePdfName(doc) {
-  return doc.title?.trim()?[doc.date,doc.title].filter(Boolean).join(' '):serviceDisplayName(doc);
+  if(!doc.title?.trim())return serviceDisplayName(doc);
+  // 기본 이름처럼 이미 날짜로 시작하는 이름에는 날짜를 다시 붙이지 않는다.
+  return doc.date&&!doc.title.startsWith(doc.date)?doc.date+' '+doc.title:doc.title;
 }
 export function emptyPage() { return {id:uid(),form:'',key:'',items:[]}; }
 export function createCover(doc) {
@@ -222,7 +229,8 @@ export function replaceEntryVersion(doc,entryId,version) {
 export function duplicateService(source) {
   const doc={...structuredClone(source),id:uid(),date:today()};
   delete doc.status;
-  if(source.title?.trim())doc.title=source.title+' 복제';
+  if(source.title===defaultServiceTitle(source.date))doc.title=defaultServiceTitle(doc.date);
+  else if(source.title?.trim())doc.title=source.title+' 복제';
   const ids=new Map();
   for (const entry of doc.entries) {
     const id=uid(); ids.set(entry.id,id); entry.id=id;

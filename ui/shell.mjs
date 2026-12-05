@@ -1,4 +1,4 @@
-import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,combinedSourcePages,sortFilesByName,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,applyBookHeader,pageHeaderSettings,setBookHeader,setPageHeader,setHeaderCustom,headerState,restoreHeaderState} from '../domain/document.mjs';
+import {newService,defaultServiceTitle,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,combinedSourcePages,sortFilesByName,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,applyBookHeader,pageHeaderSettings,setBookHeader,setPageHeader,setHeaderCustom,headerState,restoreHeaderState} from '../domain/document.mjs';
 import {documentAssets} from '../domain/store-document.mjs';
 import {DEFAULT_HEADER_LAYOUT,alignHeaderLayout,bookPageLayout} from '../domain/geometry.mjs';
 import {pageHeaderBox,pagePlacementArea,prepareHeaderFont,renderPage} from './scene.mjs';
@@ -73,7 +73,7 @@ const editor=mountEditor($('editor'),{getAsset,onStatus:status,onChange:pageChan
   optionsHost:$('editor-options'),viewHost:$('editor-view-controls'),
   revealOptions:()=>layout.showProperties(),activateOptions:()=>layout.showProperties('page',{open:false}),
   onDraftPage:pageChanged,canPasteScore:id=>id==null||doc?.entries.some(entry=>entry.id===id),
-  onHeaderEdit:()=>enterHeaderMode(),onHeaderExit:()=>exitHeaderMode(),onHeaderHistory:direction=>headerHistory(direction),
+  onHeaderEdit:()=>{enterHeaderMode();focusFormField();},onHeaderExit:()=>exitHeaderMode(),onHeaderHistory:direction=>headerHistory(direction),
   onHeaderLayout:layout=>changeHeader({...pageHeaderSettings(currentPage()),layout})});
 const session=createDocumentSession({api,editor,status,onDocument:showDocument,onSaveState:setSaveState,onBusyChange:syncSaveControls,onSaved:refresh});
 const {changed,save,canReplace,setDoc}=session;
@@ -142,6 +142,7 @@ function navigate(name,{edit=false}={}){
   editingService=name==='service'&&edit&&!!doc;
   const titles={service:'악보집',library:'곡 라이브러리'};
   $('heading').textContent=editingService?serviceDisplayName(doc):titles[name];
+  $('heading').title=editingService?'두 번 눌러 이름 변경':'';
   const back=$('back-to-books');
   back.hidden=!editingService&&name!=='library';
   const backName=name==='library'&&returnToEditor?'악보집 편집으로 돌아가기':'악보집 목록으로';
@@ -230,10 +231,18 @@ function drawService(){
   const name=metaField('title','악보집 이름');
   name.wrap.classList.add('service-name');
   name.control.setAttribute('aria-label','악보집 이름');
-  name.control.setAttribute('aria-describedby','service-name-optional');
-  const optional=el('small',' (선택)','field-optional');optional.id='service-name-optional';
-  name.wrap.firstElementChild.append(optional);
-  const date=metaField('date','날짜',{type:'date'});
+  name.control.required=true;
+  // 이름은 필수다. 비운 채 나가면 날짜 기본 이름으로 돌아간다.
+  name.control.onchange=()=>{
+    if(name.control.value.trim())return;
+    doc.title=name.control.value=defaultServiceTitle(doc.date);
+    metadataChanged();
+  };
+  // 이름이 아직 기본 이름이면 날짜를 바꿀 때 이름의 날짜도 함께 바꾼다.
+  const date=field('날짜',doc.date,{type:'date',oninput:value=>{
+    if(doc.title===defaultServiceTitle(doc.date))doc.title=name.control.value=defaultServiceTitle(value);
+    doc.date=value;metadataChanged();
+  }});
   const primary=el('div',null,'metadata-primary');
   primary.append(el('h3','악보집 정보'),name.wrap,date.wrap);
 
@@ -263,6 +272,34 @@ function drawService(){
   meta.replaceChildren(primary,details);
   drawOutline();drawPage();
 }
+// 머리글이나 목록에서 그 자리에서 바꾼 이름을 열린 악보집과 속성 칸에 반영한다.
+function setServiceTitle(title){
+  doc.title=title;
+  $('heading').textContent=serviceDisplayName(doc);
+  const name=$('metadata').querySelector('.service-name input');
+  if(name)name.value=title;
+}
+// 악보집 편집 중 머리글의 이름을 두 번 누르면 그 자리에서 고친다. Enter·바깥 클릭은 적용, Esc는 취소, 빈 이름은 적용하지 않는다.
+$('heading').addEventListener('dblclick',()=>{
+  const heading=$('heading');
+  if(!editingService||heading.hidden)return;
+  const input=el('input',null,'heading-rename');
+  input.type='text';input.value=serviceDisplayName(doc);input.setAttribute('aria-label','악보집 이름');
+  heading.hidden=true;heading.after(input);
+  const finish=apply=>{
+    input.onblur=null;input.remove();heading.hidden=false;
+    const title=input.value.trim();
+    if(apply&&title&&title!==serviceDisplayName(doc)){setServiceTitle(title);changed();}
+  };
+  input.onblur=()=>finish(true);
+  input.onkeydown=event=>{
+    if(event.isComposing||event.keyCode===229||!['Enter','Escape'].includes(event.key))return;
+    event.preventDefault();event.stopPropagation();
+    finish(event.key==='Enter');
+    $('editor').querySelector('.score-editor__viewport')?.focus({preventScroll:true});
+  };
+  input.focus();input.select();
+});
 function drawOutline(){
   retainPageAssets();
   if(documentUndo&&documentUndo.doc!==doc)clearDocumentUndo();
@@ -304,7 +341,7 @@ function refreshPageIdentity(){
   if(related.length)identity.append(el('small',(owner?'함께 수록된 곡':'수록된 곡')+' · '+related.map(entry=>entry.title).join(', '),'muted'));
 }
 // 송폼·키 편집 모드. 위치·폭·서식·예외 전환만 모드 안에서 단계별로 되돌린다(글자는 제외).
-let headerMode=false,headerDoc=null,headerUndo=[],headerRedo=[];
+let headerMode=false,headerDoc=null,headerUndo=[],headerRedo=[],formField=null;
 function rememberHeader(){
   headerUndo.push(headerState(doc));
   if(headerUndo.length>50)headerUndo.shift();
@@ -317,6 +354,12 @@ function enterHeaderMode(){
   headerMode=true;headerDoc=doc;headerUndo=[];headerRedo=[];
   layout.showProperties('page',{open:true});
   drawPage();
+}
+// 송폼 영역을 두 번 클릭해 들어오면 송폼 칸 끝으로 커서를 옮겨 바로 고치게 한다.
+function focusFormField(){
+  if(!headerMode||!formField?.isConnected)return;
+  formField.focus();
+  formField.setSelectionRange(formField.value.length,formField.value.length);
 }
 function exitHeaderMode(){
   if(!headerMode)return;
@@ -411,7 +454,7 @@ function drawPage(){
       editor.flush();updateHeader(currentPage(),key,value);changed();editor.show(currentPage());drawOutline();
     }
     const f=field('이 페이지 송폼',p.form,{multi:true,oninput:value=>editHeader('form',value)});
-    f.control.rows=3;
+    f.control.rows=3;formField=f.control;
     enableArrowInput(f.control);
     const k=field('표시 키',p.key,{oninput:value=>editHeader('key',value)});
     const format=p.kind==='cover'?null:button('송폼·키 편집',enterHeaderMode);
@@ -1073,6 +1116,13 @@ const books=createSongbooks($('songbooks'),{
     await refresh();
     status(folderId?'악보집을 폴더로 옮겼습니다.':'악보집을 미분류로 옮겼습니다.');
   },
+  async renameBook(id,title){
+    await session.flushPending();
+    const saved=await api.renameService(id,title);
+    if(doc?.id===id)doc.title=saved;
+    await refresh();
+    status('악보집 이름을 바꿨습니다.');
+  },
   async paintCover(sheet,id){
     const first=await api.firstPage(id);
     if(!first||!sheet.isConnected)return false;
@@ -1224,7 +1274,7 @@ function shortcuts(){
     ['Ctrl+N / Ctrl+S','새 악보집 / 저장'],['Ctrl+Z / Ctrl+Y','실행 취소 / 다시 실행'],
     ['V / T / M','선택 / 텍스트 / 가림'],['P','파트 도장'],['B / H / E','펜 / 형광펜 / 지우개'],
     ['U / S / X / A','최근 기호 / 슬래시 / X 표시 / 화살표'],['C','선택한 악보의 자르기 모드'],
-    ['F2','곡 순서에서 곡 이름 변경'],['Alt+↑ / Alt+↓','곡 순서 변경'],
+    ['F2','곡 순서에서 곡 이름 변경 · 악보집 목록에서 악보집 이름 변경'],['Alt+↑ / Alt+↓','곡 순서 변경'],
     ['Delete / Backspace','선택한 객체 삭제 · 곡 순서에서는 Delete로 곡 제거 · 페이지 목록에서는 선택한 페이지 제거'],
     ['방향키 / Shift+방향키','선택한 객체를 1pt / 10pt 이동'],['Ctrl+A','현재 페이지의 모든 객체 선택'],
     ['Ctrl+휠','포인터를 중심으로 확대·축소'],['Space+드래그','악보 화면 이동']

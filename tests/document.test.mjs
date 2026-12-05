@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newService,today,serviceDisplayName,servicePdfName,bookLabels,createEntry,sourcePages,attachVersion,duplicateService,
+import {newService,today,defaultServiceTitle,serviceDisplayName,servicePdfName,bookLabels,createEntry,sourcePages,attachVersion,duplicateService,
   clonePage,applyForm,fitDefaultScoreBelowHeader,replaceEntryVersion,emptyPage} from '../domain/document.mjs';
 import {restoreScore,switchParent} from '../domain/editor.mjs';
 import {toScoreSpace} from '../domain/geometry.mjs';
@@ -87,9 +87,21 @@ test('표지는 편집 가능한 실제 첫 장이고 단일 곡의 라이브러
   assert.deepEqual(extractPages(doc,entry.id),pages);
 });
 
-test('새 악보집 이름은 비어 있고 날짜와 라벨로 기본 표시명과 PDF 이름을 만든다',()=>{
+test('새 악보집은 날짜와 악보집을 이름으로 미리 채우고, 날짜로 시작하는 이름은 PDF 이름에 날짜를 두 번 넣지 않는다',()=>{
   const doc=newService();
-  assert.equal(doc.title,'');
+  assert.equal(doc.title,today()+' 악보집');
+  assert.equal(defaultServiceTitle('2024-12-01'),'2024-12-01 악보집');
+  doc.date='2024-12-01';doc.title=defaultServiceTitle(doc.date);
+  assert.equal(serviceDisplayName(doc),'2024-12-01 악보집');
+  assert.equal(servicePdfName(doc),'2024-12-01 악보집');
+  doc.title='2024-12-01 주일 2부';
+  assert.equal(servicePdfName(doc),'2024-12-01 주일 2부');
+  const copy=duplicateService({...doc,title:defaultServiceTitle(doc.date)});
+  assert.equal(copy.title,defaultServiceTitle(today()),'기본 이름의 복제는 새 날짜의 기본 이름을 쓴다');
+});
+
+test('이름이 빈 기존 악보집은 날짜와 라벨로 기본 표시명과 PDF 이름을 만든다',()=>{
+  const doc={...newService(),title:''};
   assert.equal(doc.date,today());
   assert.equal(Object.hasOwn(doc,'status'),false);
   doc.date='2024-12-01';

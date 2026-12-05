@@ -3,7 +3,7 @@ import {mkdir,mkdtemp} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {_electron as electron} from 'playwright-core';
-import {newService} from '../domain/document.mjs';
+import {newService,defaultServiceTitle,today} from '../domain/document.mjs';
 
 const folder=await mkdtemp(join(tmpdir(),'scorefolio-songbooks-'));
 const output=process.env.SCOREFOLIO_QA_OUTPUT??folder;
@@ -75,6 +75,14 @@ try {
 
   await button('새 악보집').click();
   assert.ok(await focused(field('악보집 이름')));
+  // 새 악보집 이름은 필수이고 기본 이름을 미리 채운다. 비우고 나가면 기본 이름으로 돌아간다.
+  assert.equal(await field('악보집 이름').inputValue(),defaultServiceTitle(today()));
+  assert.equal(await metadata().getByText('(선택)').count(),0);
+  await field('악보집 이름').fill('');
+  await field('악보집 이름').press('Tab');
+  assert.equal(await field('악보집 이름').inputValue(),defaultServiceTitle(today()));
+  await field('날짜').fill('2026-11-29');
+  assert.equal(await field('악보집 이름').inputValue(),defaultServiceTitle('2026-11-29'),'기본 이름은 날짜를 따라간다');
   assert.equal(await metadataFolder().inputValue(),choir);
   await field('악보집 이름').fill(title);
   await field('날짜').fill('2026-11-29');
@@ -192,6 +200,47 @@ try {
   assert.deepEqual([await folderFilter('합창단 악보').getAttribute('aria-pressed'),await labelFilter().inputValue()],['true','연습']);
   await button('조건 해제').click();
   assert.ok(await focused(search()));
+
+  // 목록에서 F2나 작업 창의 '이름 변경'으로 그 자리에서 이름을 바꾼다. Esc는 취소, 빈 이름은 적용하지 않는다.
+  const rename=()=>win.locator('.book-results').getByRole('textbox',{name:'악보집 이름',exact:true});
+  await open(updated).press('F2');
+  assert.equal(await rename().inputValue(),updated);
+  await rename().fill('바꾼 이름');
+  await rename().press('Escape');
+  await open(updated).waitFor();
+  assert.ok(await focused(open(updated)));
+  await open(updated).press('F2');
+  await rename().fill('바꾼 이름');
+  await rename().press('Enter');
+  await open('바꾼 이름').waitFor();
+  assert.equal(await open(updated).count(),0);
+  await button('바꾼 이름 더보기').click();
+  await win.getByRole('dialog',{name:'악보집 작업',exact:true}).getByRole('button',{name:'이름 변경',exact:true}).click();
+  await rename().fill('   ');
+  await rename().press('Enter');
+  assert.equal(await rename().count(),1,'빈 이름은 적용하지 않고 입력을 유지한다');
+  await rename().fill(updated);
+  await rename().press('Enter');
+  await open(updated).waitFor();
+  // 머리글의 악보집 이름을 두 번 누르면 그 자리에서 고친다.
+  await open(updated).click();
+  const heading=win.locator('#heading');
+  await heading.dblclick();
+  const headingName=win.locator('header').getByRole('textbox',{name:'악보집 이름',exact:true});
+  assert.equal(await headingName.inputValue(),updated);
+  await headingName.fill('머리글 이름');
+  await headingName.press('Escape');
+  assert.equal(await heading.textContent(),updated);
+  await heading.dblclick();
+  await headingName.fill('머리글 이름');
+  await headingName.press('Enter');
+  assert.equal(await heading.textContent(),'머리글 이름');
+  await button('악보집 정보').click();
+  assert.equal(await field('악보집 이름').inputValue(),'머리글 이름');
+  await field('악보집 이름').fill(updated);
+  await save(updated);
+  await button('악보집 목록으로').click();
+  await open(updated).waitFor();
 
   await search().evaluate(input=>{
     input.dispatchEvent(new CompositionEvent('compositionstart'));

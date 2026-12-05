@@ -26,6 +26,7 @@ main:has(#workspace:not([hidden]))>header { min-height: 46px; padding: 6px 12px;
 main:has(#workspace:not([hidden]))>header h1 { font-size: 16px; }
 .document-heading { gap: 8px; }
 #document-date { white-space: nowrap; font-size: 12px; }
+.heading-rename { width: min(420px,45vw); font-size: 16px; font-weight: 700; }
 #document-info { color: var(--muted); }
 main:has(#workspace:not([hidden]))>#service-view { overflow: hidden; }
 .workspace-panels {

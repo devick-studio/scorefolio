@@ -30,7 +30,7 @@ function choices(select,options) {
   if(options.some(([value])=>value===previous))select.value=previous;
 }
 
-export function createSongbooks(host,{catalog,openBook,editClassification,duplicateBook,deleteBook,moveBook,createFolder,renameFolder,deleteFolder,paintCover}) {
+export function createSongbooks(host,{catalog,openBook,editClassification,duplicateBook,deleteBook,moveBook,renameBook,createFolder,renameFolder,deleteFolder,paintCover}) {
   const covers=new IntersectionObserver(changes=>{
     for(const {target,isIntersecting} of changes){
       if(!isIntersecting)continue;
@@ -239,6 +239,7 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
   function moreActions(doc,name,index,origin) {
     const box=dialog('악보집 작업',{showClose:false}),body=el('div',null,'book-dialog');
     const classify=button('분류 편집',async()=>{closeDialog();await editClassification(doc.id);});
+    const rename=button('이름 변경',()=>{closeDialog();renameInPlace(doc,origin.closest('.book-item'));});
     const move=button('폴더로 이동',()=>moveFolderDialog(doc,name,origin));
     move.hidden=!doc.folderId&&!catalog().folders.length;
     const copy=button('악보집 복제',async()=>{closeDialog();await duplicateBook(doc.id);});
@@ -250,11 +251,39 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
       } else origin.focus();
     },'danger');
     const actions=el('div',null,'book-dialog-actions');
-    actions.append(button('닫기',closeDialog),classify,move,copy,remove);
+    actions.append(button('닫기',closeDialog),rename,classify,move,copy,remove);
     body.append(el('strong',name));
     const scheduled=[doc.date,doc.time].filter(Boolean).join(' · ');
     if(scheduled)body.append(el('p',scheduled,'muted'));
     body.append(actions);box.append(body);copy.focus();
+  }
+
+  // 목록에서 그 자리에서 이름을 바꾼다. Enter·바깥 클릭은 적용, Esc는 취소, 빈 이름은 적용하지 않는다.
+  function renameInPlace(doc,item) {
+    const open=item.querySelector('.book-open'),name=serviceDisplayName(doc);
+    const input=el('input',null,'book-rename');
+    input.type='text';input.value=name;input.setAttribute('aria-label','악보집 이름');
+    open.hidden=true;item.prepend(input);
+    let done=false;
+    const finish=async(apply,refocus)=>{
+      if(done)return;
+      done=true;
+      const title=input.value.trim();
+      input.remove();open.hidden=false;
+      if(apply&&title&&title!==name) {
+        await renameBook(doc.id,title);
+        if(refocus)focusMovedBook(doc.id,'.book-open');
+      } else if(refocus) open.focus({preventScroll:true});
+    };
+    input.onblur=()=>finish(true,false);
+    input.onkeydown=event=>{
+      if(event.isComposing||event.keyCode===229||!['Enter','Escape'].includes(event.key))return;
+      event.preventDefault();event.stopPropagation();
+      if(event.key==='Enter'&&!input.value.trim()){input.setCustomValidity('악보집 이름을 입력하세요.');input.reportValidity();return;}
+      finish(event.key==='Enter',true);
+    };
+    input.oninput=()=>input.setCustomValidity('');
+    input.focus();input.select();
   }
 
   function bookItem(doc,index,folderNames) {
@@ -309,6 +338,7 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     for(const origin of [open,more]){
       origin.setAttribute('aria-keyshortcuts','Shift+F10');
       origin.onkeydown=event=>{
+        if(event.key==='F2'&&origin===open){event.preventDefault();renameInPlace(doc,item);}
         if(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10'))contextMenu(event,origin);
       };
     }

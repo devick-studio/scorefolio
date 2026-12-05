@@ -95,6 +95,11 @@ try {
   await button('송폼·키 편집').waitFor();
   await art().getByText('2절',{exact:true}).dblclick();
   await win.getByLabel('이 페이지만 다르게',{exact:true}).waitFor();
+  // 송폼 영역을 두 번 클릭하면 송폼 칸으로 커서를 옮겨 바로 고칠 수 있다.
+  assert.deepEqual(await win.evaluate(()=>{
+    const active=document.activeElement;
+    return [active?.closest('label')?.firstChild?.textContent,active?.selectionStart,active?.value.length];
+  }),['이 페이지 송폼',2,2]);
   await viewport().press('Escape');
   await button('송폼·키 편집').waitFor();
   assert.deepEqual(errors,[]);

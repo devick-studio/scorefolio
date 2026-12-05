@@ -224,6 +224,16 @@ test('악보집 폴더 이동은 저장된 분류만 바꾸고 버전과 다른 
   assert.equal(store.service(doc.id).folderId,null);
 });
 
+test('악보집 이름 변경은 저장된 이름만 정리해 바꾸고 빈 이름은 거절한다',t=>{
+  const {store,doc}=setup(t);
+  const saved=store.saveService(doc);
+  store.renameService(doc.id,'  주일 2부  ');
+  assert.deepEqual(store.service(doc.id),{...saved,title:'주일 2부'});
+  assert.throws(()=>store.renameService(doc.id,'   '),/악보집 이름을 입력해 주세요/);
+  assert.throws(()=>store.renameService('없는 악보집','이름'),/악보집을 찾을 수 없습니다/);
+  assert.equal(store.service(doc.id).title,'주일 2부');
+});
+
 test('빈 폴더의 정리된 이름과 생성 순서를 조회하고 삭제한다', t => {
   const {store} = setup(t);
   assert.deepEqual(store.listFolders(),[]);
