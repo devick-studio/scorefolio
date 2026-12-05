@@ -477,3 +477,18 @@ export function marqueeSelection(items,rect,measureText) {
   }
   return hits;
 }
+
+// 속성마다 키를 두고 마킹 종류별로 편집할 수 있는 키를 정한다. 여러 마킹을 고르면 모두에 있는 키만 함께 편집한다.
+// 크기는 글자 크기(fontSize)와 선 굵기(strokeWidth)를 나눠, 글자와 선을 함께 골랐을 때 한 값으로 바꾸지 않는다.
+const STROKE_PROPERTIES=['color','opacity','strokeWidth'];
+export const MARK_PROPERTIES=Object.freeze({
+  text:['color','opacity','fontSize','font','align'],
+  part:['color','opacity','fontSize','partText','notation','stampStyle'],
+  pen:STROKE_PROPERTIES,highlight:STROKE_PROPERTIES,line:STROKE_PROPERTIES,
+  mask:['color','opacity'],
+});
+
+export function sharedProperties(items) {
+  if (!items.length) return new Set();
+  return new Set(items.map(item=>MARK_PROPERTIES[item.kind] ?? []).reduce((shared,keys)=>shared.filter(key=>keys.includes(key))));
+}

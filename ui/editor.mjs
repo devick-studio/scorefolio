@@ -1,6 +1,6 @@
 import {
   alignItems, canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, localPoint, pagePoint, pasteItems, prepareSelectionMove,
-  limitResize, marqueeSelection, resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent, constrainAxis, snapAngle, placementOrigin,
+  limitResize, marqueeSelection, resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent, constrainAxis, snapAngle, placementOrigin, sharedProperties,
 } from '../domain/editor.mjs';
 import { A4, MIN_HEADER_WIDTH, clampHeaderLayout, fontName, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, toScoreSpace, validPartText } from '../domain/geometry.mjs';
 import { pageAfterEditingItems } from '../domain/document.mjs';
@@ -286,9 +286,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const item=selected();
     const mark=modelMark();
     const marks=modelMarks();
-    // 여러 마킹은 종류가 모두 같을 때만 종류별 속성(크기·글꼴)을 편집하고, 섞이면 공통인 색과 불투명도만 편집한다.
+    // 여러 마킹은 모두에 있는 속성 키(sharedProperties)만 보이고 함께 편집한다.
     const multi=marks.length>1;
-    const mixed=multi && !marks.every(other=>other.kind===marks[0].kind);
     const editingScore=item?.kind==='score' && (mode==='select' || mode==='crop');
     const style=currentStyle();
     const kind=mark?.kind ?? (multi?marks[0].kind:mode);
@@ -309,7 +308,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     actions.paste.disabled=!page || !clipboard || headerMode;
     actions.crop.setAttribute('aria-pressed',String(mode==='crop'));
     scoreOptions.hidden=!editingScore;
-    partOptions.hidden=kind!=='part' || multi;
+    const shared=sharedProperties(marks.length?marks:[{kind:symbolTools.includes(kind)?'line':kind}]);
+    partOptions.hidden=!shared.has('partText');
     markOptions.hidden=!style;
     alignOptions.hidden=!page || mode!=='select' || !selectedIds.size;
     // 정렬 기준은 선택 개수가 바뀌면 기본값(1개는 페이지, 여러 개는 선택한 객체끼리)으로 돌아간다.
@@ -338,7 +338,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     }
     if (!style) {
       palette.update(null);
-      syncQuick(kind,false);
+      syncQuick(false,false);
       return;
     }
     const visual=markStyle({kind,...style});
@@ -349,30 +349,43 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const sharedColor=multi && marks.every(other=>markStyle(other).color===visual.color);
     const paletteChoice=[multi && !sharedKind?'symbol':paletteKind(kind),multi && !sharedColor?'':visual.color];
     palette.update(...paletteChoice);
-    options.size.parentElement.hidden=kind==='mask' || mixed;
-    options.size.value=Math.round(visual.size*markingScale(owner(mark ?? marks[0]))*100)/100;
+    options.size.parentElement.hidden=!shared.has('fontSize') && !shared.has('strokeWidth');
+    // 여러 값이 섞이면 칸을 비우고 '여러 값'으로 알린다.
+    const same=values=>values.every(value=>value===values[0]);
+    const sizes=(multi?marks:[mark ?? style]).map(other=>Math.round(markStyle({kind,...other}).size*markingScale(owner(mark ?? other))*100)/100);
+    options.size.value=same(sizes)?sizes[0]:'';
+    options.size.placeholder=same(sizes)?'':'여러 값';
     const sharedOpacity=!multi || marks.every(other=>markStyle(other).opacity===visual.opacity);
     options.opacity.value=sharedOpacity?Math.round(visual.opacity*100):'';
     options.opacity.placeholder=sharedOpacity?'':'여러 값';
-    options.font.parentElement.hidden=kind!=='text' || mixed;
-    options.font.value=fontName(style);
-    textAlignGroup.hidden=kind!=='text' || mixed;
-    for (const button of textAlignButtons) button.setAttribute('aria-pressed',String(button.dataset.textAlign===(style.align ?? 'left')));
-    if (kind==='part') {
-      options.partText.value=style.text;
-      for (const button of notationButtons) button.setAttribute('aria-pressed',String(button.dataset.notation===style.notation));
+    const targets=multi?marks:[style];
+    const common=read=>{
+      const values=targets.map(read);
+      return same(values)?values[0]:undefined;
+    };
+    options.font.parentElement.hidden=!shared.has('font');
+    options.font.value=common(fontName) ?? '';
+    textAlignGroup.hidden=!shared.has('align');
+    const align=common(other=>other.align ?? 'left');
+    for (const button of textAlignButtons) button.setAttribute('aria-pressed',String(button.dataset.textAlign===align));
+    if (shared.has('partText')) {
+      const text=common(other=>other.text),notation=common(other=>other.notation),stampStyle=common(other=>other.stampStyle);
+      options.partText.value=text ?? '';
+      options.partText.placeholder=text===undefined?'여러 값':'';
+      for (const button of notationButtons) button.setAttribute('aria-pressed',String(button.dataset.notation===notation));
       for (const group of partChoices) {
-        group.hidden=group.dataset.notationChoices!==style.notation;
+        group.hidden=group.dataset.notationChoices!==notation;
         for (const button of group.children) {
-          button.setAttribute('aria-pressed',String(button.dataset.partText===style.text));
+          button.setAttribute('aria-pressed',String(button.dataset.partText===text));
           // 글자 키는 파트 도장 도구에서만 도장 글자를 고르므로 그때만 단축키를 알린다.
           if (mode==='part' || mark?.kind==='part') button.setAttribute('aria-keyshortcuts',button.dataset.partText[0]);
           else button.removeAttribute('aria-keyshortcuts');
         }
       }
-      for (const button of styleButtons) button.setAttribute('aria-pressed',String(button.dataset.stampStyle===style.stampStyle));
+      for (const button of styleButtons) button.setAttribute('aria-pressed',String(button.dataset.stampStyle===stampStyle));
     }
-    syncQuick(kind,Boolean(page) && !multi && !editingScore && quickKinds.includes(kind),paletteChoice);
+    const quickTargets=marks.length?marks.map(other=>other.kind):[kind];
+    syncQuick(shared.has('partText'),Boolean(page) && !editingScore && quickTargets.every(other=>quickKinds.includes(other)),paletteChoice);
   }
 
   // 악보집 편집은 속성을 오른쪽 패널로 옮기므로 자주 쓰는 속성을 도구 모음 아래 한 줄에도 보인다.
@@ -413,14 +426,17 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     return {bar,colors,size,font,aligns,notation,choices};
   }
 
-  function syncQuick(kind,show,paletteChoice) {
+  // allParts는 고른 마킹이 모두 파트 도장(또는 파트 도장 도구)인지다. 그때는 도장 표기와 글자만 보인다.
+  function syncQuick(allParts,show,paletteChoice) {
     if (!quick) return;
     // 막대 자리는 페이지가 있는 동안 유지한다. 도구를 바꿀 때마다 캔버스 높이와 확대율이 바뀌지 않게 내용만 바꾼다.
     quick.bar.hidden=!page;
-    const part=show && kind==='part',text=show && kind==='text';
+    const part=show && allParts;
     quick.colors.update(show && !part?paletteChoice[0]:null,paletteChoice?.[1]);
-    quick.size.hidden=!show || part;
-    quick.font.hidden=quick.aligns.hidden=!text;
+    // 크기·글꼴·맞춤은 속성 패널이 보이는 경우에만 보인다.
+    quick.size.hidden=!show || part || options.size.parentElement.hidden;
+    quick.font.hidden=!show || options.font.parentElement.hidden;
+    quick.aligns.hidden=!show || textAlignGroup.hidden;
     quick.notation.hidden=!part;
     for (const group of quick.choices) group.hidden=true;
     if (!show) return;
@@ -433,7 +449,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         else targets[index].removeAttribute('aria-keyshortcuts');
       });
     };
-    quick.size.querySelector('input').value=options.size.value;
+    Object.assign(quick.size.querySelector('input'),{value:options.size.value,placeholder:options.size.placeholder});
     quick.font.querySelector('select').value=options.font.value;
     mirror(textAlignGroup,quick.aligns);
     mirror(notationButtons[0].parentElement,quick.notation);
@@ -1285,9 +1301,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (property==='color' || property==='font' || property==='align' || Number.isFinite(value)) {
       const marks=modelMarks();
       if (marks.length>1) {
-        // 색과 불투명도는 모든 종류에 적용하고, 크기와 글꼴은 같은 종류일 때만 적용해 한 번의 실행 취소 단계로 묶는다.
-        const common=property==='color' || property==='opacity';
-        if (common || marks.every(mark=>mark.kind===marks[0].kind)) {
+        // 고른 마킹 모두에 있는 속성만 적용해 한 번의 실행 취소 단계로 묶는다. 크기는 글자 크기나 선 굵기 중 공통인 쪽이다.
+        const shared=sharedProperties(marks);
+        if (property==='size'?shared.has('fontSize') || shared.has('strokeWidth'):shared.has(property)) {
           const ids=new Set(marks.map(mark=>mark.id));
           const change=other=>{
             const next=property==='size'?value/markingScale(owner(other)):value;
@@ -1309,6 +1325,17 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   }
 
   function editPart(changes) {
+    const marks=modelMarks();
+    if (marks.length>1) {
+      // 고른 도장을 모두 같은 값으로 바꾸고 한 번의 실행 취소 단계로 묶는다.
+      if (sharedProperties(marks).has('partText')) {
+        const ids=new Set(marks.map(mark=>mark.id));
+        const changed=other=>ids.has(other.id) && Object.entries(changes).some(([key,value])=>other[key]!==value);
+        if (page.items.some(changed)) applyItems(page.items.map(other=>changed(other)?{...other,...changes}:other));
+      }
+      syncControls();
+      return;
+    }
     const item=modelMark();
     if (item?.kind==='part') updateItem({...item,...changes});
     else if (mode==='part') Object.assign(defaults.part,changes);
@@ -1462,7 +1489,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   for (const button of notationButtons) button.addEventListener('click',()=>{
     const {notation}=button.dataset;
     const previous=currentStyle();
-    if (notation===previous.notation) return;
+    if (notation===previous.notation && modelMarks().length<2) return;
     const changes={notation};
     if (mode==='part' && partTexts[previous.notation].some(([text])=>text===previous.text)) {
       changes.text=partTexts[notation][0][0];

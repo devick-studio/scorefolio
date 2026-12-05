@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, moveItem, pagePoint, pasteItems, prepareSelectionMove, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, stampPoints, switchParent } from '../domain/editor.mjs';
+import { canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, moveItem, pagePoint, pasteItems, prepareSelectionMove, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, sharedProperties, stampPoints, switchParent } from '../domain/editor.mjs';
 import { inversePoint, itemCrop, itemMatrix, markingScale, scoreMatrix, strokePoints, toScoreSpace, transformPoint } from '../domain/geometry.mjs';
 
 const score={id:'score',kind:'score',nativeWidth:120,nativeHeight:100,x:30,y:20,w:100,h:80,angle:90,crop:{x:10,y:20,w:100,h:80}};
@@ -644,4 +644,16 @@ test('stampPoints는 클릭만 한 기호를 클릭점 가운데에 놓고 끌�
   // X 표시는 범위 기호라 클릭 판정을 좌표로 한다. 조금 흔들려도 클릭점 가운데에 놓는다.
   assert.deepEqual(center(stampPoints('cross',{x:50,y:60},{x:52,y:61})),[50,60]);
   assert.deepEqual(stampPoints('arrow',{x:50,y:60},{x:90,y:60}).slice(0,2),[[50,60],[90,60]]);
+});
+
+test('sharedProperties는 고른 마킹 모두에 있는 속성 키만 돌려준다',()=>{
+  const keys=kinds=>[...sharedProperties(kinds.map(kind=>({kind})))].sort();
+  assert.deepEqual(keys(['text','text']),['align','color','font','fontSize','opacity']);
+  assert.deepEqual(keys(['text','part']),['color','fontSize','opacity']);
+  // 글자 크기와 선 굵기는 다른 속성이라 함께 고르면 크기를 편집하지 않는다.
+  assert.deepEqual(keys(['text','pen']),['color','opacity']);
+  assert.deepEqual(keys(['part','part']),['color','fontSize','notation','opacity','partText','stampStyle']);
+  assert.deepEqual(keys(['pen','highlight','line']),['color','opacity','strokeWidth']);
+  assert.deepEqual(keys(['mask','text']),['color','opacity']);
+  assert.deepEqual(keys([]),[]);
 });

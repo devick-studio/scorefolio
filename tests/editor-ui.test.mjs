@@ -1692,6 +1692,40 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal(await outlines.count(),0,'페이지 바깥을 누르면 선택을 푼다');
     });
 
+    await t.test('여러 마킹을 고르면 모두에 있는 속성만 보이고 한 번에 바꾼다',async()=>{
+      await show({...initial,id:'shared-props',items:[
+        {id:'p1',kind:'part',text:'A',notation:'letters',stampStyle:'outline',x:120,y:120,size:18,parentId:null},
+        {id:'p2',kind:'part',text:'B',notation:'letters',stampStyle:'outline',x:220,y:120,size:18,parentId:null},
+        {id:'t1',kind:'text',text:'메모',x:120,y:300,size:16,parentId:null},
+        {id:'s1',kind:'pen',parentId:null,points:[[120,420],[220,460]],size:6}]});
+      const pick=async(...ids)=>{
+        await canvas.locator(`[data-id="${ids[0]}"]`).click();
+        for (const id of ids.slice(1)) await canvas.locator(`[data-id="${id}"]`).click({modifiers:['Control']});
+      };
+      const item=async id=>(await current()).items.find(other=>other.id===id);
+      const size=win.getByRole('spinbutton',{name:'크기',exact:true});
+      const partText=win.getByRole('textbox',{name:'도장 글자',exact:true});
+      await pick('p1','p2');
+      await button('채움').click();
+      assert.deepEqual([(await item('p1')).stampStyle,(await item('p2')).stampStyle],['filled','filled']);
+      assert.equal(await partText.inputValue(),'','글자가 서로 다르면 칸을 비운다');
+      await partText.fill('V1');
+      await partText.press('Enter');
+      assert.deepEqual([(await item('p1')).text,(await item('p2')).text],['V1','V1']);
+      await viewport.press('Control+z');
+      assert.deepEqual([(await item('p1')).text,(await item('p2')).text],['A','B'],'여러 도장의 변경을 한 단계로 되돌린다');
+      // 글자와 도장은 글자 크기를 함께 바꾸고, 도장 전용 속성은 숨긴다.
+      await pick('p1','t1');
+      assert.equal(await size.isVisible(),true);
+      assert.equal(await partText.isVisible(),false);
+      await size.fill('24');
+      await size.press('Tab');
+      assert.deepEqual([(await item('p1')).size,(await item('t1')).size],[24,24]);
+      await pick('t1','s1');
+      assert.equal(await size.isVisible(),false,'글자 크기와 선 굵기는 함께 바꾸지 않는다');
+      await click(560,800);
+    });
+
     await t.test('작업대 클릭은 입력 중인 속성을 적용하고, 자르기 모드를 끝내며, 마킹 선택 중 선택 버튼은 선택을 푼다',async()=>{
       await show({...initial,id:'workbench-click',items:[...initial.items,{id:'note',kind:'text',text:'메모',x:480,y:640,size:16,parentId:null}]});
       const outlines=win.locator('.score-editor__overlay .score-editor__outline');
