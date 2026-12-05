@@ -1,6 +1,6 @@
 import {
   alignItems, canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, localPoint, pagePoint, pasteItems, prepareSelectionMove,
-  limitResize, marqueeSelection, resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent,
+  limitResize, marqueeSelection, resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent, constrainAxis, snapAngle,
 } from '../domain/editor.mjs';
 import { A4, MIN_HEADER_WIDTH, clampHeaderLayout, fontName, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, toScoreSpace, validPartText } from '../domain/geometry.mjs';
 import { pageAfterEditingItems } from '../domain/document.mjs';
@@ -1039,7 +1039,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
 
   function updateDragPreview(p,straight) {
     if (drag.type==='header-move' || drag.type==='header-resize') {
-      drag.header=headerDragLayout(drag,p);
+      drag.to=p;
+      drag.header=headerDragLayout(drag,straight && drag.type==='header-move'?constrainAxis(drag.from,p):p);
       redrawOverlay();
       return;
     }
@@ -1051,7 +1052,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (type==='move') {
       if (distance>=3) {
         drag.movePlan ??= prepareSelectionMove(page.items,selectedIds,from,measureMarkText);
-        drag.moveTo=drag.movePlan?.constrain(p) ?? from;
+        drag.moveTo=drag.movePlan?.constrain(straight?constrainAxis(from,p):p) ?? from;
       } else drag.moveTo=undefined;
     } else if (type==='marquee') {
       if (distance>=3) {
@@ -1072,7 +1073,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         else {
           const last=drag.trail.at(-1);
           if (Math.hypot(p.x-last.x,p.y-last.y)*zoom>=1) drag.trail.push(p);
-          path=straight?(distance<2?[from]:[from,p]):drag.trail;
+          path=straight?(distance<2?[from]:[from,snapAngle(from,p)]):drag.trail;
         }
         preview={...item,points:path.map(point=>{
           const local=localPoint(parent,point,item);
@@ -1087,7 +1088,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
           :item.kind==='score'?resizeScore(item,drag.handle,target,proportional)
           :resizeMask(item,parent,drag.handle,target);
         // 크기 조절과 복원은 악보집 여백 안(내용 영역)에서 멈춘다.
-        preview=limitResize(item,parent,apply,{x:from.x+drag.offset.x,y:from.y+drag.offset.y},to,measureMarkText);
+        // 이동 경계와 같이, 자른 영역 밖에도 보이는 연결 마킹(파트 도장)만 함께 검사한다.
+        const children=item.kind==='score'?page.items.filter(other=>other.parentId===item.id && other.kind==='part'):[];
+        preview=limitResize(item,parent,apply,{x:from.x+drag.offset.x,y:from.y+drag.offset.y},to,measureMarkText,children);
       }
     }
     drag.preview=preview===item?undefined:preview;
@@ -1095,7 +1098,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   }
 
   function updateStrokeModifier(event) {
-    if (event.key==='Shift' && drag?.type==='draw' && isStroke(drag.item.kind)) {
+    // 끄는 도중 Shift를 누르거나 떼도 직선·축 고정을 바로 바꾼다.
+    if (event.key==='Shift' && drag?.to && ((drag.type==='draw' && isStroke(drag.item.kind)) || drag.type==='move' || drag.type==='header-move')) {
       updateDragPreview(drag.to,event.shiftKey);
     }
   }
@@ -1389,7 +1393,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   paper.addEventListener('pointercancel',cancelDrag);
   paper.addEventListener('lostpointercapture',cancelDrag);
   paper.addEventListener('dblclick',event=>{
-    if(event.target===paper && content.style.transform)return;
+    // 첫 클릭의 포인터 캡처 때문에 대상이 늘 종이일 수 있어, 여백 판정은 좌표로 한다.
+    if (content.style.transform) {
+      const p=getPoint(event);
+      if (p.x<0 || p.y<0 || p.x>A4.width || p.y>A4.height) return;
+    }
     // 송폼·키 영역을 두 번 클릭하면 편집 모드에 들어가고, 편집 중 영역 밖을 두 번 클릭하면 나간다.
     if (page && !drag && !typing && (headerMode || (onHeaderEdit && mode==='select' && page.kind!=='cover' &&
         (page.form || page.key) && !event.ctrlKey && !event.shiftKey))) {

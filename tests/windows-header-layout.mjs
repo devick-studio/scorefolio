@@ -68,7 +68,9 @@ try {
   const ownLabel=await win.locator('label').filter({hasText:'이 페이지만 다르게'}).boundingBox();
   assert.ok(ownBox.width<30 && ownLabel.height<ownBox.height*2,'체크 상자가 글자 옆에 있습니다.');
   await button('가로 가운데 정렬').click();
-  await win.getByRole('group',{name:'송폼 서식'}).getByLabel('글자 정렬').selectOption('center');
+  const formCenter=win.getByRole('group',{name:'송폼 서식'}).getByRole('button',{name:'가운데 맞춤',exact:true});
+  await formCenter.click();
+  assert.equal(await formCenter.getAttribute('aria-pressed'),'true');
   await win.waitForFunction(()=>[...document.querySelectorAll('.score-editor__art text')].some(node=>node.getAttribute('text-anchor')==='middle'));
   pages=await saved();
   assert.ok(pages.every(page=>Math.abs(page.headerLayout.x-(595.28-300)/2)<1e-9),'블록이 내용 영역 가운데로 정렬됩니다.');

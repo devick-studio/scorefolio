@@ -591,3 +591,31 @@ test('범위 선택은 악보를 완전히 담을 때만, 도장은 겹치면 �
   const hits=marqueeSelection([inside,partial,touched,away],{left:90,top:90,right:300,bottom:290},measureText);
   assert.deepEqual([...hits].sort(),['in','st']);
 });
+
+test('limitResize는 악보에 연결된 바깥 객체도 내용 영역 안에 둔다',async()=>{
+  const {limitResize,itemBounds}=await import('../domain/editor.mjs');
+  const piece=plainScore('s',{x:100,y:100});
+  const badge=stamp('b',0,0,{parentId:'s',anchor:{x:-80,y:0}});
+  const measure=()=>({width:12,actualBoundingBoxLeft:0,actualBoundingBoxRight:12,actualBoundingBoxAscent:13,actualBoundingBoxDescent:0});
+  const result=limitResize(piece,undefined,to=>resizeScore(piece,'se',to,true),{x:250,y:300},{x:450,y:566},measure,[badge]);
+  assert.ok(itemBounds(badge,result,measure).left>=-1e-6,JSON.stringify(itemBounds(badge,result,measure)));
+  assert.ok(result.w>150);
+});
+
+test('snapAngle은 직선을 15도 단위 방향으로 맞추고 끝점을 그 방향에 투영한다',async()=>{
+  const {snapAngle}=await import('../domain/editor.mjs');
+  const near=(a,b)=>assert.ok(Math.abs(a.x-b.x)<1e-9 && Math.abs(a.y-b.y)<1e-9,JSON.stringify([a,b]));
+  near(snapAngle({x:0,y:0},{x:100,y:6}),{x:100,y:0});
+  near(snapAngle({x:10,y:10},{x:13,y:-90}),{x:10,y:-90});
+  const diagonal=snapAngle({x:0,y:0},{x:100,y:90});
+  near(diagonal,{x:95,y:95});
+  const fifteen=snapAngle({x:0,y:0},{x:100,y:30});
+  assert.ok(Math.abs(Math.atan2(fifteen.y,fifteen.x)*180/Math.PI-15)<1e-9);
+  near(snapAngle({x:5,y:5},{x:5,y:5}),{x:5,y:5});
+});
+
+test('constrainAxis는 더 많이 움직인 축으로만 이동을 남긴다',async()=>{
+  const {constrainAxis}=await import('../domain/editor.mjs');
+  assert.deepEqual(constrainAxis({x:10,y:10},{x:60,y:30}),{x:60,y:10});
+  assert.deepEqual(constrainAxis({x:10,y:10},{x:20,y:-50}),{x:10,y:-50});
+});

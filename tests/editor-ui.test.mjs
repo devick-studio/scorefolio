@@ -1602,6 +1602,22 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal(await header.getAttribute('fill'),'#102030');
     });
 
+    await t.test('Shift를 누른 채 끌면 더 많이 움직인 축으로만 옮긴다',async()=>{
+      await show({...initial,id:'shift-move'});
+      await score.waitFor();
+      await click(200,300);
+      await beginDrag(200,300,212,304);
+      await win.keyboard.down('Shift');
+      try {
+        const end=await at(300,340);
+        await win.mouse.move(end.x,end.y,{steps:4});
+        await win.mouse.up();
+      } finally {await win.keyboard.up('Shift');}
+      const moved=(await current()).items.find(item=>item.id==='sample');
+      assert.ok(Math.abs(moved.x-200)<1.5,String(moved.x));
+      assert.equal(moved.y,140);
+    });
+
     await t.test('텍스트 상자의 글자 정렬을 속성 막대에서 바꾸고 줄을 상자 안에서 맞춘다',async()=>{
       const text={id:'aligned',kind:'text',x:120,y:600,text:'가나다라마바\n가',size:20,font:'나눔고딕',parentId:null};
       await show({...initial,id:'text-align',items:[...initial.items,text]});
@@ -1704,6 +1720,11 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await win.keyboard.press('Escape');
       await canvas.locator('g:not([data-id]) > text').dblclick();
       assert.equal(await win.evaluate(()=>window.headerEdits),1);
+      // 여백이 있는 악보집은 내용을 줄여 그리므로 포인터 캡처 뒤 더블클릭 대상이 종이가 된다.
+      await win.evaluate(()=>editor.setContentScale(0.94));
+      await canvas.locator('g:not([data-id]) > text').dblclick();
+      assert.equal(await win.evaluate(()=>window.headerEdits),2,'여백이 있는 악보집에서도 송폼을 두 번 클릭하면 편집 모드를 연다');
+      await win.evaluate(()=>editor.setContentScale(1));
     });
     await show(initial);
     await score.waitFor();

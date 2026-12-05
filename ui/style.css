@@ -181,6 +181,7 @@ dialog .row { margin-top: 8px; }
 .header-align { gap: 4px; }
 .header-align button { display: inline-grid; place-items: center; padding: 4px; }
 .header-align svg { width: 18px; height: 18px; }
+.header-align button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .preview-page { background: var(--paper); max-height: 64vh; width: 100%; border: 1px solid var(--line); }
 .thumb { width: 66px; height: 94px; background: var(--paper); border: 1px solid var(--line); }
 .version-row { display: flex; gap: 10px; align-items: center; margin: 10px 0; }

@@ -367,17 +367,19 @@ export function itemBounds(item,parent,measureText) {
 
 // 끄는 끝점을 from에서 to로 옮기며 apply 결과가 내용 영역을 넘지 않는 가장 먼 지점에서 멈춘다.
 // 이동과 같이, 이미 넘친 변은 원래 넘친 만큼까지만 허용한다. 자유 조절은 막힌 뒤 남은 축을 따로 따라간다.
-export function limitResize(original,parent,apply,from,to,measureText) {
-  const before=itemBounds(original,parent,measureText);
+// children은 악보에 연결된 마킹이다. 악보를 키우면 함께 커지거나 밀려나므로 그 외곽도 경계 안에 둔다.
+export function limitResize(original,parent,apply,from,to,measureText,children=[]) {
+  // 각 조각이 이미 넘친 만큼은 허용하고 더 넘치지 않게 한다.
+  const pieces=item=>[itemBounds(item,parent,measureText),...children.map(child=>itemBounds(child,item,measureText))];
+  const before=pieces(original);
   const first=apply(to);
-  if (!before) return first;
-  const allowed={left:Math.min(0,before.left),top:Math.min(0,before.top),
-    right:Math.max(A4.width,before.right),bottom:Math.max(A4.height,before.bottom)};
+  if (!before[0]) return first;
+  const allowed=before.map(b=>b && {left:Math.min(0,b.left),top:Math.min(0,b.top),
+    right:Math.max(A4.width,b.right),bottom:Math.max(A4.height,b.bottom)});
   const tolerance=1e-9;
   function fits(item) {
-    const b=itemBounds(item,parent,measureText);
-    return !b || (b.left>=allowed.left-tolerance && b.top>=allowed.top-tolerance &&
-      b.right<=allowed.right+tolerance && b.bottom<=allowed.bottom+tolerance);
+    return pieces(item).every((b,i)=>!b || !allowed[i] || (b.left>=allowed[i].left-tolerance && b.top>=allowed[i].top-tolerance &&
+      b.right<=allowed[i].right+tolerance && b.bottom<=allowed[i].bottom+tolerance));
   }
   if (fits(first)) return first;
   function search(start,end,best) {
@@ -399,6 +401,25 @@ export function limitResize(original,parent,apply,from,to,measureText) {
     else ({point,best}=search(point,end,best));
   }
   return best;
+}
+
+// Shift 직선의 방향 단위(도). 수평·수직·45도에 더해 15도 간격으로 완만한 기울기도 그릴 수 있게 한다.
+const SNAP_DEGREES=15;
+
+// 시작점에서 끝점 방향을 가장 가까운 단위 각도로 맞추고, 끝점은 그 방향 위의 가장 가까운 점으로 둔다.
+export function snapAngle(from,to,step=SNAP_DEGREES) {
+  const dx=to.x-from.x,dy=to.y-from.y;
+  if (!dx && !dy) return {...to};
+  const unit=step*Math.PI/180;
+  const angle=Math.round(Math.atan2(dy,dx)/unit)*unit;
+  const cos=Math.round(Math.cos(angle)*1e12)/1e12,sin=Math.round(Math.sin(angle)*1e12)/1e12;
+  const length=dx*cos+dy*sin;
+  return {x:from.x+length*cos,y:from.y+length*sin};
+}
+
+// Shift 이동은 더 많이 움직인 축 하나로만 옮긴다.
+export function constrainAxis(from,to) {
+  return Math.abs(to.x-from.x)>=Math.abs(to.y-from.y)?{x:to.x,y:from.y}:{x:from.x,y:to.y};
 }
 
 const ALIGN_SPACE_ERROR='송폼·키 영역을 피해 놓을 공간보다 큽니다. 크기를 줄인 뒤 정렬하세요.';
