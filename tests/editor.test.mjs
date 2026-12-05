@@ -689,17 +689,31 @@ test('텍스트 경계 측정은 줄마다 줄 시작 위치를 함께 받는다
   assert.deepEqual(calls,[['ab',0],['cd',4]],'빈 줄은 재지 않고 둘째 줄은 글자 위치 4에서 시작한다');
 });
 
-test('reorderItems는 선택한 최상위 객체를 자식 묶음째 한 단계씩 옮긴다',()=>{
-  const it=(id,parentId)=>({id,parentId});
-  const list=[it('A'),it('a1','A'),it('a2','A'),it('B'),it('b1','B'),it('C')];
-  const order=(items)=>items.map(item=>item.id).join();
-  assert.equal(order(reorderItems(list,['A'],'forward')),'B,b1,A,a1,a2,C');
-  assert.equal(order(reorderItems(list,['A'],'front')),'B,b1,C,A,a1,a2');
-  assert.equal(order(reorderItems(list,['C'],'backward')),'A,a1,a2,C,B,b1');
-  assert.equal(order(reorderItems(list,['C'],'back')),'C,A,a1,a2,B,b1');
+const reorderIt=(id,parentId)=>({id,parentId});
+const reorderOrder=(items)=>items.map(item=>item.id).join();
+
+test('reorderItems는 선택한 객체만 움직이고 부모는 자식 위치를 따라가며 보정한다',()=>{
+  const list=[reorderIt('A'),reorderIt('a1','A'),reorderIt('a2','A'),reorderIt('B'),reorderIt('b1','B'),reorderIt('C')];
+  assert.equal(reorderOrder(reorderItems(list,['A'],'forward')),'B,A,a1,a2,b1,C');
+  assert.equal(reorderOrder(reorderItems(list,['A'],'front')),'B,b1,C,A,a1,a2');
+  assert.equal(reorderOrder(reorderItems(list,['C'],'backward')),'A,a1,a2,B,C,b1');
+  assert.equal(reorderOrder(reorderItems(list,['C'],'back')),'C,A,a1,a2,B,b1');
+  assert.equal(reorderOrder(reorderItems([reorderIt('A'),reorderIt('t','A'),reorderIt('B')],['A'],'forward')),'B,A,t');
+  assert.equal(reorderOrder(reorderItems([reorderIt('A'),reorderIt('B'),reorderIt('t','A')],['A'],'front')),'B,A,t');
 });
 
-test('reorderItems는 여러 객체의 상대 순서를 유지한 채 함께 옮긴다',()=>{
+test('reorderItems는 새 마킹이 맨 뒤에 붙은 배열에서 자식을 건드리지 않는다',()=>{
+  const list=[reorderIt('A'),reorderIt('B'),reorderIt('t','A')];
+  assert.equal(reorderItems(list,['t'],'front'),list);
+  assert.equal(reorderItems(list,['t'],'forward'),list);
+  assert.equal(reorderOrder(reorderItems(list,['t'],'backward')),'A,t,B');
+  assert.equal(reorderOrder(reorderItems(list,['t'],'back')),'A,t,B');
+  assert.equal(reorderOrder(reorderItems(list,['B'],'front')),'A,t,B');
+  const pen=[reorderIt('A'),reorderIt('pen'),reorderIt('t','A')];
+  assert.equal(reorderOrder(reorderItems(pen,['pen'],'front')),'A,t,pen');
+});
+
+test('reorderItems는 여러 객체의 상대 순서를 유지한 채 서로 넘지 않고 함께 옮긴다',()=>{
   const list=['A','B','C','D'].map(id=>({id}));
   const order=(items)=>items.map(item=>item.id).join('');
   assert.equal(order(reorderItems(list,['A','C'],'forward')),'BADC');
@@ -709,15 +723,13 @@ test('reorderItems는 여러 객체의 상대 순서를 유지한 채 함께 옮
   assert.equal(order(reorderItems(list,['B','D'],'back')),'BDAC');
 });
 
-test('reorderItems는 자식 마킹을 같은 부모의 형제 사이에서만 옮긴다',()=>{
-  const it=(id,parentId)=>({id,parentId});
-  const list=[it('A'),it('a1','A'),it('a2','A'),it('B'),it('b1','B')];
-  const order=(items)=>items.map(item=>item.id).join();
-  assert.equal(order(reorderItems(list,['a1'],'forward')),'A,a2,a1,B,b1');
-  assert.equal(order(reorderItems(list,['a2'],'backward')),'A,a2,a1,B,b1');
+test('reorderItems는 자식이 부모 아래로 내려가지 않게 한다',()=>{
+  const list=[reorderIt('A'),reorderIt('a1','A'),reorderIt('a2','A'),reorderIt('B'),reorderIt('b1','B')];
+  assert.equal(reorderOrder(reorderItems(list,['a1'],'forward')),'A,a2,a1,B,b1');
+  assert.equal(reorderOrder(reorderItems(list,['a2'],'backward')),'A,a2,a1,B,b1');
   assert.equal(reorderItems(list,['a1'],'backward'),list,'맨 아래 자식은 부모 아래로 내려가지 않는다');
-  assert.equal(reorderItems(list,['a2'],'front'),list);
-  assert.equal(reorderItems(list,['b1'],'back'),list,'형제가 없는 자식은 움직이지 않는다');
+  assert.equal(reorderItems(list,['b1'],'back'),list);
+  assert.equal(reorderOrder(reorderItems(list,['a1','a2'],'back')),'A,a1,a2,B,b1');
 });
 
 test('reorderItems는 바뀐 것이 없으면 원래 배열을 돌려준다',()=>{
@@ -728,11 +740,8 @@ test('reorderItems는 바뀐 것이 없으면 원래 배열을 돌려준다',()=
   assert.equal(reorderItems(list,['A'],'back'),list);
   assert.equal(reorderItems(list,['A','B','C'],'forward'),list);
   assert.equal(reorderItems(list,[],'front'),list);
-});
-
-test('reorderItems는 섞여 있던 자식을 부모 묶음으로 모은다',()=>{
-  const list=[{id:'A'},{id:'B'},{id:'a1',parentId:'A'}];
-  assert.deepEqual(reorderItems(list,['B'],'back').map(item=>item.id),['B','A','a1']);
+  const own=[reorderIt('A'),reorderIt('t','A')];
+  assert.equal(reorderItems(own,['A'],'front'),own,'자신의 자식만 위에 있으면 앞으로 보내도 그대로다');
 });
 
 // 글자 폭이 10인 측정이다. 줄바꿈 조각은 pieces로 받는다.

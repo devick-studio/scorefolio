@@ -175,7 +175,7 @@ export function switchParent(item,previous,next) {
   const size=item.kind==='mask'?item.size:markStyle(item).size;
   if (size!==undefined) converted.size=size*markingScale(previous)/markingScale(next);
   // 텍스트 상자 너비는 글자 크기와 같은 좌표계라 같은 비율로 바꿔야 줄바꿈이 유지된다.
-  if (item.width!==undefined) converted.width=item.width*markingScale(previous)/markingScale(next);
+  if (item.width>0) converted.width=item.width*markingScale(previous)/markingScale(next);
   if (item.points?.length) {
     converted.points=points(item,convert);
     return converted;
@@ -510,39 +510,46 @@ export function alignItems(items,ids,command,reference,area,measureText) {
   })};
 }
 
-// 선택한 단위들의 상대 순서를 지키며 한 방향으로 옮긴다. 인접한 선택 묶음은 선택되지 않은 단위 하나를 넘는다.
-function reorderList(list,selected,command) {
-  const flags=list.map(selected);
-  if (command==='front') return [...list.filter((_,i)=>!flags[i]),...list.filter((_,i)=>flags[i])];
-  if (command==='back') return [...list.filter((_,i)=>flags[i]),...list.filter((_,i)=>!flags[i])];
-  const result=[...list],moved=[...flags];
-  const forward=command==='forward';
-  for (let n=0;n<result.length-1;n++) {
-    const i=forward?result.length-2-n:n+1,j=forward?i+1:i-1;
-    if (moved[i] && !moved[j]) {
-      [result[i],result[j]]=[result[j],result[i]];
-      [moved[i],moved[j]]=[moved[j],moved[i]];
-    }
-  }
-  return result;
-}
-
-// 레이어 순서 변경. 최상위 객체는 자식 마킹 묶음째, 자식은 같은 부모의 형제 사이에서만 옮긴다.
-// 바뀐 것이 없으면 원래 배열을 그대로 돌려준다.
+// 레이어 순서 변경. 평면 배열에서 선택한 객체만 옮기고, 자식은 항상 부모보다 위(뒤)에 둔다.
+// 부모가 없는 자식은 최상위로 본다. 바뀐 것이 없으면 원래 배열을 그대로 돌려준다.
 export function reorderItems(items,ids,command) {
   const selection=new Set(ids);
   const known=new Set(items.map(item=>item.id));
-  const children=new Map();
-  const roots=[];
-  for (const item of items) {
-    if (item.parentId && known.has(item.parentId)) {
-      if (!children.has(item.parentId)) children.set(item.parentId,[]);
-      children.get(item.parentId).push(item);
-    } else roots.push(item);
+  const isChild=(item)=>Boolean(item.parentId) && known.has(item.parentId);
+  const picked=items.filter(item=>selection.has(item.id));
+  let list=[...items];
+  const parentIndex=(item)=>list.findIndex(other=>other.id===item.parentId);
+  // 기준 객체 앞뒤로 옮긴다. 기준 위치는 옮길 객체를 뺀 뒤에 다시 찾는다.
+  const moveNear=(item,target,after)=>{
+    list.splice(list.indexOf(item),1);
+    list.splice(list.indexOf(target)+(after?1:0),0,item);
+  };
+  if (command==='front') {
+    list=[...list.filter(item=>!selection.has(item.id)),...picked];
+  } else if (command==='back') {
+    const kids=picked.filter(isChild);
+    list=[...picked.filter(item=>!isChild(item)),...list.filter(item=>!selection.has(item.id))];
+    for (const kid of [...kids].reverse()) list.splice(parentIndex(kid)+1,0,kid);
+  } else if (command==='forward') {
+    for (const item of [...picked].reverse()) {
+      const target=list.slice(list.indexOf(item)+1).find(other=>!selection.has(other.id) && other.parentId!==item.id);
+      if (target) moveNear(item,target,true);
+    }
+  } else if (command==='backward') {
+    for (const item of picked) {
+      const target=list.slice(0,list.indexOf(item)).reverse().find(other=>!selection.has(other.id));
+      if (target && !(isChild(item) && target.id===item.parentId)) moveNear(item,target,false);
+    }
   }
-  const result=reorderList(roots,item=>selection.has(item.id),command).flatMap(root=>
-    [root,...reorderList(children.get(root.id) ?? [],item=>selection.has(item.id),command)]);
-  return result.every((item,index)=>item===items[index])?items:result;
+  // 부모 아래로 내려간 자식은 부모 바로 뒤로 올린다. 아래쪽 자식부터 처리해 자식끼리의 순서를 유지한다.
+  for (let n=0;n<list.length;n++) {
+    let index=list.length-1;
+    while (index>=0 && !(isChild(list[index]) && parentIndex(list[index])>index)) index--;
+    if (index<0) break;
+    const [child]=list.splice(index,1);
+    list.splice(parentIndex(child)+1,0,child);
+  }
+  return list.every((item,index)=>item===items[index])?items:list;
 }
 
 // 범위 사각형 판정: 악보는 경계 전체가 들어올 때, 나머지 객체는 겹칠 때 고른다.
