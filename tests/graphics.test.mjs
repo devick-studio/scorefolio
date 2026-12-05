@@ -694,3 +694,23 @@ test('PDF는 텍스트 상자 채우기·테두리를 글자 아래에 사각형
   assert.equal((await run({ boxFill: '#ffeeaa' })).paint, OPS.fill);
   assert.equal((await run({ boxStroke: '#112233' })).paint, OPS.stroke);
 });
+
+test('PDF는 텍스트 상자 높이를 반영하고 세로 정렬만큼 글자를 아래로 옮긴다', async () => {
+  const run = async extra => {
+    const items = [{ kind: 'text', x: 100, y: 100, text: '가나', size: 20, width: 200, boxStroke: '#112233', ...extra }];
+    const { bytes } = await exportPdf([{ items }], async () => null);
+    const pdf = await getDocument({ data: bytes }).promise;
+    try {
+      const page = await pdf.getPage(1);
+      const { fnArray, argsArray } = await page.getOperatorList();
+      const path = fnArray.indexOf(OPS.constructPath);
+      const [found] = (await page.getTextContent()).items.filter(i => i.str.trim());
+      return { size: argsArray[path][2], y: found.transform[5] };
+    } finally { await pdf.loadingTask.destroy(); }
+  };
+  const top = await run({ height: 100 });
+  assert.deepEqual([top.size[2], top.size[3]], [210, 110], '내용 높이 100에 사방 5를 더한다');
+  assert.equal(top.y - (await run({ height: 100, valign: 'bottom' })).y, 75, '아래 맞춤은 내용 높이 100 - 줄 높이 25만큼 내려간다');
+  assert.equal(top.y - (await run({ height: 100, valign: 'middle' })).y, 37.5);
+  assert.deepEqual([...(await run({ height: 10, valign: 'bottom' })).size.slice(2)], [210, 35], '글이 height보다 크면 상자가 글에 맞춘다');
+});

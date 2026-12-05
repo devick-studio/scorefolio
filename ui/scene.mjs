@@ -18,6 +18,7 @@ import {
   sourceCrop,
   strokePoints,
   hasTextBox,
+  isBoxText,
   textBoxGeometry,
   textLines,
   TEXT_BOX_BORDER
@@ -268,7 +269,7 @@ function preview(score, getAsset, scale) {
   return entry.then(({ href }) => href);
 }
 
-async function paintItem(item, getAsset, screenScale) {
+async function paintItem(item, getAsset, screenScale, hitArea) {
   if (item.kind === 'score') {
     const crop = sourceCrop(item);
     const scale = Math.max(1, Math.ceil(screenScale * Math.max(item.w / crop.w, item.h / crop.h)));
@@ -309,7 +310,7 @@ async function paintItem(item, getAsset, screenScale) {
       'font-family': name,
       'xml:space': 'preserve'
     });
-    const { lines, content, box } = textLayout(item);
+    const { lines, content, box, textOffset } = textLayout(item);
     // 정렬한 글자는 text-anchor로 상자 가운데나 오른쪽 끝에 맞춰 줄마다 다시 재지 않는다.
     let x = item.x;
     if (item.align === 'center' || item.align === 'right') {
@@ -317,7 +318,7 @@ async function paintItem(item, getAsset, screenScale) {
       node.setAttribute('text-anchor', item.align === 'center' ? 'middle' : 'end');
     }
     for (const [index, { pieces }] of lines.entries()) {
-      const span = element('tspan', { x, y: item.y + size + index * size * 1.25 });
+      const span = element('tspan', { x, y: item.y + textOffset + size + index * size * 1.25 });
       if (pieces.some(piece => piece.bold || piece.italic)) {
         for (const piece of pieces) {
           const part = element('tspan');
@@ -329,13 +330,17 @@ async function paintItem(item, getAsset, screenScale) {
       } else span.textContent = pieces.map(piece => piece.text).join('');
       node.append(span);
     }
-    if (!hasTextBox(item)) return node;
+    // 상자 텍스트는 틀 안 빈 곳도 눌러 고를 수 있도록 편집기에서만 투명 판정 영역을 글자 아래에 둔다.
+    const hit = hitArea && isBoxText(item);
+    if (!hasTextBox(item) && !hit) return node;
     // 상자는 글자 아래에 그리고 마킹 불투명도를 함께 적용한다.
     const group = element('g');
-    group.append(element('rect', {
+    if (hit) group.append(element('rect', { x: box.x, y: box.y, width: box.width, height: box.height, fill: 'transparent' }));
+    if (hasTextBox(item)) group.append(element('rect', {
       x: box.x, y: box.y, width: box.width, height: box.height, opacity,
       fill: item.boxFill ?? 'none', stroke: item.boxStroke ?? 'none', 'stroke-width': TEXT_BOX_BORDER
-    }), node);
+    }));
+    group.append(node);
     return group;
   }
   const points = strokePoints(item);
@@ -381,7 +386,7 @@ export async function renderPage(svg, page, getAsset, options = {}) {
       group.setAttribute('clip-path', 'url(#' + clips.get(key) + ')');
     }
     if (item.id) group.dataset.id = item.id;
-    const painted = await paintItem(item, getAsset, screenScale);
+    const painted = await paintItem(item, getAsset, screenScale, options.hitArea);
     group.append(painted);
     // 얇은 선도 화면 기준 10px 폭으로 선택·삭제할 수 있도록 편집기에서만 투명 복제본을 둔다.
     if (options.hitArea && painted.tagName === 'polyline') {

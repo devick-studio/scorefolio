@@ -271,8 +271,10 @@ async function paintMark(page, item, getFont, fit) {
     const lines = textLines(item.kind === 'text' ? { ...item, text } : { text }, pieceWidth);
     const widths = lines.map(({ pieces }) => pieces.reduce((sum, piece) => sum + pieceWidth(piece), 0));
     const offsets = alignedLineOffsets(item.align, widths, item.width);
+    // 글자 블록은 세로 정렬 오프셋만큼 내려 그린다. 화면·경계 계산과 같은 기하를 쓴다.
+    const { box, textOffset } = item.kind === 'text' ? textBoxGeometry({ ...item, size }, widths) : {};
+    if (textOffset) baseline += textOffset;
     if (item.kind === 'text' && hasTextBox(item)) {
-      const { box } = textBoxGeometry({ ...item, size }, widths);
       page.drawRectangle({
         x: box.x, y: box.y, width: box.width, height: box.height,
         color: item.boxFill && ink(item.boxFill), borderColor: item.boxStroke && ink(item.boxStroke),

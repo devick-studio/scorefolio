@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { itemBounds, liftIntoPage, reorderItems, canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, moveItem, pagePoint, pasteItems, prepareSelectionMove, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, sharedProperties, stampPoints, switchParent } from '../domain/editor.mjs';
-import { inversePoint, itemCrop, itemMatrix, markingScale, pageLabels, scoreMatrix, strokePoints, textBoxGeometry, textLines, toScoreSpace, transformPoint } from '../domain/geometry.mjs';
+import { itemBounds, liftIntoPage, reorderItems, canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, moveItem, pagePoint, pasteItems, prepareSelectionMove, resizeMask, resizeScore, resizeTextBox, scoreAt, scoreOverlapsPage, sharedProperties, stampPoints, switchParent } from '../domain/editor.mjs';
+import { inversePoint, itemCrop, itemMatrix, markingScale, pageLabels, scoreMatrix, isBoxText, strokePoints, textBoxGeometry, textLines, toScoreSpace, transformPoint } from '../domain/geometry.mjs';
 
 const score={id:'score',kind:'score',nativeWidth:120,nativeHeight:100,x:30,y:20,w:100,h:80,angle:90,crop:{x:10,y:20,w:100,h:80}};
 const line={id:'line',kind:'line',parentId:'score',points:[[20,30],[50,50]],size:3};
@@ -672,7 +672,7 @@ test('stampPoints는 클릭만 한 기호를 클릭점 가운데에 놓고 끌�
 
 test('sharedProperties는 고른 마킹 모두에 있는 속성 키만 돌려준다',()=>{
   const keys=kinds=>[...sharedProperties(kinds.map(kind=>({kind})))].sort();
-  assert.deepEqual(keys(['text','text']),['align','bold','boxFill','boxStroke','color','font','fontSize','italic','opacity']);
+  assert.deepEqual(keys(['text','text']),['align','bold','boxFill','boxStroke','color','font','fontSize','italic','opacity','valign']);
   assert.deepEqual(keys(['text','part']),['color','fontSize','opacity']);
   // 글자 크기와 선 굵기는 다른 속성이라 함께 고르면 크기를 편집하지 않는다.
   assert.deepEqual(keys(['text','pen']),['color','opacity']);
@@ -760,14 +760,35 @@ test('textLines는 width가 있는 텍스트만 줄바꿈하고 머리글 라벨
 
 test('textBoxGeometry는 내용 영역과 사방 size/4를 넓힌 상자를 계산한다',()=>{
   const item={x:100,y:50,size:20};
-  assert.deepEqual(textBoxGeometry(item,[30,80]),{content:{x:100,y:50,width:80,height:50},box:{x:95,y:45,width:90,height:60}});
+  assert.deepEqual(textBoxGeometry(item,[30,80]),{content:{x:100,y:50,width:80,height:50},box:{x:95,y:45,width:90,height:60},textOffset:0});
   assert.equal(textBoxGeometry({...item,width:200},[30,80]).content.width,200,'width가 있으면 그 값이 상자 너비다');
+});
+
+test('textBoxGeometry의 height는 최소 높이이고 valign은 글자 블록 시작 위치를 정한다',()=>{
+  const item={x:100,y:50,size:20,height:100};
+  const geometry=extra=>textBoxGeometry({...item,...extra},[30,80]);
+  assert.deepEqual(geometry({}).content,{x:100,y:50,width:80,height:100});
+  assert.deepEqual(geometry({}).box,{x:95,y:45,width:90,height:110},'틀은 내용 영역에 사방 size/4를 더한다');
+  assert.equal(geometry({}).textOffset,0,'기본 세로 정렬은 위다');
+  assert.equal(geometry({valign:'top'}).textOffset,0);
+  assert.equal(geometry({valign:'middle'}).textOffset,25,'(내용 높이 100 - 줄 높이 50) / 2');
+  assert.equal(geometry({valign:'bottom'}).textOffset,50);
+  assert.equal(geometry({height:30,valign:'bottom'}).content.height,50,'글이 height를 넘으면 상자가 자란다');
+  assert.equal(geometry({height:30,valign:'bottom'}).textOffset,0);
+  assert.equal(geometry({height:null}).content.height,50);
+});
+
+test('isBoxText는 width·height·상자 색 중 하나가 있는 텍스트다',()=>{
+  assert.equal(isBoxText({}),false);
+  for (const extra of [{width:50},{height:30},{boxFill:'#fff'},{boxStroke:'#000'}]) assert.equal(isBoxText(extra),true,JSON.stringify(extra));
+  assert.equal(isBoxText({width:null,height:null}),false);
+  assert.equal(isBoxText({width:50,prewrapped:true}),false,'송폼·키 라벨은 상자가 아니다');
 });
 
 test('고정 너비 텍스트의 경계는 줄바꿈과 정렬 상자를 따르고, 상자 색이 있으면 테두리 바깥까지 넓다',()=>{
   const base={id:'t',kind:'text',x:100,y:50,size:20,text:'aa bb cc',width:50};
   const bounds=item=>itemBounds(item,undefined,tenPerChar);
-  assert.deepEqual(bounds(base),{left:100,right:150,top:50,bottom:100});
+  assert.deepEqual(bounds(base),{left:95,right:155,top:45,bottom:105},'상자 텍스트는 상자 색이 없어도 틀이 경계다');
   assert.deepEqual(bounds({...base,boxFill:'#ffffff'}),{left:94.5,right:155.5,top:44.5,bottom:105.5});
   assert.deepEqual(bounds({...base,boxStroke:'#000000'}),bounds({...base,boxFill:'#ffffff'}));
   assert.equal(bounds({...base,width:undefined}).right,180,'자동 너비는 가장 긴 줄 폭이다');
@@ -775,10 +796,50 @@ test('고정 너비 텍스트의 경계는 줄바꿈과 정렬 상자를 따르�
   assert.equal(itemBounds(base,undefined,()=>undefined),undefined,'잴 수 없으면 경계도 없다');
 });
 
+test('높이와 세로 정렬은 글자 위치와 틀 경계에 반영된다',()=>{
+  const base={id:'t',kind:'text',x:100,y:50,size:20,text:'aa',height:120,valign:'bottom'};
+  const bounds=item=>itemBounds(item,undefined,tenPerChar);
+  assert.deepEqual(bounds({...base,valign:'top'}),{left:95,right:125,top:45,bottom:175},'틀은 높이 120에 사방 5');
+  const bottom=bounds(base);
+  assert.deepEqual([bottom.top,bottom.bottom],[45,175],'세로 정렬은 틀을 바꾸지 않는다');
+  assert.equal(bounds({...base,height:undefined,boxFill:'#fff'}).bottom,80.5,'height가 없으면 한 줄 높이에 테두리 절반을 더한다');
+});
+
+test('resizeTextBox는 틀 가장자리를 끌어 내용 너비·높이를 정하고 글자보다 작아지지 않는다',()=>{
+  const item={id:'t',kind:'text',x:100,y:50,size:20,text:'aa bb cc'};
+  const layout={content:{x:100,y:50,width:80,height:25},box:{x:95,y:45,width:90,height:35}};
+  const lines=candidate=>Math.max(1,Math.ceil(80/Math.max(candidate.width??80,1)));
+  const resize=(handle,to,from=layout)=>resizeTextBox(item,undefined,handle,to,from,lines);
+  const east=resize('e',{x:300,y:0});
+  assert.equal(east.width,195,'e: 틀 오른쪽 끝 300 -> 내용 오른쪽 295 - 100');
+  assert.equal(east.height,undefined,'변 가운데 e는 높이를 건드리지 않는다');
+  const west=resize('w',{x:55,y:0});
+  assert.deepEqual([west.x,west.width],[60,120],'w는 오른쪽 끝(180)을 고정한다');
+  assert.equal(resize('w',{x:400,y:0}).width,20,'최소 내용 너비는 글자 크기다');
+  const south=resize('s',{x:0,y:200});
+  assert.deepEqual([south.y,south.height],[50,145],'s: 틀 아래 200 -> 내용 아래 195 - 50');
+  assert.equal(south.width,undefined,'n·s는 자동 너비를 고정하지 않는다');
+  const north=resize('n',{x:0,y:20});
+  assert.deepEqual([north.y,north.height],[25,50],'n은 아래 변(내용 아래 75)을 고정한다');
+  assert.equal(resize('s',{x:0,y:0}).height,25,'최소 내용 높이는 줄 높이다');
+  const corner=resize('se',{x:300,y:200});
+  assert.deepEqual([corner.width,corner.height],[195,145]);
+  const narrow=resize('se',{x:100,y:200});
+  assert.equal(narrow.width,20);
+  assert.equal(narrow.height,145,'너비가 줄어 줄이 늘어도 요청 높이가 더 크면 그대로다');
+  assert.equal(resize('se',{x:100,y:0}).height,100,'너비 20이면 네 줄(80/20)이라 최소 높이 4*25=100');
+});
+
 test('MARK_PROPERTIES.text에 boxStroke·boxFill이 있다',()=>{
   const shared=sharedProperties([{kind:'text'},{kind:'text'}]);
   assert.ok(shared.has('boxStroke')&&shared.has('boxFill'));
   assert.ok(!sharedProperties([{kind:'text'},{kind:'pen'}]).has('boxFill'));
+});
+
+test('switchParent는 텍스트 높이도 너비와 같은 비율로 바꾼다',()=>{
+  const scaled={...score,angle:0,crop:{x:0,y:0,w:100,h:80},w:200,h:160};
+  const moved=switchParent({id:'t',kind:'text',x:10,y:10,size:10,width:60,height:40,text:'가'},undefined,scaled);
+  assert.ok(Math.abs(moved.height/40-moved.size/10)<1e-9);
 });
 
 test('switchParent는 텍스트 너비도 글자 크기와 같은 비율로 바꿔 줄바꿈이 유지된다',()=>{

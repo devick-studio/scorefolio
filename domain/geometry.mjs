@@ -168,18 +168,27 @@ export function textLines(item, measure) {
 
 export const TEXT_BOX_BORDER = 1;
 
-// 텍스트 상자 기하다. 화면·PDF·경계 계산이 공유한다. 내용 영역은 x,y에서 시작하고, 상자는 사방 size/4를 넓힌다.
-// lineWidths는 줄별 글자 폭이며, 상자 너비는 width가 없으면 가장 긴 줄 폭이다.
+// 텍스트 상자 기하다. 화면·PDF·경계 계산이 공유한다. 내용 영역은 x,y에서 시작하고, 틀(box)은 사방 size/4를 넓힌다.
+// lineWidths는 줄별 글자 폭이다. 너비는 width가 없으면 가장 긴 줄 폭이고, 높이는 height(최소값)와 글자 블록 높이 중 큰 값이다.
+// textOffset은 내용 영역 위에서 글자 블록까지의 거리로, valign(top·middle·bottom)이 정한다.
 export function textBoxGeometry(item, lineWidths) {
   const size = item.size ?? 16, pad = size * 0.25;
-  const width = item.width ?? Math.max(0, ...lineWidths), height = lineWidths.length * size * 1.25;
+  const textHeight = lineWidths.length * size * 1.25;
+  const width = item.width ?? Math.max(0, ...lineWidths), height = Math.max(item.height ?? 0, textHeight);
+  const free = height - textHeight;
   return {
     content: { x: item.x, y: item.y, width, height },
-    box: { x: item.x - pad, y: item.y - pad, width: width + 2 * pad, height: height + 2 * pad }
+    box: { x: item.x - pad, y: item.y - pad, width: width + 2 * pad, height: height + 2 * pad },
+    textOffset: item.valign === 'middle' ? free / 2 : item.valign === 'bottom' ? free : 0
   };
 }
 
+export const TEXT_VALIGNS = ['top', 'middle', 'bottom'];
+
 export const hasTextBox = item => Boolean(item.boxStroke || item.boxFill);
+
+// 틀(box)을 선택 윤곽·손잡이·경계에 쓰는 텍스트다. 아니면 글자 경계를 쓴다. 송폼·키 라벨(prewrapped)은 편집 대상이 아니라 제외한다.
+export const isBoxText = item => !item.prewrapped && (item.width > 0 || item.height > 0 || hasTextBox(item));
 
 export function markStyle(item) {
   if (item.kind === 'part') return { color: item.color ?? '#1e3a8a', opacity: item.opacity ?? 1, size: item.size ?? 18 };
