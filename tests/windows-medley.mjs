@@ -198,6 +198,9 @@ try {
   assert.deepEqual(piece.crop,crop);
   await shown(piece.id).locator('image').waitFor();
   const grab={x:piece.x+piece.w*.4,y:piece.y+piece.h*.35};
+  // 선택되지 않은 악보를 끌면 범위 선택이 되므로 먼저 클릭해 선택한 뒤 끈다.
+  const pick=await point(grab.x,grab.y);
+  await win.mouse.click(pick.x,pick.y);
   await drag(grab.x,grab.y,130+piece.w*.4,520+piece.h*.35);
   edited=await draftAfter(doc=>doc.pages[2].items[1].y>510);
   const positioned=edited.pages[2].items[1];

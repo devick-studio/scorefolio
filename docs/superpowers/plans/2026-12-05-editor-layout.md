@@ -477,3 +477,30 @@ Produces:
   - 대상 기준: 1·2·7·8·9·11·12·13
   - 방법: 관련 GUI 스크립트 `windows-header-layout`·`windows-parts`·`windows-medley`만 1회 실행하고, PDF 블록 위치를 확인한다.
 - [ ] **Step 4**: 이 계획에 검증 커밋·명령·결과를 기록한다. `superpowers:finishing-a-development-branch`로 정리한다.
+
+## 검증 기록 (2026-12-05)
+
+- 환경: Windows 11 Pro 10.0.26300, Node v26.13.0, 개발 빌드(`electron .`)
+- Task 1~6 완료 커밋: 3b76f36, 5b9f638, 4c84a6b, 293b940, b1e0c71, 9eba467
+- 리뷰 반영 커밋: 8b20b88
+- `npm run lint` 통과. `npm test` 369/369 통과(리뷰 반영 후 1회).
+- 독립 코드 리뷰(Sonnet, 1회): Critical 0, "With fixes"
+  - Important 2건과 Minor 1건(기존 숫자 영역 결과 보존, Important로 상향)을 회귀 테스트와 함께 수정했다.
+  - 남긴 Minor
+    - 방향키 연속 입력의 단계 묶음 없음
+    - 클램프 전 값 비교
+    - 글꼴 준비 전 측정 가능성
+    - 편집 모드에서 이전 도구 옵션 막대가 남음
+    - 선 객체 범위 판정이 경계 상자 기준
+- Windows GUI 결과
+  - `windows-header-layout`, `windows-parts`, `windows-flow` 통과
+  - `windows-medley`는 "선택 없이 바로 끌어 이동" 가정을 클릭 선택 후 이동으로 갱신한 뒤 통과
+  - `editor-ui`는 67/67 통과
+- 수용 기준 1(QA 임시 스크립트): 여백 0에서 블록을 X=100으로 옮긴 뒤 내보낸 PDF의 송폼 x=100pt
+- 수용 기준 13(QA): 블록 Y=760에 매우 긴 송폼을 넣어도 화면이 멈추지 않았고 PDF 내보내기가 완료됐다. 6pt 하한에서 줄 수가 많으면 페이지 아래로 넘친다(계획이 허용한 범위).
+- 간헐 실패
+  - editor-ui "기호를 그릴 때와 선택해 편집할 때 같은 빠른 색상을 쓴다"가 3회 중 1회 실패했다. 이 테스트는 변경 전 경로를 쓴다.
+  - 기존 D114 부류로 보이며 원인은 미확인이다.
+- 미실행
+  - 자르기 커서·도구 유지·정렬·크기 경계는 editor-ui 자동 테스트로만 확인했다.
+  - 드래그 대상이 다른 나머지 `windows-*` 스크립트는 실행하지 않았다.
