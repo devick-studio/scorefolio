@@ -85,6 +85,13 @@ test('문단 첫 공백(들여쓰기)은 유지하고 자동 줄바꿈 위치의
   assert.deepEqual(lineTexts(wrapRichLines('a\n  b', undefined, 1000, measurePiece)), ['a', '  b']);
 });
 
+test('상자보다 넓은 들여쓰기는 빈 줄을 만들지 않고 버린다', () => {
+  assert.deepEqual(lineTexts(wrapRichLines('    abc', undefined, 20, measurePiece)), ['ab', 'c']);
+  const lines = wrapRichLines('    abc', undefined, 30, measurePiece);
+  assert.deepEqual(lineTexts(lines), ['abc']);
+  assert.equal(lines[0].start, 4);
+});
+
 test('너비보다 긴 어절은 글자 단위로 끊고 서로게이트 쌍은 나누지 않는다', () => {
   assert.deepEqual(lineTexts(wrapRichLines('abcdefg', undefined, 30, measurePiece)), ['abc', 'def', 'g']);
   assert.deepEqual(lineTexts(wrapRichLines('a😀😀😀', undefined, 10, measurePiece)), ['a', '😀', '😀', '😀']);

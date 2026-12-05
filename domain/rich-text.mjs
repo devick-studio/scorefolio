@@ -118,7 +118,12 @@ export function wrapRichLines(text, formats, width, measure) {
       if (line.some(item => item.char.trim()) && widthOf([...line, ...token]) > width) flush();
       if (!line.length && space && wrapped) continue;
       for (const item of token) {
-        if (line.length && widthOf([...line, item]) > width) flush();
+        if (line.length && widthOf([...line, item]) > width) {
+          // 공백만 있는 줄(상자보다 넓은 들여쓰기)은 빈 줄로 내보내지 않고 넘치는 들여쓰기를 버린다.
+          if (line.some(other => other.char.trim())) flush();
+          else if (!item.char.trim()) continue;
+          else line = [];
+        }
         line.push(item);
       }
     }
