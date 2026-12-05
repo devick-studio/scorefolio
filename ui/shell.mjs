@@ -1306,6 +1306,7 @@ function shortcuts(){
     ['방향키 / Shift+방향키','선택한 객체를 1pt / 10pt 이동'],['Ctrl+A','현재 페이지의 모든 객체 선택'],
     ['Ctrl+B / Ctrl+I','선택한 텍스트 · 편집 중인 글자의 굵게 / 기울임'],
     ['Ctrl+] / Ctrl+[','선택한 객체를 한 단계 앞으로 / 뒤로 (Shift를 함께 누르면 맨 앞 / 맨 뒤)'],
+    ['객체 우클릭 / ContextMenu / Shift+F10','순서 메뉴 열기 (앞으로·뒤로 보내기)'],
     ['Ctrl+휠','포인터를 중심으로 확대·축소'],['Space+드래그','악보 화면 이동']
   ])list.append(el('dt',keys),el('dd',meaning));
   box.append(list);

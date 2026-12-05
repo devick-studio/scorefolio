@@ -2686,6 +2686,69 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       }
     });
 
+    await t.test('우클릭 메뉴는 객체를 골라 순서 명령을 보이고 실행하며, 빈 곳에서는 열리지 않는다',async()=>{
+      const items=[initial.items[0],
+        {id:'low',kind:'text',text:'아래',x:150,y:620,size:16,parentId:null},
+        {id:'high',kind:'text',text:'위',x:300,y:620,size:16,parentId:null}];
+      await show({id:'context-menu',form:'',key:'',items});
+      const menu=win.getByRole('menu',{name:'순서',exact:true});
+      const entry=name=>menu.getByRole('menuitem',{name,exact:true});
+      const ids=async()=>(await current()).items.map(item=>item.id).join();
+      const outlines=win.locator('.score-editor__overlay .score-editor__outline');
+      await canvas.locator('[data-id="low"] text').click();
+      await canvas.locator('[data-id="high"] text').click({button:'right'});
+      await menu.waitFor();
+      assert.equal(await outlines.count(),1,'우클릭한 객체만 선택한다');
+      assert.equal(await win.evaluate(()=>document.activeElement.closest('[role=menu]')!==null),true,'메뉴로 초점이 간다');
+      assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),
+        ['맨 앞으로 가져오기Ctrl+Shift+]','앞으로 가져오기Ctrl+]','뒤로 보내기Ctrl+[','맨 뒤로 보내기Ctrl+Shift+[']);
+      assert.equal(await entry('맨 앞으로 가져오기').isDisabled(),true,'이미 맨 앞이면 비활성이다');
+      assert.equal(await entry('앞으로 가져오기').isDisabled(),true);
+      assert.equal(await entry('뒤로 보내기').isDisabled(),false);
+      await entry('맨 뒤로 보내기').click();
+      await menu.waitFor({state:'hidden'});
+      assert.equal(await ids(),'high,sample,low','맨 뒤로 보내면 첫 항목이 된다');
+      assert.equal(await win.evaluate(()=>document.activeElement.getAttribute('aria-label')),'악보 편집 캔버스','초점이 캔버스로 돌아온다');
+      await win.keyboard.press('Control+z');
+      assert.equal(await ids(),'sample,low,high');
+      await canvas.locator('[data-id="low"] text').click({button:'right'});
+      await menu.waitFor();
+      await win.keyboard.press('Escape');
+      await menu.waitFor({state:'hidden'});
+      assert.equal(await outlines.count(),1,'Esc는 메뉴만 닫고 선택은 유지한다');
+      await canvas.locator('[data-id="low"] text').click({button:'right'});
+      await menu.waitFor();
+      await win.mouse.click(5,5);
+      await menu.waitFor({state:'hidden'});
+      const blank=await at(500,100);
+      await win.mouse.click(blank.x,blank.y,{button:'right'});
+      assert.equal(await menu.isVisible(),false,'빈 곳은 메뉴를 열지 않는다');
+    });
+
+    await t.test('ContextMenu 키와 Shift+F10은 선택 윤곽 왼쪽 위에서 메뉴를 열고 화살표와 Enter로 실행한다',async()=>{
+      const items=[initial.items[0],
+        {id:'low',kind:'text',text:'아래',x:150,y:620,size:16,parentId:null},
+        {id:'high',kind:'text',text:'위',x:300,y:620,size:16,parentId:null}];
+      await show({id:'context-key',form:'',key:'',items});
+      const menu=win.getByRole('menu',{name:'순서',exact:true});
+      const ids=async()=>(await current()).items.map(item=>item.id).join();
+      await canvas.locator('[data-id="high"] text').click();
+      await win.keyboard.press('Shift+F10');
+      await menu.waitFor();
+      const [outline,box]=await Promise.all([win.locator('.score-editor__overlay .score-editor__outline').evaluate(node=>node.getBoundingClientRect().toJSON()),menu.boundingBox()]);
+      assert.ok(Math.abs(box.x-outline.x)<2 && Math.abs(box.y-outline.y)<2,JSON.stringify({outline,box}));
+      await win.keyboard.press('Escape');
+      await menu.waitFor({state:'hidden'});
+      await win.keyboard.press('ContextMenu');
+      await menu.waitFor();
+      assert.equal(await win.evaluate(()=>document.activeElement.textContent.includes('뒤로 보내기')),true,'첫 활성 항목에 초점이 있다');
+      await win.keyboard.press('ArrowDown');
+      await win.keyboard.press('Enter');
+      await menu.waitFor({state:'hidden'});
+      assert.equal(await ids(),'high,sample,low','ArrowDown으로 옮긴 맨 뒤로 보내기를 Enter로 실행한다');
+      assert.equal(await win.evaluate(()=>document.activeElement.getAttribute('aria-label')),'악보 편집 캔버스');
+    });
+
     assert.deepEqual(errors,[]);
   } finally {
     await app?.close();

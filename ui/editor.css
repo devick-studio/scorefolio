@@ -164,6 +164,30 @@
   background: var(--accent-surface, #dfe6f6);
 }
 .score-editor__symbol-menu [aria-checked=true] .score-editor__symbol-check { visibility: visible; }
+.score-editor__context-menu {
+  display: grid;
+  position: fixed;
+  z-index: 5;
+  min-width: 200px;
+  padding: 4px;
+  border: 1px solid var(--edit-border);
+  border-radius: var(--control-radius);
+  background: var(--paper, white);
+  box-shadow: 0 3px 12px var(--shadow-color);
+}
+.score-editor .score-editor__context-menu button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 18px;
+  min-height: 32px;
+  padding: 3px 7px;
+  border: 0;
+  font-weight: 400;
+  text-align: start;
+  white-space: nowrap;
+}
+.score-editor__context-menu kbd { color: var(--edit-muted); font: inherit; font-size: 12px; }
 :is(.score-editor,.score-editor__detached) label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 :is(.score-editor,.score-editor__detached) label + label { margin-left: 5px; }
 :is(.score-editor,.score-editor__detached) label :is(input,select) { font-size: 13px; font-weight: 400; }

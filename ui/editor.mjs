@@ -810,6 +810,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
 
   function setZoom(factor,event,fitMode='page') {
     if (!page) return;
+    closeContext();
     if (factor!==null) {
       const next=Math.max(Math.min(0.08,zoom),Math.min(5,zoom*factor));
       if (next===zoom) return;
@@ -976,6 +977,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
 
   function changeMode(next,focus=viewport) {
     closeSymbols();
+    closeContext();
     finishText();
     cancelDrag();
     endPan();
@@ -1630,6 +1632,81 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (items!==page.items) applyItems(items,{message:orderCommands.find(([key])=>key===command)[1].replace('가져오기','가져왔').replace('보내기','보냈')+'습니다.'});
   }
   for (const button of orderButtons) button.addEventListener('click',()=>reorder(button.dataset.order));
+
+  // 캔버스 우클릭·ContextMenu 키로 여는 순서 메뉴. 순서 버튼과 같은 reorder()를 쓴다.
+  const contextMenu=document.createElement('div');
+  contextMenu.className='score-editor__context-menu';
+  contextMenu.setAttribute('role','menu');
+  contextMenu.setAttribute('aria-label','순서');
+  contextMenu.tabIndex=-1;
+  contextMenu.hidden=true;
+  contextMenu.innerHTML=orderCommands.map(([key,label,hint,shortcut])=>`<button type="button" role="menuitem" tabindex="-1" data-order="${key}"
+    aria-keyshortcuts="${shortcut}"><span>${label}</span><kbd aria-hidden="true">${hint}</kbd></button>`).join('');
+  root.append(contextMenu);
+  const contextItems=Array.from(contextMenu.querySelectorAll('button'));
+
+  function openContext(x,y) {
+    for (const button of contextItems) button.disabled=reorderItems(page.items,selectedIds,button.dataset.order)===page.items;
+    contextMenu.hidden=false;
+    const room=document.documentElement;
+    contextMenu.style.left=Math.max(0,Math.min(x,room.clientWidth-contextMenu.offsetWidth))+'px';
+    contextMenu.style.top=Math.max(0,Math.min(y,room.clientHeight-contextMenu.offsetHeight))+'px';
+    (contextItems.find(button=>!button.disabled) ?? contextMenu).focus({preventScroll:true});
+  }
+
+  function closeContext(restoreFocus=false) {
+    if (contextMenu.hidden) return;
+    contextMenu.hidden=true;
+    if (restoreFocus) viewport.focus({preventScroll:true});
+  }
+
+  function contextAvailable() {
+    return page && !drag && !typing && !headerMode && mode==='select';
+  }
+
+  function openContextAtSelection() {
+    if (!contextAvailable() || !selectedIds.size) return;
+    const boxes=Array.from(overlay.querySelectorAll('.score-editor__outline'),node=>node.getBoundingClientRect());
+    if (!boxes.length) return;
+    openContext(Math.min(...boxes.map(box=>box.left)),Math.min(...boxes.map(box=>box.top)));
+  }
+
+  viewport.addEventListener('contextmenu',event=>{
+    // 편집 중인 글 상자는 기본 메뉴(붙여넣기 등)를 그대로 쓴다.
+    if (event.target.closest?.('.score-editor__input')) return;
+    event.preventDefault();
+    if (!contextAvailable() || !paper.contains(event.target)) return;
+    const point=getPoint(event);
+    const item=hit(event.target) ?? insideSelected(point);
+    if (!item) return;
+    if (!selectedIds.has(item.id)) select(item);
+    openContext(event.clientX,event.clientY);
+  });
+  contextMenu.addEventListener('click',event=>{
+    const button=event.target.closest('button');
+    if (!button || button.disabled) return;
+    closeContext(true);
+    reorder(button.dataset.order);
+  });
+  contextMenu.addEventListener('keydown',event=>{
+    event.stopPropagation();
+    const enabled=contextItems.filter(button=>!button.disabled);
+    const at=enabled.indexOf(document.activeElement);
+    const move={ArrowDown:()=>enabled[(at+1)%enabled.length],ArrowUp:()=>enabled[(at-1+enabled.length)%enabled.length],
+      Home:()=>enabled[0],End:()=>enabled.at(-1)}[event.key];
+    if (move) {
+      event.preventDefault();
+      move()?.focus({preventScroll:true});
+    } else if (event.key==='Escape' || event.key==='Tab') {
+      event.preventDefault();
+      closeContext(true);
+    }
+  });
+  document.addEventListener('pointerdown',event=>{
+    if (!contextMenu.hidden && !contextMenu.contains(event.target)) closeContext();
+  },true);
+  window.addEventListener('blur',()=>closeContext());
+  viewport.addEventListener('scroll',()=>closeContext());
   actions.restore.addEventListener('click',()=>{if (selected()?.kind==='score') updateItem(restoreScore(selected(),page.defaultHeaderBottom,pageLayout.height),'악보 배치를 복원했습니다.');});
   actions.rotateLeft.addEventListener('click',()=>rotate((selected()?.angle ?? 0)-90));
   actions.rotateRight.addEventListener('click',()=>rotate((selected()?.angle ?? 0)+90));
@@ -1800,6 +1877,12 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       if (event.target===viewport) event.preventDefault();
       return;
     }
+    if (event.key==='ContextMenu' || (event.key==='F10' && event.shiftKey && !event.ctrlKey && !event.altKey)) {
+      openContextAtSelection();
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (headerMode) {
       headerKey(event);
       return;
@@ -1851,7 +1934,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   const resize=new ResizeObserver(()=>{
     const previous=zoom;
     sizePaper();
-    if (previous!==zoom) repaint();
+    if (previous!==zoom) {
+      closeContext();
+      repaint();
+    }
   });
   resize.observe(viewport);
   watchPixelRatio();
@@ -1866,6 +1952,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
 
   function show(next,{keepHistory=false}={}) {
     if (destroyed) return;
+    closeContext();
     if (next && next.id===page?.id && JSON.stringify(next.items)===JSON.stringify(page.items)) {
       const {items,...previous}=page;
       const {items:nextItems,...metadata}=next;
