@@ -364,7 +364,8 @@ try {
   assert.equal(await form.getByRole('button',{name:'자두색',exact:true}).isVisible(),true);
   assert.equal(await form.getByRole('button',{name:'진한 빨강',exact:true}).isVisible(),true);
   assert.equal(await key.getByRole('button',{name:'자두색',exact:true}).count(),0);
-  await form.getByRole('button',{pressed:true}).click();
+  // 송폼 서식에는 눌린 글자 정렬 버튼도 있으므로 빠른 색상 묶음 안에서 고른다.
+  await form.getByRole('group',{name:'빠른 색상',exact:true}).getByRole('button',{pressed:true}).click();
   const picker=win.getByRole('dialog',{name:'빠른 색상 바꾸기',exact:true});
   assert.ok(await picker.evaluate(node=>{
     const box=node.getBoundingClientRect();
