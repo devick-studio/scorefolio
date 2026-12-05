@@ -514,7 +514,8 @@
   .score-editor .score-editor__symbol-button { width: 40px; }
 }
 @media (max-height: 700px) {
-  .score-editor__bar--options { height: 115px; padding-block: 2px; }
+  /* 낮은 창은 캔버스가 우선이다. 텍스트의 글자·상자 두 줄만 보이고 정렬·순서 줄은 스크롤로 닿는다. */
+  .score-editor__bar--options { height: 80px; padding-block: 2px; }
   .score-editor__viewport { padding: 12px; }
 }
 .score-editor__icon-button[aria-pressed=mixed]::before {

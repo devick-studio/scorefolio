@@ -2963,20 +2963,22 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await button('선택').click();
     });
 
-    await t.test('내장 속성 막대는 텍스트를 골라도 두 줄이 모두 스크롤 없이 보인다',async()=>{
+    await t.test('내장 속성 막대는 텍스트의 글자·상자 줄을 가리지 않고, 낮은 창에서는 캔버스를 위해 낮게 유지한다',async()=>{
       await show({id:'bar-fit',form:'',key:'',items:[initial.items[0],{id:'tx',kind:'text',text:'가',x:150,y:620,size:20,width:200,height:60,parentId:null}]});
       await canvas.locator('[data-id="tx"] text').click();
       const fit=()=>win.evaluate(()=>{
         const bar=document.querySelector('.score-editor__bar--options');
         const bottom=Math.max(...[...bar.querySelectorAll('[data-row]')].map(row=>row.getBoundingClientRect().bottom));
-        return {scroll:bar.scrollHeight,client:bar.clientHeight,overflow:bottom-bar.getBoundingClientRect().bottom};
+        return {scroll:bar.scrollHeight,client:bar.clientHeight,height:bar.offsetHeight,overflow:bottom-bar.getBoundingClientRect().bottom};
       });
       try {
-        for (const [width,height] of [[1024,800],[1024,690]]) {
-          await setWindow(width,height);
-          const size=await fit();
-          assert.ok(size.scroll<=size.client && size.overflow<=0,width+'x'+height+': '+JSON.stringify(size));
-        }
+        await setWindow(1024,800);
+        let size=await fit();
+        assert.ok(size.scroll<=size.client && size.overflow<=0,'1024x800: '+JSON.stringify(size));
+        // 낮은 창에서는 정렬·순서 줄을 스크롤로 넘기고 글자·상자 줄만 보이게 해 캔버스 높이를 지킨다.
+        await setWindow(1024,690);
+        size=await fit();
+        assert.ok(size.overflow<=0 && size.height<=80,'1024x690: '+JSON.stringify(size));
       } finally { await setWindow(1000,940); }
     });
 
