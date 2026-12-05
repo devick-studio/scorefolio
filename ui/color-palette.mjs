@@ -15,7 +15,6 @@ const catalog=[
   ['적갈색','#743c39'],['밤색','#4b2920'],['베이지','#d8bd95'],['올리브','#697136'],
   ['쑥색','#819477'],['회청색','#628199'],['남색','#23305f'],['버건디','#641e3c'],
 ];
-export const colorCatalog=catalog;
 const names=new Map(catalog.map(([name,value])=>[value,name]));
 const textColors=['#111111','#374151','#991b1b','#1e3a8a','#14532d','#581c87'];
 const inkColors=['#111111','#d1222e','#1d4ed8','#16803c','#6d28d9','#a84c14'];
@@ -242,5 +241,36 @@ export function createColorPalette(onChange) {
   }
 
   element.addEventListener(paletteEvent,refresh);
+  return {element,update};
+}
+
+// 텍스트 상자 색 팔레트는 고정 색이다. 첫 칩 "없음"(빈 값)을 포함하며 색을 바꾸는 팝오버는 없다.
+export const boxPalettes=Object.freeze({
+  boxStroke:{label:'상자 테두리',short:'테두리',colors:[['검정','#111111'],['진회색','#374151'],['빨강','#d1222e'],['파랑','#1d4ed8'],['초록','#16803c'],['보라','#6d28d9']]},
+  boxFill:{label:'상자 채우기',short:'채우기',colors:[['연노랑','#fff4ad'],['연분홍','#ffe1ea'],['연한 하늘','#d9f0ff'],['연한 연두','#e4f5bd'],['라벤더','#e5d9ff'],['연회색','#eeeeee']]},
+});
+
+// onChange(value)는 빈 문자열이면 없음이다. update(value)는 값이 섞였으면 undefined를 받아 눌린 칩 없이 보인다.
+export function createBoxPalette(property,onChange) {
+  const {label,short,colors}=boxPalettes[property];
+  const element=el('div',null,'color-palette color-palette--box');
+  element.setAttribute('role','group');
+  element.setAttribute('aria-label',label);
+  const title=el('span',short,'color-palette__label');
+  title.setAttribute('aria-hidden','true');
+  const group=el('div',null,'color-palette__quick');
+  const chips=[['없음','']].concat(colors).map(([name,value])=>{
+    const button=swatch(()=>onChange(value));
+    paintSwatch(button,label+' · '+name,value || '#ffffff',false);
+    if (!value) button.classList.add('color-palette__swatch--none');
+    return {button,value};
+  });
+  group.append(...chips.map(({button})=>button));
+  element.append(title,group);
+  function update(value) {
+    const current=value===undefined?undefined:value && normalizeColor(value);
+    for (const {button,value:color} of chips) button.setAttribute('aria-pressed',String(current!==undefined && color===current));
+  }
+  update(undefined);
   return {element,update};
 }

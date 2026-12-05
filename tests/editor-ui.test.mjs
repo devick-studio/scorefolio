@@ -2595,13 +2595,13 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await canvas.locator('[data-id="wrap"] text').click();
       const handle=key=>win.locator('.score-editor__overlay [data-handle="'+key+'"]');
       await handle('e').waitFor();
-      assert.equal(await handle('n').count(),0,'텍스트는 좌우 손잡이만 있다');
+      assert.equal(await win.locator('.score-editor__overlay [data-handle]').count(),8,'텍스트도 모서리 4개와 변 가운데 4개의 손잡이가 있다');
       const center=async key=>{
         const box=await handle(key).boundingBox(),area=await canvas.boundingBox();
         return {x:(box.x+box.width/2-area.x)*595.28/area.width,y:(box.y+box.height/2-area.y)*841.89/area.height};
       };
       const east=await center('e');
-      await drag(east.x,east.y,100+130,east.y);
+      await drag(east.x,east.y,100+130+5,east.y);
       const resized=(await current()).items[0];
       assert.ok(Math.abs(resized.width-130)<1.5,'오른쪽 손잡이를 끈 위치가 너비가 된다: '+resized.width);
       assert.equal(resized.x,100);
@@ -2630,38 +2630,48 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal((await current()).items[0].width,20,'최소 너비는 글자 크기다');
     });
 
-    await t.test('텍스트 상자 테두리·채우기는 패널에서 골라 그려지고, 없음으로 지우면 속성이 사라지며, 여러 값은 비워 보인다',async()=>{
+    await t.test('텍스트 상자 테두리·채우기는 패널의 색 칩으로 골라 그려지고, 없음으로 지우면 속성이 사라지며, 여러 값은 눌린 칩이 없다',async()=>{
       await show({id:'text-box',form:'',key:'',items:[
         {id:'one',kind:'text',x:100,y:200,size:20,text:'첫째',parentId:null},
         {id:'two',kind:'text',x:100,y:300,size:20,text:'둘째',parentId:null,boxFill:'#fff000'}]});
-      const stroke=win.getByRole('combobox',{name:'상자 테두리',exact:true});
-      const fill=win.getByRole('combobox',{name:'상자 채우기',exact:true});
+      const chip=(target,name)=>win.locator('.score-editor__options-host,.score-editor__bar--options').getByRole('button',{name:target+' · '+name,exact:true});
+      const pressed=async(target,name)=>await chip(target,name).getAttribute('aria-pressed');
+      assert.equal(await win.getByRole('combobox',{name:/상자/}).count(),0,'드롭다운은 없다');
       assert.equal(await canvas.locator('[data-id="one"] rect').count(),0,'기본은 투명이라 상자를 그리지 않는다');
       await canvas.locator('[data-id="one"] text').click();
-      assert.equal(await fill.inputValue(),'');
-      await fill.selectOption({label:'파랑'});
-      await stroke.selectOption({label:'검정'});
+      assert.equal(await pressed('상자 채우기','없음'),'true');
+      assert.equal(await win.getByRole('group',{name:'상자 채우기',exact:true}).getByRole('button').count(),7,'없음과 고정 색 6개다');
+      await chip('상자 채우기','연한 하늘').click();
+      await chip('상자 테두리','파랑').click();
       const one=(await current()).items[0];
-      assert.equal(one.boxFill,'#1d4ed8');
-      assert.equal(one.boxStroke,'#111111');
-      const rect=canvas.locator('[data-id="one"] rect');
-      assert.equal(await rect.getAttribute('fill'),'#1d4ed8');
-      assert.equal(await rect.getAttribute('stroke'),'#111111');
+      assert.equal(one.boxFill,'#d9f0ff');
+      assert.equal(one.boxStroke,'#1d4ed8');
+      assert.equal(await pressed('상자 채우기','연한 하늘'),'true');
+      assert.equal(await pressed('상자 채우기','없음'),'false');
+      const rect=canvas.locator('[data-id="one"] rect[stroke]');
+      assert.equal(await rect.getAttribute('fill'),'#d9f0ff');
+      assert.equal(await rect.getAttribute('stroke'),'#1d4ed8');
       const [glyph,frame]=await Promise.all([canvas.locator('[data-id="one"] text').boundingBox(),rect.boundingBox()]);
       assert.ok(frame.x<glyph.x && frame.y<glyph.y && frame.x+frame.width>glyph.x+glyph.width,'상자가 글자를 감싼다');
       await canvas.locator('[data-id="two"] text').click({modifiers:['Control']});
-      assert.equal(await fill.evaluate(node=>node.selectedIndex),-1,'값이 섞이면 선택 표시를 비운다');
-      assert.equal(await stroke.evaluate(node=>node.selectedIndex),-1,'테두리도 하나만 있어 섞인 값이다');
-      await fill.selectOption({label:'없음'});
+      for (const name of ['없음','연한 하늘','연노랑']) assert.equal(await pressed('상자 채우기',name),'false','값이 섞이면 눌린 칩이 없다: '+name);
+      for (const name of ['없음','파랑']) assert.equal(await pressed('상자 테두리',name),'false','테두리도 하나만 있어 섞인 값이다: '+name);
+      await chip('상자 채우기','없음').click();
       assert.equal(Object.hasOwn((await current()).items[0],'boxFill'),false);
       assert.equal(Object.hasOwn((await current()).items[1],'boxFill'),false);
+      assert.equal(await pressed('상자 채우기','없음'),'true');
       await button('실행 취소').click();
-      assert.deepEqual((await current()).items.map(item=>item.boxFill),['#1d4ed8','#fff000'],'여러 개 변경도 한 번에 되돌린다');
+      assert.deepEqual((await current()).items.map(item=>item.boxFill),['#d9f0ff','#fff000'],'여러 개 변경도 한 번에 되돌린다');
       await win.keyboard.press('Control+c');
       await win.keyboard.press('Control+v');
       const pasted=(await current()).items.slice(2);
-      assert.deepEqual(pasted.map(item=>[item.boxFill,item.boxStroke]),[['#1d4ed8','#111111'],['#fff000',undefined]],'복사해도 상자 속성이 유지된다');
+      assert.deepEqual(pasted.map(item=>[item.boxFill,item.boxStroke]),[['#d9f0ff','#1d4ed8'],['#fff000',undefined]],'복사해도 상자 속성이 유지된다');
+      await win.keyboard.press('Control+z');
+      await canvas.locator('[data-id="two"] text').click();
+      assert.equal(await win.locator('[data-id="two"] rect[fill="#fff000"]').count(),1,'목록에 없는 기존 색도 그린다');
+      for (const name of ['없음','연노랑','연회색']) assert.equal(await pressed('상자 채우기',name),'false','목록에 없는 색은 눌린 칩이 없다: '+name);
     });
+
     await t.test('선택한 텍스트의 윤곽 안 글자가 없는 곳을 눌러 끌어도 범위 선택이 아니라 이동한다',async()=>{
       // 윤곽 안인데 글자가 아닌 곳을 누르면 대상이 작업대(paper)가 되어 범위 선택이 시작되던 결함의 회귀 검사다. 악보 위와 빈 곳 모두 확인한다.
       const note={id:'wide',kind:'text',text:'너비',x:150,y:620,size:16,width:200,parentId:null};
@@ -2747,6 +2757,139 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await menu.waitFor({state:'hidden'});
       assert.equal(await ids(),'high,sample,low','ArrowDown으로 옮긴 맨 뒤로 보내기를 Enter로 실행한다');
       assert.equal(await win.evaluate(()=>document.activeElement.getAttribute('aria-label')),'악보 편집 캔버스');
+    });
+
+    await t.test('상자 텍스트의 틀은 선택 윤곽·상자 테두리와 일치하고 빈 곳을 눌러도 선택되며, 손잡이 8개로 너비·높이를 조절한다',async()=>{
+      await show({id:'frame',form:'',key:'',items:[{id:'fr',kind:'text',x:150,y:620,size:20,width:200,text:'가나다',boxStroke:'#111111',parentId:null}]});
+      const outline=win.locator('.score-editor__overlay .score-editor__outline');
+      const handle=key=>win.locator('.score-editor__overlay [data-handle="'+key+'"]');
+      const center=async key=>{
+        const box=await handle(key).boundingBox(),area=await canvas.boundingBox();
+        return {x:(box.x+box.width/2-area.x)*595.28/area.width,y:(box.y+box.height/2-area.y)*841.89/area.height};
+      };
+      const item=async()=>(await current()).items[0];
+      const blank=await at(300,632);
+      await win.mouse.click(blank.x,blank.y);
+      assert.equal(await outline.count(),1,'글자가 없는 틀 안쪽을 눌러도 선택된다');
+      const shape=await win.evaluate(()=>{
+        const points=document.querySelector('.score-editor__overlay .score-editor__outline').getAttribute('points').split(' ').map(pair=>pair.split(',').map(Number));
+        const rect=document.querySelector('[data-id="fr"] rect[stroke]');
+        return {left:Math.min(...points.map(p=>p[0])),top:Math.min(...points.map(p=>p[1])),right:Math.max(...points.map(p=>p[0])),bottom:Math.max(...points.map(p=>p[1])),
+          x:+rect.getAttribute('x'),y:+rect.getAttribute('y'),w:+rect.getAttribute('width'),h:+rect.getAttribute('height')};
+      });
+      assert.deepEqual([shape.left,shape.top,shape.right,shape.bottom],[shape.x,shape.y,shape.x+shape.w,shape.y+shape.h],'선택 윤곽은 상자 테두리 선과 같은 사각형이다');
+      assert.equal(await win.locator('.score-editor__overlay [data-handle]').count(),8);
+
+      // 속성 줄은 글자 속성과 상자 두 묶음이고, 상자 묶음은 새 줄에서 시작한다.
+      const rows=win.locator('.score-editor__bar--options [data-row]');
+      assert.deepEqual(await rows.evaluateAll(nodes=>nodes.map(node=>node.dataset.row)),['glyph','box']);
+      const [glyphRow,boxRow]=await Promise.all(['glyph','box'].map(name=>win.locator('.score-editor__bar--options [data-row="'+name+'"]').boundingBox()));
+      assert.ok(boxRow.y>=glyphRow.y+glyphRow.height-1,'상자 묶음이 새 줄에서 시작한다: '+JSON.stringify({glyphRow,boxRow}));
+      assert.equal(await win.locator('.score-editor__bar--options [data-row="box"] [data-text-valign]').count(),3);
+
+      // 높이: 아래 손잡이는 위 변을 고정한 채 내용 높이를 정하고, 글자보다 작아지지 않는다.
+      const south=await center('s');
+      await drag(south.x,south.y,south.x,720);
+      let box=await item();
+      assert.ok(Math.abs(box.height-95)<1.5 && box.y===620,'s 손잡이를 끈 틀 아래 720 -> 내용 높이 95: '+JSON.stringify(box));
+      assert.equal(box.width,200,'n·s는 너비를 건드리지 않는다');
+      const lower=await center('s');
+      await drag(lower.x,lower.y,lower.x,0);
+      assert.ok(Math.abs((await item()).height-25)<1e-6,'최소 내용 높이는 한 줄 높이다');
+      await button('실행 취소').click();
+      const north=await center('n');
+      await drag(north.x,north.y,north.x,north.y-40);
+      const grown=await item();
+      assert.ok(Math.abs(grown.y+grown.height-(box.y+box.height))<1e-6 && Math.abs(grown.y-(620-40))<1.5,'n 손잡이는 아래 변을 고정한다: '+JSON.stringify(grown));
+      await button('실행 취소').click();
+      assert.deepEqual(await item(),box,'한 번의 실행 취소는 한 번의 크기 변경만 되돌린다');
+      const corner=await center('se');
+      await drag(corner.x,corner.y,corner.x-40,corner.y+30);
+      const both=await item();
+      assert.ok(Math.abs(both.width-160)<1.5 && Math.abs(both.height-(box.height+30))<1.5,'모서리는 너비와 높이를 함께 바꾼다: '+JSON.stringify(both));
+      await button('실행 취소').click();
+
+      // 세로 정렬 아이콘이 글자를 상자 안에서 옮긴다. 새 글자는 값을 이어받지 않는다.
+      const baseline=async()=>Number(await canvas.locator('[data-id="fr"] tspan').first().getAttribute('y'));
+      assert.equal(await baseline(),640);
+      await button('가운데 맞춤(세로)').click();
+      assert.equal((await item()).valign,'middle');
+      assert.ok(Math.abs(await baseline()-(640+(box.height-25)/2))<0.01);
+      assert.equal(await button('가운데 맞춤(세로)').getAttribute('aria-pressed'),'true');
+      await button('아래쪽 맞춤').click();
+      assert.ok(Math.abs(await baseline()-(640+box.height-25))<0.01);
+      await button('위쪽 맞춤').click();
+      assert.equal(await baseline(),640);
+      await button('실행 취소').click();
+      assert.equal((await item()).valign,'bottom');
+      await button('텍스트').click();
+      await click(150,200,2);
+      await field.waitFor();
+      await field.pressSequentially('새');
+      await field.press('Control+Enter');
+      const created=(await current()).items.at(-1);
+      assert.equal(Object.hasOwn(created,'valign'),false,'새 텍스트는 세로 정렬을 이어받지 않는다');
+      assert.equal(Object.hasOwn(created,'boxFill'),false);
+    });
+
+    await t.test('빠른 속성 막대는 두 줄이고 상자 색 칩과 세로 정렬 아이콘이 패널과 같은 경로로 적용되며, 막대 높이는 선택에 따라 변하지 않는다',async()=>{
+      await win.evaluate(sampleItems=>{
+        editor.destroy();
+        const optionsHost=document.createElement('aside');
+        optionsHost.id='editor-options';
+        optionsHost.style.cssText='position:absolute;right:0;top:48px;width:200px';
+        document.body.append(optionsHost);
+        window.editor=mountTestEditor({optionsHost});
+        window.snapshot={id:'quick-box',form:'',key:'',items:[...sampleItems,
+          {id:'b1',kind:'text',text:'상자',x:210,y:180,size:24,height:90,parentId:null},
+          {id:'b2',kind:'text',text:'둘째',x:210,y:340,size:24,parentId:null,boxStroke:'#1d4ed8'}]};
+        editor.show(snapshot);
+      },initial.items);
+      const quick=win.getByRole('group',{name:'빠른 속성',exact:true});
+      const properties=win.locator('#editor-options');
+      const item=async index=>(await current()).items[index+1];
+      const height=()=>quick.evaluate(node=>node.getBoundingClientRect().height);
+      await canvas.locator('[data-id="b1"] text').click();
+      const textHeight=await height();
+      const rows=await quick.locator('.score-editor__row').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
+      assert.equal(rows.length,2);
+      assert.ok(rows[1].y>=rows[0].y+rows[0].height-1,'두 줄이다');
+      await quick.getByRole('button',{name:'상자 테두리 · 빨강',exact:true}).click();
+      await quick.getByRole('button',{name:'상자 채우기 · 연분홍',exact:true}).click();
+      assert.deepEqual([(await item(0)).boxStroke,(await item(0)).boxFill],['#d1222e','#ffe1ea']);
+      for (const host of [quick,properties]) {
+        assert.equal(await host.getByRole('button',{name:'상자 테두리 · 빨강',exact:true}).getAttribute('aria-pressed'),'true');
+        assert.equal(await host.getByRole('button',{name:'상자 채우기 · 연분홍',exact:true}).getAttribute('aria-pressed'),'true');
+      }
+      await properties.getByRole('button',{name:'상자 채우기 · 없음',exact:true}).click();
+      assert.equal(Object.hasOwn(await item(0),'boxFill'),false);
+      assert.equal(await quick.getByRole('button',{name:'상자 채우기 · 없음',exact:true}).getAttribute('aria-pressed'),'true','빠른 막대도 같은 상태를 따른다');
+      await quick.getByRole('button',{name:'아래쪽 맞춤',exact:true}).click();
+      assert.equal((await item(0)).valign,'bottom');
+      assert.equal(await properties.getByRole('button',{name:'아래쪽 맞춤',exact:true}).getAttribute('aria-pressed'),'true');
+      await canvas.locator('[data-id="b2"] text').click({modifiers:['Control']});
+      for (const name of ['빨강','파랑']) assert.equal(await quick.getByRole('button',{name:'상자 테두리 · '+name,exact:true}).getAttribute('aria-pressed'),'false','섞인 값은 눌린 칩이 없다');
+      await quick.getByRole('button',{name:'상자 테두리 · 없음',exact:true}).click();
+      assert.deepEqual((await current()).items.slice(1).map(other=>Object.hasOwn(other,'boxStroke')),[false,false]);
+      await canvas.locator('[data-id="sample"]').click();
+      assert.equal(await height(),textHeight,'텍스트가 아닌 선택에서도 막대 높이가 같다');
+      await win.evaluate(()=>{editor.destroy();document.querySelector('#editor-options').remove();window.editor=mountTestEditor();});
+    });
+
+    await t.test('고정 높이 텍스트의 입력 상자는 같은 높이와 세로 정렬로 보이고, 글이 넘치면 자란다',async()=>{
+      await show({id:'typing-height',form:'',key:'',items:[{id:'ed',kind:'text',x:150,y:620,size:20,width:200,height:100,valign:'bottom',text:'가',parentId:null}]});
+      await canvas.locator('[data-id="ed"] text').dblclick();
+      await field.waitFor();
+      const measure=async()=>{
+        const area=await canvas.boundingBox();
+        return field.evaluate((node,scale)=>({height:node.getBoundingClientRect().height/scale,pad:parseFloat(node.style.paddingTop)||0}),area.height/841.89);
+      };
+      let size=await measure();
+      assert.ok(Math.abs(size.height-100)<1.5 && Math.abs(size.pad-75)<1.5,'높이 100, 아래 맞춤이라 위 여백 75: '+JSON.stringify(size));
+      for (let i=0;i<5;i++) await field.press('Enter');
+      size=await measure();
+      assert.ok(size.height>100 && size.pad<1.5,'글이 넘치면 입력 상자가 자라고 여백은 없다: '+JSON.stringify(size));
+      await field.press('Escape');
     });
 
     assert.deepEqual(errors,[]);

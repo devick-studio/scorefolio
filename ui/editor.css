@@ -44,19 +44,27 @@
   padding-left: 8px;
   border-left: 1px solid var(--edit-border);
 }
-/* 빠른 속성: 도구 모음 바로 아래 높이를 고정한 한 줄. 아이콘 툴팁이 막대 아래로 나와야 하므로 넘침을 자르지 않는다. */
+/* 빠른 속성: 도구 모음 바로 아래 높이를 고정한 두 줄(글자 속성, 상자). 아이콘 툴팁이 막대 아래로 나와야 하므로 넘침을 자르지 않는다. */
 .score-editor__quick {
+  flex-direction: column;
   flex-wrap: nowrap;
-  gap: 10px;
-  height: 42px;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  height: 72px;
   padding-block: 4px;
   overflow: visible;
   box-sizing: border-box;
   background: var(--surface, #f7f8fa);
 }
 .score-editor__quick > * { flex: none; }
+.score-editor__quick .score-editor__row { display: flex; align-items: center; gap: 10px; flex: none; }
 .score-editor__quick .color-palette:not([hidden]) { margin-inline-end: 0; }
 .score-editor__quick input[type=number] { width: 4.5em; }
+/* 텍스트 속성은 글자 속성 줄과 상자 줄로 나눈다. 텍스트가 아니면 줄 묶음을 풀어 기존 배치를 유지한다. */
+.score-editor__row { display: contents; }
+[data-options=mark][data-text] .score-editor__row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; min-width: 0; }
+[data-options=mark][data-text] .score-editor__row[data-row=box] { flex-basis: 100%; }
 /* 정렬 버튼은 창 너비와 관계없이 정렬 기준 줄 아래 새 줄에 놓는다. */
 .score-editor__align-buttons { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 5px; }
 .score-editor__bar--tools { gap: 5px; }
@@ -226,6 +234,12 @@
 }
 .color-palette button.color-palette__swatch:where(:hover:enabled) { background: transparent; }
 .color-palette button.color-palette__swatch:focus-visible { outline-offset: 3px; }
+.color-palette__label { font-size: 12px; font-weight: 700; margin-inline-end: 4px; white-space: nowrap; }
+.color-palette--box { display: inline-flex; align-items: center; }
+.color-palette--box:not([hidden]) { margin-inline-end: 0; }
+.color-palette__swatch--none .color-palette__chip {
+  background: linear-gradient(to top right, transparent calc(50% - 1px), #d1222e calc(50% - 1px), #d1222e calc(50% + 1px), transparent calc(50% + 1px)), var(--paper, white);
+}
 .color-palette__chip {
   forced-color-adjust: none;
   box-sizing: border-box;
