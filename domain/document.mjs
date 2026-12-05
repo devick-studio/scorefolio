@@ -32,16 +32,25 @@ export function createCover(doc) {
 export function createEntry(title,assetId,songId=uid()) {
   return {id:uid(),songId,assetId,title,tags:[],label:'',key:'',originalKey:'',endKey:'',modulations:'',arrangementId:uid(),versionId:uid()};
 }
-export function defaultPlacement(width,height,headerBottom=0) {
-  const top=Math.max(48,Math.min(headerBottom,MAX_HEADER_BOTTOM));
-  const areaHeight=A4.height-top-48;
+// area는 송폼 아래 경계 숫자(기존 저장값) 또는 사용 가능 영역 {top,bottom}이다.
+export function defaultPlacement(width,height,area=0) {
+  const range=typeof area==='number'?{top:area,bottom:A4.height}:area;
+  const top=Math.max(48,Math.min(range.top,MAX_HEADER_BOTTOM));
+  const areaHeight=Math.max(96,Math.min(A4.height-48,range.bottom)-top);
   const scale=Math.min((A4.width-48)/width,areaHeight/height);
   const w=width*scale,h=height*scale;
   return {x:(A4.width-w)/2,y:top+(areaHeight-h)/2,w,h};
 }
 
-export function fitDefaultScoreBelowHeader(page,headerBottom) {
+// 아래쪽 영역은 기존 문서와 같은 숫자로 저장해 송폼이 위에 있는 페이지의 저장값을 바꾸지 않는다.
+function storedArea(area) {
+  if(typeof area==='number')return area;
+  return area.bottom>=A4.height?area.top:{top:area.top,bottom:area.bottom};
+}
+
+export function fitDefaultScoreBelowHeader(page,area) {
   const previousHeader=page.defaultHeaderBottom;
+  const headerBottom=storedArea(area);
   page.defaultHeaderBottom=headerBottom;
   const scores=page.items.filter(item=>item.kind==='score');
   if(scores.length!==1)return;

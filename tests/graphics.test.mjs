@@ -506,3 +506,53 @@ test('두 쪽 모드에서 오른쪽 칸 쪽의 넘침은 왼쪽 칸을 침범�
     assert.ok(!white(430, 100), '오른쪽 칸에 악보가 그려지지 않았다');
   } finally { await pdf.loadingTask.destroy(); }
 });
+test('기본 블록의 송폼 배치는 headerLayout이 없을 때와 같다', async () => {
+  const { pageLabels, A4 } = await import('../domain/geometry.mjs');
+  const measure = (text, size) => text.length * size;
+  const plain = pageLabels({ form: 'A', key: 'G' }, measure);
+  assert.deepEqual(pageLabels({ form: 'A', key: 'G', headerLayout: { x: 24, y: 28, w: A4.width - 48 } }, measure), plain);
+  assert.equal(plain[0].x, 24);
+});
+test('블록을 옮기면 키는 블록 왼쪽, 송폼은 키 뒤에서 시작한다', async () => {
+  const { pageLabels } = await import('../domain/geometry.mjs');
+  const widths = [];
+  const measure = (text, size) => { widths.push(text); return text.length * size; };
+  const labels = pageLabels({ form: '1절 '.repeat(40), key: 'G', headerLayout: { x: 100, y: 400, w: 300 } }, measure);
+  assert.equal(labels[0].x, 100);
+  assert.equal(labels[1].x, 154);
+  // 송폼 줄은 블록 오른쪽 끝(400)을 넘지 않는다.
+  for (const line of labels[1].text.split('\n')) assert.ok(154 + line.length * labels[1].size <= 400 + 1e-9);
+  assert.ok(labels[0].y >= 400 && labels[1].y >= 400);
+});
+test('키가 없으면 송폼이 블록 전체 폭을 쓴다', async () => {
+  const { pageLabels } = await import('../domain/geometry.mjs');
+  const labels = pageLabels({ form: '후렴', headerLayout: { x: 60, y: 300, w: 200 } }, (t, s) => t.length * s);
+  assert.equal(labels.length, 1);
+  assert.equal(labels[0].x, 60);
+});
+test('블록을 맨 아래에 두면 긴 송폼도 끝나고 6pt 아래로 줄지 않는다', async () => {
+  const { pageLabels, A4 } = await import('../domain/geometry.mjs');
+  const form = Array.from({ length: 200 }, (_, i) => String(i + 1) + '절').join('\n');
+  const labels = pageLabels({ form, headerLayout: { x: 24, y: A4.height - 18, w: 200 } }, (t, s) => t.length * s);
+  assert.ok(labels[0].size >= 6);
+});
+test('usableArea는 송폼 띠 위아래 중 큰 쪽을 고른다', async () => {
+  const { usableArea, A4 } = await import('../domain/geometry.mjs');
+  assert.deepEqual(usableArea(null), { top: 0, bottom: A4.height });
+  assert.deepEqual(usableArea({ top: 28, bottom: 80 }), { top: 80, bottom: A4.height });
+  assert.deepEqual(usableArea({ top: 700, bottom: 760 }), { top: 0, bottom: 700 });
+});
+test('clampHeaderLayout는 블록을 내용 영역 안으로 맞춘다', async () => {
+  const { clampHeaderLayout, A4 } = await import('../domain/geometry.mjs');
+  assert.deepEqual(clampHeaderLayout({ x: -10, y: 900, w: 50 }), { x: 0, y: A4.height - 18, w: 160 });
+  assert.equal(clampHeaderLayout({ x: 500, y: 10, w: 300 }).x, A4.width - 300);
+});
+test('headerBand와 headerBox는 블록 위치와 라벨 아래 끝을 쓴다', async () => {
+  const { pageLabels, headerBand, headerBox, headerBottom } = await import('../domain/geometry.mjs');
+  const page = { form: '후렴', headerLayout: { x: 60, y: 300, w: 200 } };
+  const labels = pageLabels(page, (t, s) => t.length * s);
+  assert.deepEqual(headerBand(page, labels), { top: 300, bottom: headerBottom(labels) });
+  assert.deepEqual(headerBox(page, labels), { x: 60, y: 300, w: 200, h: headerBottom(labels) - 300 });
+  assert.equal(headerBand({}, []), null);
+  assert.deepEqual(headerBox({}, []), { x: 24, y: 28, w: 595.28 - 48, h: 32 });
+});

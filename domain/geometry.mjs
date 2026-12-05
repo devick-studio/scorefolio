@@ -1,5 +1,10 @@
 export const A4 = Object.freeze({ width: 595.28, height: 841.89 });
 export const MAX_HEADER_BOTTOM = A4.height - 96;
+// 기존 문서의 송폼·키 고정 배치와 같은 기본 블록이다.
+export const DEFAULT_HEADER_LAYOUT = Object.freeze({ x: 24, y: 28, w: A4.width - 48 });
+// 키 최대 폭 105pt, 간격 14pt, 송폼 최소 폭을 담는 블록 폭이다.
+export const MIN_HEADER_WIDTH = 160;
+const MIN_HEADER_SIZE = 6;
 
 export function bookPageLayout(millimetres=0) {
   if (!Number.isFinite(millimetres) || millimetres<0 || millimetres>60)
@@ -215,11 +220,29 @@ function wrapHeader(text, width, size, measure) {
   return lines;
 }
 
+export function headerLayout(page) {
+  const layout = page.headerLayout ?? DEFAULT_HEADER_LAYOUT;
+  return { x: layout.x, y: layout.y, w: layout.w };
+}
+
+// 블록은 내용 영역 안에 두고, 6pt 한 줄과 아래 여유 12pt가 들어가는 위치까지만 내린다.
+export function clampHeaderLayout({ x, y, w }) {
+  const width = Math.min(A4.width, Math.max(MIN_HEADER_WIDTH, w));
+  return {
+    x: Math.min(A4.width - width, Math.max(0, x)),
+    y: Math.min(A4.height - MIN_HEADER_SIZE - 12, Math.max(0, y)),
+    w: width
+  };
+}
+
 export function pageLabels(page, measure) {
   const labels = [];
-  const left = 24,
-    top = 28,
-    right = A4.width - 24;
+  const block = headerLayout(page);
+  const left = block.x,
+    top = block.y,
+    right = block.x + block.w;
+  // 블록이 쓸 수 있는 높이는 기본 위치와 같게 두되 내용 영역 아래 끝을 넘지 않는다.
+  const limit = Math.min(A4.height, top + (MAX_HEADER_BOTTOM - DEFAULT_HEADER_LAYOUT.y));
   const key = headerStyle(page, 'key'), form = headerStyle(page, 'form');
   const keyWidth = page.key && page.form ? Math.min(105, Math.max(40, measure(page.key, key.size, key.font))) : right - left;
   const formX = page.key ? left + keyWidth + 14 : left;
@@ -228,9 +251,9 @@ export function pageLabels(page, measure) {
     const measureText = (value, size) => measure(value, size, style.font);
     let size = style.size,
       lines = wrapHeader(text, width, size, measureText);
-    // 한 페이지보다 긴 지시는 모든 줄이 들어갈 때만 글자 크기를 줄인다.
-    while (y + size + (lines.length - 1) * size * 1.25 + 12 > MAX_HEADER_BOTTOM) {
-      size *= 0.9;
+    // 한 페이지보다 긴 지시는 모든 줄이 들어갈 때만 글자 크기를 줄이고, 6pt에서 멈춘다.
+    while (size > MIN_HEADER_SIZE && y + size + (lines.length - 1) * size * 1.25 + 12 > limit) {
+      size = Math.max(MIN_HEADER_SIZE, size * 0.9);
       lines = wrapHeader(text, width, size, measureText);
     }
     labels.push({ kind: 'text', text: lines.join('\n'), x, y, ...style, size });
@@ -246,6 +269,23 @@ export function headerBottom(labels) {
       Math.max(bottom, item.y + item.size + (item.text.split('\n').length - 1) * item.size * 1.25 + 12),
     0
   );
+}
+
+// 송폼·키가 차지하는 세로 범위다. 글자가 없으면 띠도 없다.
+export function headerBand(page, labels) {
+  return labels.length ? { top: headerLayout(page).y, bottom: headerBottom(labels) } : null;
+}
+
+// 편집 모드에 보일 블록 상자다. 글자가 없어도 위치를 잡을 수 있게 송폼 한 줄 높이를 준다.
+export function headerBox(page, labels) {
+  const { x, y, w } = headerLayout(page);
+  return { x, y, w, h: labels.length ? headerBottom(labels) - y : headerStyle(page, 'form').size + 12 };
+}
+
+// 내용 영역에서 송폼·키 띠를 뺀 위·아래 중 높이가 큰 쪽이다(같으면 아래쪽).
+export function usableArea(band) {
+  if (!band) return { top: 0, bottom: A4.height };
+  return A4.height - band.bottom >= band.top ? { top: band.bottom, bottom: A4.height } : { top: 0, bottom: band.top };
 }
 
 export function* pageLayers(page, labels) {

@@ -112,9 +112,9 @@ export function resizeMask(item,parent,corner,to) {
   return {...item,x,y,w:east?Math.max(target.x-x,min):right-x,h:south?Math.max(target.y-y,min):bottom-y};
 }
 
-export function restoreScore(score,headerBottom=0) {
+export function restoreScore(score,area=0) {
   const {nativeWidth,nativeHeight}=score;
-  return {...score,...defaultPlacement(nativeWidth,nativeHeight,headerBottom),angle:0,
+  return {...score,...defaultPlacement(nativeWidth,nativeHeight,area),angle:0,
     crop:{x:0,y:0,w:nativeWidth,h:nativeHeight}};
 }
 

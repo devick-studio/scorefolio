@@ -467,3 +467,23 @@ test('scoreSpace는 true이고 가림·형광펜에만 허용한다',()=>{
   assert.throws(()=>checkDocument(attach({...base,id:'mask',kind:'mask',w:10,h:10,scoreSpace:false})),{message});
   assert.doesNotThrow(()=>checkDocument(attach({...base,id:'mask',kind:'mask',w:10,h:10,scoreSpace:true})));
 });
+
+test('숫자 영역은 기존 defaultPlacement 결과와 같다',()=>{
+  assert.deepEqual(document.defaultPlacement(100,140,85),document.defaultPlacement(100,140,{top:85,bottom:841.89}));
+});
+
+test('위쪽 사용 가능 영역에서는 그 안 가운데에 놓는다',()=>{
+  const placed=document.defaultPlacement(100,100,{top:0,bottom:600});
+  assert.ok(placed.y>=48);
+  assert.ok(placed.y+placed.h<=600+1e-9);
+});
+
+test('위쪽 영역으로 재맞춤하면 defaultHeaderBottom에 영역을 저장하고 아래쪽이면 숫자로 저장한다',()=>{
+  const [p]=sourcePages(createEntry('곡','원본'),[{width:600,height:1000}]);
+  fitDefaultScoreBelowHeader(p,{top:0,bottom:600});
+  assert.deepEqual(p.defaultHeaderBottom,{top:0,bottom:600});
+  assert.ok(p.items[0].y+p.items[0].h<=600+1e-9);
+  fitDefaultScoreBelowHeader(p,{top:85,bottom:841.89});
+  assert.equal(p.defaultHeaderBottom,85);
+  assert.ok(p.items[0].y>=85-1e-8);
+});
