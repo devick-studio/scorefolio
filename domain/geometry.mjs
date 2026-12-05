@@ -1,3 +1,4 @@
+import { richLines, wrapRichLines } from './rich-text.mjs';
 export const A4 = Object.freeze({ width: 595.28, height: 841.89 });
 export const MAX_HEADER_BOTTOM = A4.height - 96;
 // 기존 문서의 송폼·키 고정 배치와 같은 기본 블록이다.
@@ -159,6 +160,27 @@ export function alignedLineOffsets(align, widths, boxWidth = Math.max(0, ...widt
   return widths.map(width => (boxWidth - width) * ratio);
 }
 
+// 텍스트 마킹의 줄 목록이다. width가 있으면 그 너비로 줄바꿈하지만, 머리글 라벨(prewrapped)은 이미 나눈 줄을 그대로 쓴다.
+// measure(piece)는 {text,bold,italic} 조각의 글자 폭이다.
+export function textLines(item, measure) {
+  return item.width > 0 && !item.prewrapped ? wrapRichLines(item.text, item.formats, item.width, measure) : richLines(item.text, item.formats);
+}
+
+export const TEXT_BOX_BORDER = 1;
+
+// 텍스트 상자 기하다. 화면·PDF·경계 계산이 공유한다. 내용 영역은 x,y에서 시작하고, 상자는 사방 size/4를 넓힌다.
+// lineWidths는 줄별 글자 폭이며, 상자 너비는 width가 없으면 가장 긴 줄 폭이다.
+export function textBoxGeometry(item, lineWidths) {
+  const size = item.size ?? 16, pad = size * 0.25;
+  const width = item.width ?? Math.max(0, ...lineWidths), height = lineWidths.length * size * 1.25;
+  return {
+    content: { x: item.x, y: item.y, width, height },
+    box: { x: item.x - pad, y: item.y - pad, width: width + 2 * pad, height: height + 2 * pad }
+  };
+}
+
+export const hasTextBox = item => Boolean(item.boxStroke || item.boxFill);
+
 export function markStyle(item) {
   if (item.kind === 'part') return { color: item.color ?? '#1e3a8a', opacity: item.opacity ?? 1, size: item.size ?? 18 };
   const highlighter = item.kind === 'highlight';
@@ -279,8 +301,8 @@ export function pageLabels(page, measure, pageHeight = A4.height) {
       size = Math.max(MIN_HEADER_SIZE, size * 0.9);
       lines = wrapHeader(text, width, size, measureText);
     }
-    // width는 송폼·키 칸의 폭이라 글자 정렬이 칸 안에서 일어난다.
-    labels.push({ kind: 'text', text: lines.join('\n'), x, y, ...style, size, width });
+    // width는 송폼·키 칸의 폭이라 글자 정렬이 칸 안에서 일어난다. prewrapped는 저장하지 않는 표시로, 이미 나눈 줄을 다시 나누지 않게 한다.
+    labels.push({ kind: 'text', text: lines.join('\n'), x, y, ...style, size, width, prewrapped: true });
   }
   add(page.key, left, top + (page.form ? Math.max(0, form.size - key.size) : 0), keyWidth, key);
   add(page.form, formX, top + (page.key ? Math.max(0, key.size - form.size) : 0), right - formX, form);

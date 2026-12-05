@@ -15,6 +15,7 @@ const catalog=[
   ['적갈색','#743c39'],['밤색','#4b2920'],['베이지','#d8bd95'],['올리브','#697136'],
   ['쑥색','#819477'],['회청색','#628199'],['남색','#23305f'],['버건디','#641e3c'],
 ];
+export const colorCatalog=catalog;
 const names=new Map(catalog.map(([name,value])=>[value,name]));
 const textColors=['#111111','#374151','#991b1b','#1e3a8a','#14532d','#581c87'];
 const inkColors=['#111111','#d1222e','#1d4ed8','#16803c','#6d28d9','#a84c14'];

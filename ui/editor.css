@@ -394,6 +394,12 @@
   user-select: text;
   cursor: text;
 }
+.score-editor__input--fixed {
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 .score-editor__empty {
   position: absolute;
   inset: 0;

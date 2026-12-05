@@ -16,7 +16,11 @@ import {
   partStampLayout,
   pageLayers,
   sourceCrop,
-  strokePoints
+  strokePoints,
+  hasTextBox,
+  textBoxGeometry,
+  textLines,
+  TEXT_BOX_BORDER
 } from '../domain/geometry.mjs';
 import { richLines } from '../domain/rich-text.mjs';
 
@@ -128,14 +132,15 @@ function headerMeasure(text, size, font) {
 }
 
 // lineStart는 text 안에서 이 줄이 시작하는 위치로, 서식(굵게·기울임) 조각을 찾는 데 쓴다.
-export function measureMarkText(item, text, lineStart = 0) {
+// 줄바꿈된 줄은 lineStart로 찾을 수 없어 호출자가 linePieces를 직접 넘긴다.
+export function measureMarkText(item, text, lineStart = 0, linePieces) {
   const stamp = item.kind === 'part';
   const font = stamp ? HEADER_FONT : fontName(item);
   // 새 글꼴이 준비되기 전에는 대체 글꼴로 이동 경계를 계산하지 않는다.
   if (!readyFonts.has(font)) return;
   const { size } = markStyle(item);
-  const pieces = item.kind === 'text' && item.formats?.length
-    ? richLines(item.text, item.formats).find(line => line.start === lineStart)?.pieces : undefined;
+  const pieces = linePieces ?? (item.kind === 'text' && item.formats?.length
+    ? richLines(item.text, item.formats).find(line => line.start === lineStart)?.pieces : undefined);
   if (!pieces?.some(piece => piece.bold || piece.italic)) return measureText(text, size, font, stamp ? 'none' : 'auto');
   // 조각마다 재서 이어 붙인다. 가장자리 값은 줄 시작 기준으로 합친다.
   const total = { width: 0, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 0, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 0 };
@@ -148,6 +153,19 @@ export function measureMarkText(item, text, lineStart = 0) {
     total.width += metrics.width;
   }
   return total;
+}
+
+const pieceStyle = piece => (piece.italic ? 'italic ' : '') + (piece.bold ? 'bold ' : '');
+
+// 텍스트 마킹의 줄바꿈 결과와 상자 기하다. 화면 그리기와 편집 손잡이가 같은 값을 쓴다. 글꼴이 준비되기 전에는 없다.
+export function textLayout(item) {
+  const font = fontName(item);
+  if (!readyFonts.has(font)) return;
+  const { size } = markStyle(item);
+  const measure = piece => measureText(piece.text, size, font, 'auto', pieceStyle(piece)).width;
+  const lines = textLines(item, measure);
+  const widths = lines.map(({ pieces }) => pieces.reduce((sum, piece) => sum + measure(piece), 0));
+  return { lines, widths, ...textBoxGeometry({ ...item, size }, widths) };
 }
 
 // pageHeight는 여백에 따라 늘어난 논리 페이지 높이다(bookPageLayout().height).
@@ -291,13 +309,11 @@ async function paintItem(item, getAsset, screenScale) {
       'font-family': name,
       'xml:space': 'preserve'
     });
-    const lines = richLines(item.text, item.formats);
+    const { lines, content, box } = textLayout(item);
     // 정렬한 글자는 text-anchor로 상자 가운데나 오른쪽 끝에 맞춰 줄마다 다시 재지 않는다.
     let x = item.x;
     if (item.align === 'center' || item.align === 'right') {
-      const box = item.width ?? Math.max(0, ...lines.map(({ start, pieces }) =>
-        measureMarkText(item, pieces.map(piece => piece.text).join(''), start)?.width ?? 0));
-      x += item.align === 'center' ? box / 2 : box;
+      x += item.align === 'center' ? content.width / 2 : content.width;
       node.setAttribute('text-anchor', item.align === 'center' ? 'middle' : 'end');
     }
     for (const [index, { pieces }] of lines.entries()) {
@@ -313,7 +329,14 @@ async function paintItem(item, getAsset, screenScale) {
       } else span.textContent = pieces.map(piece => piece.text).join('');
       node.append(span);
     }
-    return node;
+    if (!hasTextBox(item)) return node;
+    // 상자는 글자 아래에 그리고 마킹 불투명도를 함께 적용한다.
+    const group = element('g');
+    group.append(element('rect', {
+      x: box.x, y: box.y, width: box.width, height: box.height, opacity,
+      fill: item.boxFill ?? 'none', stroke: item.boxStroke ?? 'none', 'stroke-width': TEXT_BOX_BORDER
+    }), node);
+    return group;
   }
   const points = strokePoints(item);
   if (points.length === 1)

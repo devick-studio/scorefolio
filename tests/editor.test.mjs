@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { itemBounds, liftIntoPage, reorderItems, canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, moveItem, pagePoint, pasteItems, prepareSelectionMove, resizeMask, resizeScore, scoreAt, scoreOverlapsPage, sharedProperties, stampPoints, switchParent } from '../domain/editor.mjs';
-import { inversePoint, itemCrop, itemMatrix, markingScale, scoreMatrix, strokePoints, toScoreSpace, transformPoint } from '../domain/geometry.mjs';
+import { inversePoint, itemCrop, itemMatrix, markingScale, pageLabels, scoreMatrix, strokePoints, textBoxGeometry, textLines, toScoreSpace, transformPoint } from '../domain/geometry.mjs';
 
 const score={id:'score',kind:'score',nativeWidth:120,nativeHeight:100,x:30,y:20,w:100,h:80,angle:90,crop:{x:10,y:20,w:100,h:80}};
 const line={id:'line',kind:'line',parentId:'score',points:[[20,30],[50,50]],size:3};
@@ -672,7 +672,7 @@ test('stampPoints는 클릭만 한 기호를 클릭점 가운데에 놓고 끌�
 
 test('sharedProperties는 고른 마킹 모두에 있는 속성 키만 돌려준다',()=>{
   const keys=kinds=>[...sharedProperties(kinds.map(kind=>({kind})))].sort();
-  assert.deepEqual(keys(['text','text']),['align','bold','color','font','fontSize','italic','opacity']);
+  assert.deepEqual(keys(['text','text']),['align','bold','boxFill','boxStroke','color','font','fontSize','italic','opacity']);
   assert.deepEqual(keys(['text','part']),['color','fontSize','opacity']);
   // 글자 크기와 선 굵기는 다른 속성이라 함께 고르면 크기를 편집하지 않는다.
   assert.deepEqual(keys(['text','pen']),['color','opacity']);
@@ -733,4 +733,48 @@ test('reorderItems는 바뀐 것이 없으면 원래 배열을 돌려준다',()=
 test('reorderItems는 섞여 있던 자식을 부모 묶음으로 모은다',()=>{
   const list=[{id:'A'},{id:'B'},{id:'a1',parentId:'A'}];
   assert.deepEqual(reorderItems(list,['B'],'back').map(item=>item.id),['B','A','a1']);
+});
+
+// 글자 폭이 10인 측정이다. 줄바꿈 조각은 pieces로 받는다.
+const tenPerChar=(item,line,start,pieces)=>({width:[...(pieces?pieces.map(piece=>piece.text).join(''):line)].length*10,
+  actualBoundingBoxLeft:0,actualBoundingBoxRight:[...line].length*10,actualBoundingBoxAscent:10,actualBoundingBoxDescent:2});
+const pieceWidth=piece=>[...piece.text].length*10;
+
+test('textLines는 width가 있는 텍스트만 줄바꿈하고 머리글 라벨은 다시 나누지 않는다',()=>{
+  const lines=item=>textLines(item,pieceWidth).map(({pieces})=>pieces.map(piece=>piece.text).join(''));
+  assert.deepEqual(lines({text:'aa bb cc'}),['aa bb cc']);
+  assert.deepEqual(lines({text:'aa bb cc',width:50}),['aa bb','cc']);
+  const [label]=pageLabels({form:'aa bb',headerLayout:{x:0,y:0,w:1000}},text=>text.length*10);
+  assert.equal(label.width,1000);
+  assert.deepEqual(lines({...label,width:10}),['aa bb'],'라벨은 너비가 좁아도 이미 나눈 줄을 그대로 쓴다');
+});
+
+test('textBoxGeometry는 내용 영역과 사방 size/4를 넓힌 상자를 계산한다',()=>{
+  const item={x:100,y:50,size:20};
+  assert.deepEqual(textBoxGeometry(item,[30,80]),{content:{x:100,y:50,width:80,height:50},box:{x:95,y:45,width:90,height:60}});
+  assert.equal(textBoxGeometry({...item,width:200},[30,80]).content.width,200,'width가 있으면 그 값이 상자 너비다');
+});
+
+test('고정 너비 텍스트의 경계는 줄바꿈과 정렬 상자를 따르고, 상자 색이 있으면 테두리 바깥까지 넓다',()=>{
+  const base={id:'t',kind:'text',x:100,y:50,size:20,text:'aa bb cc',width:50};
+  const bounds=item=>itemBounds(item,undefined,tenPerChar);
+  assert.deepEqual(bounds(base),{left:100,right:150,top:50,bottom:100});
+  assert.deepEqual(bounds({...base,boxFill:'#ffffff'}),{left:94.5,right:155.5,top:44.5,bottom:105.5});
+  assert.deepEqual(bounds({...base,boxStroke:'#000000'}),bounds({...base,boxFill:'#ffffff'}));
+  assert.equal(bounds({...base,width:undefined}).right,180,'자동 너비는 가장 긴 줄 폭이다');
+  assert.equal(bounds({...base,width:undefined,boxFill:'#fff'}).right,185.5);
+  assert.equal(itemBounds(base,undefined,()=>undefined),undefined,'잴 수 없으면 경계도 없다');
+});
+
+test('MARK_PROPERTIES.text에 boxStroke·boxFill이 있다',()=>{
+  const shared=sharedProperties([{kind:'text'},{kind:'text'}]);
+  assert.ok(shared.has('boxStroke')&&shared.has('boxFill'));
+  assert.ok(!sharedProperties([{kind:'text'},{kind:'pen'}]).has('boxFill'));
+});
+
+test('switchParent는 텍스트 너비도 글자 크기와 같은 비율로 바꿔 줄바꿈이 유지된다',()=>{
+  const scaled={...score,angle:0,crop:{x:0,y:0,w:100,h:80},w:200,h:160};
+  const moved=switchParent({id:'t',kind:'text',x:10,y:10,size:10,width:60,text:'가'},undefined,scaled);
+  assert.equal(moved.size/10,moved.width/60);
+  assert.notEqual(moved.width,60);
 });

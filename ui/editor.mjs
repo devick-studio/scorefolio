@@ -1,15 +1,15 @@
 import {
   alignItems, canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, localPoint, pagePoint, pasteItems, prepareSelectionMove, reorderItems,
-  limitResize, marqueeSelection, resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent, constrainAxis, snapAngle, placementOrigin, sharedProperties,
+  limitResize, marqueeSelection, resizeMask, resizeScore, resizeTextWidth, restoreScore, scoreAt, stampKind, stampPoints, switchParent, constrainAxis, snapAngle, placementOrigin, sharedProperties,
 } from '../domain/editor.mjs';
 import { A4, MIN_HEADER_WIDTH, bookPageLayout, clampHeaderLayout, fontName, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, toScoreSpace, validPartText } from '../domain/geometry.mjs';
 import { pageAfterEditingItems } from '../domain/document.mjs';
-import { measureMarkText, pageHeaderBox, pagePlacementArea, renderPage } from './scene.mjs';
+import { measureMarkText, pageHeaderBox, pagePlacementArea, renderPage, textLayout } from './scene.mjs';
 import { editorIcon } from './editor-icons.mjs';
 import { enableArrowInput } from './arrow-input.mjs';
 import { formatState, normalizeFormats, setFormat } from '../domain/rich-text.mjs';
 import { acceptPlainText, editableAccess, fillField, readField } from './text-field.mjs';
-import { createColorPalette } from './color-palette.mjs';
+import { colorCatalog, createColorPalette, swatchInk } from './color-palette.mjs';
 
 import {finishOutsideAppMenu} from './controls.mjs';
 
@@ -58,7 +58,12 @@ function boxCorners({x,y,w,h}) {
   ];
 }
 
+// 텍스트는 상자 좌우 가운데의 너비 손잡이만 있다. 글꼴이 준비되지 않아 재지 못하면 없다.
 function resizeHandles(item) {
+  if (item.kind==='text') {
+    const content=textLayout(item)?.content;
+    return content?[['w',{x:content.x,y:content.y+content.height/2}],['e',{x:content.x+content.width,y:content.y+content.height/2}]]:[];
+  }
   if (item.kind!=='score') return boxCorners(item);
   const crop=sourceCrop(item);
   const {x,y,w,h}=crop;
@@ -150,6 +155,8 @@ function buildEditor(host) {
           ${textAligns.map(([key,label])=>`<button type="button" class="score-editor__icon-button" data-text-align="${key}"
             aria-label="${label}" data-tooltip="${label}" aria-pressed="false">${editorIcon('text-'+key)}</button>`).join('')}
         </span>
+        ${[['boxStroke','상자 테두리'],['boxFill','상자 채우기']].map(([key,label])=>`<label>${label} <select data-opt="${key}">
+          <option value="">없음</option>${colorCatalog.map(([name,value])=>`<option value="${value}" style="background:${value};color:${swatchInk(value)}">${name}</option>`).join('')}</select></label>`).join('')}
         <span class="score-editor__text-style" data-text-styles role="group" aria-label="글자 서식">
           ${textFormats.map(([key,label,hint,shortcut])=>`<button type="button" class="score-editor__icon-button" data-text-format="${key}"
             aria-label="${label}" data-tooltip="${label} (${hint})" aria-keyshortcuts="${shortcut}" aria-pressed="false">${editorIcon('text-'+key)}</button>`).join('')}
@@ -402,6 +409,13 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const align=common(other=>other.align ?? 'left');
     for (const button of textAlignButtons) button.setAttribute('aria-pressed',String(button.dataset.textAlign===align));
     textStyleGroup.hidden=!shared.has('bold');
+    for (const key of ['boxStroke','boxFill']) {
+      options[key].parentElement.hidden=!marks.length || !shared.has(key);
+      // 값이 섞여 있으면 선택 표시를 비운다.
+      const value=common(other=>other[key] ?? '');
+      if (value===undefined) options[key].selectedIndex=-1;
+      else options[key].value=value;
+    }
     if (shared.has('partText')) {
       const text=common(other=>other.text),notation=common(other=>other.notation),stampStyle=common(other=>other.stampStyle);
       options.partText.value=text ?? '';
@@ -537,11 +551,15 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     });
   }
 
-  function outline(rootNode,item,preview,handles=false) {
+  function outline(rootNode,item,preview,handles=false,fixedBox) {
     const parent=owner(item);
     let corners;
     if (item.kind==='score' || item.kind==='mask') {
       corners=boxCorners(item.kind==='score'?sourceCrop(item):item).map(([key,p])=>[key,pagePoint(parent,p,item)]);
+    } else if (fixedBox) {
+      const pad=2/zoom;
+      corners=boxCorners({x:fixedBox.x-pad,y:fixedBox.y-pad,w:fixedBox.width+2*pad,h:fixedBox.height+2*pad})
+        .map(([key,p])=>[key,pagePoint(parent,p,item)]);
     } else {
       const node=Array.from(art.querySelectorAll('[data-id]')).find(node=>node.dataset.id===item.id);
       if (!node) return;
@@ -638,6 +656,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (drag?.preview) {
       const item=drag.preview;
       if (item.kind==='score') outline(overlay,item,true);
+      else if (item.kind==='text' && drag.type==='resize') outline(overlay,item,true,false,textLayout(item)?.content);
       else if (isTextMark(item.kind)) outline(overlay,drag.item,true);
       else {
         drawnPreview(item);
@@ -647,7 +666,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     }
     if (mode==='select' || mode==='crop') for (const id of selectedIds) {
       const item=itemById(id);
-      if (item) outline(overlay,item,false,selectedIds.size===1 && mode==='select' && (item.kind==='score' || item.kind==='mask'));
+      if (item) outline(overlay,item,false,selectedIds.size===1 && mode==='select' && (item.kind==='score' || item.kind==='mask' || item.kind==='text'));
     }
   }
 
@@ -743,6 +762,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     field.style.fontSize=style.size+'px';
     field.style.color=style.color;
     field.style.textAlign=item.align ?? 'left';
+    // 고정 너비 텍스트는 입력 상자도 같은 너비로 줄바꿈한다. 크기는 transform의 확대율이 함께 적용한다.
+    field.classList.toggle('score-editor__input--fixed',item.width>0);
+    field.style.width=item.width>0?item.width+'px':'';
   }
 
   // 화면 맞춤은 최종 상태에 스크롤바가 없다고 보고 계산해야 하므로, 이전 종이가 남긴 스크롤바를 제외할 수 있다.
@@ -1219,7 +1241,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         const obj=selected();
         const exact=pagePoint(owner(obj),resizeHandles(obj).find(([key])=>key===handle)[1],obj);
         const type=obj.kind==='score' && event.shiftKey?'crop-handle':'resize';
-        drag={type,item:obj,handle,from:p,offset:{x:exact.x-p.x,y:exact.y-p.y}};
+        drag={type,item:obj,handle,from:p,offset:{x:exact.x-p.x,y:exact.y-p.y},width:obj.kind==='text'?textLayout(obj)?.content.width:undefined};
       } else if (!item || (item.kind==='score' && !selectedIds.has(item.id))) {
         // 선택되지 않은 악보는 클릭해 선택한 뒤 끌어야 옮겨지고, 바로 끌면 범위 선택이 된다.
         drag={type:'marquee',from:p,click:item,base:new Set()};
@@ -1320,6 +1342,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       if (type==='resize' || type==='crop-handle') {
         const to={x:p.x+drag.offset.x,y:p.y+drag.offset.y};
         const apply=target=>type==='crop-handle'?cropScoreHandle(item,drag.handle,target)
+          :item.kind==='text'?resizeTextWidth(item,parent,drag.handle,target,drag.width)
           :item.kind==='score'?resizeScore(item,drag.handle,target,proportional)
           :resizeMask(item,parent,drag.handle,target);
         // 크기 조절과 복원은 악보집 여백 안(내용 영역)에서 멈춘다.
@@ -1427,6 +1450,20 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         updateItem({...item,[property]:value});
       } else if (defaults[mode]) defaults[mode][property]=value;
     }
+    syncControls();
+  }
+
+  // 상자 색은 선택한 텍스트에만 적용하고 새 텍스트의 기본값으로 잇지 않는다. 빈 값은 투명(속성 제거)이다.
+  function editBox(property,value) {
+    const ids=new Set(modelMarks().filter(mark=>mark.kind==='text').map(mark=>mark.id));
+    const change=other=>{
+      if ((other[property] ?? '')===value) return other;
+      const next={...other,[property]:value};
+      if (!value) delete next[property];
+      return next;
+    };
+    const items=page.items.map(other=>ids.has(other.id)?change(other):other);
+    if (items.some((other,i)=>other!==page.items[i])) applyItems(items);
     syncControls();
   }
 
@@ -1589,6 +1626,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   options.proportional.addEventListener('change',()=>{proportional=options.proportional.checked;});
   options.linked.addEventListener('change',editLink);
   options.font.addEventListener('change',()=>editStyle('font',options.font.value));
+  for (const key of ['boxStroke','boxFill']) options[key].addEventListener('change',()=>editBox(key,options[key].value));
   for (const button of textAlignButtons) button.addEventListener('click',()=>editStyle('align',button.dataset.textAlign));
   options.size.addEventListener('change',()=>{
     const v=options.size.valueAsNumber;

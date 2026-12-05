@@ -652,3 +652,45 @@ test('PDF는 서식 있는 줄도 조각 너비의 합으로 정렬한다', asyn
     assert.ok(Math.abs(long.transform[4] + long.width - short.transform[4] - short.width) < 0.5, '두 줄의 오른쪽 끝이 같다');
   } finally { await pdf.loadingTask.destroy(); }
 });
+
+test('PDF는 텍스트 너비 안에서 줄바꿈하고 정렬 상자 기준으로 놓는다', async () => {
+  const text = '가나다라마바사아자차카타파하';
+  const lines = async extra => {
+    const { bytes } = await exportPdf([{ items: [{ kind: 'text', x: 100, y: 100, text, size: 20, ...extra }] }], async () => null);
+    const pdf = await getDocument({ data: bytes }).promise;
+    try {
+      return (await (await pdf.getPage(1)).getTextContent()).items.filter(i => i.str.trim());
+    } finally { await pdf.loadingTask.destroy(); }
+  };
+  assert.equal((await lines({})).length, 1, '너비가 없으면 한 줄이다');
+  const wrapped = await lines({ width: 110 });
+  assert.ok(wrapped.length >= 3, '너비 110에는 한 줄에 다섯 글자 정도만 들어간다: ' + wrapped.map(i => i.str));
+  assert.equal(wrapped.map(i => i.str).join(''), text, '글자를 잃지 않는다');
+  assert.ok(wrapped.every(i => i.width <= 110 + 0.01), '모든 줄이 너비 안에 있다');
+  const ys = wrapped.map(i => i.transform[5]);
+  assert.ok(ys.every((y, i) => i === 0 || Math.abs(ys[i - 1] - y - 25) < 0.01), '줄 간격은 글자 크기의 1.25배다');
+  const right = await lines({ width: 110, align: 'right' });
+  assert.ok(right.every(i => Math.abs(i.transform[4] + i.width - 210) < 0.5), '정렬 상자 오른쪽 끝(x+width)에 맞춘다');
+});
+
+test('PDF는 텍스트 상자 채우기·테두리를 글자 아래에 사각형으로 그린다', async () => {
+  const run = async extra => {
+    const items = [{ kind: 'text', x: 100, y: 100, text: '가나', size: 20, width: 200, ...extra }];
+    const { bytes } = await exportPdf([{ items }], async () => null);
+    const pdf = await getDocument({ data: bytes }).promise;
+    try {
+      const { fnArray, argsArray } = await (await pdf.getPage(1)).getOperatorList();
+      const path = fnArray.indexOf(OPS.constructPath);
+      const moved = argsArray.slice(0, path).findLast((args, i) => fnArray[i] === OPS.transform && args[4] > 0);
+      return { path, moved, size: argsArray[path]?.[2], paint: argsArray[path]?.[0], text: fnArray.findIndex(op => op === OPS.showText) };
+    } finally { await pdf.loadingTask.destroy(); }
+  };
+  assert.equal((await run({})).path, -1, '상자 색이 없으면 사각형을 그리지 않는다');
+  const boxed = await run({ boxFill: '#ffeeaa', boxStroke: '#112233' });
+  assert.ok(boxed.path >= 0 && boxed.path < boxed.text, '사각형이 글자보다 먼저 그려진다');
+  assert.deepEqual(boxed.moved.slice(4), [95, 95], '내용 영역에서 size/4만큼 넓힌 왼쪽 위다');
+  assert.deepEqual([boxed.size[2], boxed.size[3]], [210, 35], '너비 200과 한 줄 높이 25에 사방 5를 더한다');
+  assert.equal(boxed.paint, OPS.fillStroke);
+  assert.equal((await run({ boxFill: '#ffeeaa' })).paint, OPS.fill);
+  assert.equal((await run({ boxStroke: '#112233' })).paint, OPS.stroke);
+});

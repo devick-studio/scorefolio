@@ -2573,6 +2573,84 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal(await quick.getByRole('button',{name:'기울임',exact:true}).getAttribute('aria-pressed'),'mixed');
       await win.evaluate(()=>{editor.destroy();document.querySelector('#editor-options').remove();});
     });
+
+    await t.test('텍스트 너비 손잡이는 너비를 정해 줄바꿈하고, 왼쪽 손잡이는 오른쪽 끝을 고정하며, 한 번에 되돌린다',async()=>{
+      // 앞 시나리오가 편집기를 없앴으므로 속성 패널이 편집기 안에 있는 편집기를 새로 붙인다.
+      await win.evaluate(()=>{window.editor=mountTestEditor();});
+      const text='가나다 라마바 사아자 차카타';
+      await show({id:'text-width',form:'',key:'',items:[{id:'wrap',kind:'text',x:100,y:200,size:20,text,parentId:null}]});
+      const lineCount=()=>canvas.locator('[data-id="wrap"] tspan').count();
+      assert.equal(await lineCount(),1);
+      await canvas.locator('[data-id="wrap"] text').click();
+      const handle=key=>win.locator('.score-editor__overlay [data-handle="'+key+'"]');
+      await handle('e').waitFor();
+      assert.equal(await handle('n').count(),0,'텍스트는 좌우 손잡이만 있다');
+      const center=async key=>{
+        const box=await handle(key).boundingBox(),area=await canvas.boundingBox();
+        return {x:(box.x+box.width/2-area.x)*595.28/area.width,y:(box.y+box.height/2-area.y)*841.89/area.height};
+      };
+      const east=await center('e');
+      await drag(east.x,east.y,100+130,east.y);
+      const resized=(await current()).items[0];
+      assert.ok(Math.abs(resized.width-130)<1.5,'오른쪽 손잡이를 끈 위치가 너비가 된다: '+resized.width);
+      assert.equal(resized.x,100);
+      assert.equal(await lineCount(),2,'너비 안에서 어절 단위로 줄바꿈한다');
+      // 줄바꿈된 텍스트의 가운데는 글자 사이라 첫 글자 위를 누른다.
+      await canvas.locator('[data-id="wrap"] text').dblclick({position:{x:6,y:6}});
+      await field.waitFor();
+      const style=await field.evaluate(node=>({white:getComputedStyle(node).whiteSpace,wrap:getComputedStyle(node).overflowWrap,box:node.getBoundingClientRect().width}));
+      assert.equal(style.white,'pre-wrap','고정 너비 텍스트는 편집 상자도 줄바꿈한다');
+      assert.equal(style.wrap,'anywhere');
+      assert.ok(Math.abs(style.box/(await canvas.boundingBox()).width*595.28-resized.width)<1.5,'편집 상자 너비가 상자 너비와 같다');
+      await field.press('Escape');
+      await canvas.locator('[data-id="wrap"] text').click({position:{x:6,y:6}});
+      const right=resized.x+resized.width;
+      const west=await center('w');
+      await drag(west.x,west.y,west.x+30,west.y);
+      const moved=(await current()).items[0];
+      assert.ok(Math.abs(moved.x-130)<1.5);
+      assert.ok(Math.abs(moved.x+moved.width-right)<1e-6,'왼쪽 손잡이는 오른쪽 끝을 고정한다');
+      await button('실행 취소').click();
+      assert.deepEqual((await current()).items[0],resized,'한 번의 실행 취소는 한 번의 너비 변경만 되돌린다');
+      await button('실행 취소').click();
+      assert.equal((await current()).items[0].width,undefined);
+      const minimum=await center('e');
+      await drag(minimum.x,minimum.y,50,minimum.y);
+      assert.equal((await current()).items[0].width,20,'최소 너비는 글자 크기다');
+    });
+
+    await t.test('텍스트 상자 테두리·채우기는 패널에서 골라 그려지고, 없음으로 지우면 속성이 사라지며, 여러 값은 비워 보인다',async()=>{
+      await show({id:'text-box',form:'',key:'',items:[
+        {id:'one',kind:'text',x:100,y:200,size:20,text:'첫째',parentId:null},
+        {id:'two',kind:'text',x:100,y:300,size:20,text:'둘째',parentId:null,boxFill:'#fff000'}]});
+      const stroke=win.getByRole('combobox',{name:'상자 테두리',exact:true});
+      const fill=win.getByRole('combobox',{name:'상자 채우기',exact:true});
+      assert.equal(await canvas.locator('[data-id="one"] rect').count(),0,'기본은 투명이라 상자를 그리지 않는다');
+      await canvas.locator('[data-id="one"] text').click();
+      assert.equal(await fill.inputValue(),'');
+      await fill.selectOption({label:'파랑'});
+      await stroke.selectOption({label:'검정'});
+      const one=(await current()).items[0];
+      assert.equal(one.boxFill,'#1d4ed8');
+      assert.equal(one.boxStroke,'#111111');
+      const rect=canvas.locator('[data-id="one"] rect');
+      assert.equal(await rect.getAttribute('fill'),'#1d4ed8');
+      assert.equal(await rect.getAttribute('stroke'),'#111111');
+      const [glyph,frame]=await Promise.all([canvas.locator('[data-id="one"] text').boundingBox(),rect.boundingBox()]);
+      assert.ok(frame.x<glyph.x && frame.y<glyph.y && frame.x+frame.width>glyph.x+glyph.width,'상자가 글자를 감싼다');
+      await canvas.locator('[data-id="two"] text').click({modifiers:['Control']});
+      assert.equal(await fill.evaluate(node=>node.selectedIndex),-1,'값이 섞이면 선택 표시를 비운다');
+      assert.equal(await stroke.evaluate(node=>node.selectedIndex),-1,'테두리도 하나만 있어 섞인 값이다');
+      await fill.selectOption({label:'없음'});
+      assert.equal(Object.hasOwn((await current()).items[0],'boxFill'),false);
+      assert.equal(Object.hasOwn((await current()).items[1],'boxFill'),false);
+      await button('실행 취소').click();
+      assert.deepEqual((await current()).items.map(item=>item.boxFill),['#1d4ed8','#fff000'],'여러 개 변경도 한 번에 되돌린다');
+      await win.keyboard.press('Control+c');
+      await win.keyboard.press('Control+v');
+      const pasted=(await current()).items.slice(2);
+      assert.deepEqual(pasted.map(item=>[item.boxFill,item.boxStroke]),[['#1d4ed8','#111111'],['#fff000',undefined]],'복사해도 상자 속성이 유지된다');
+    });
     assert.deepEqual(errors,[]);
   } finally {
     await app?.close();

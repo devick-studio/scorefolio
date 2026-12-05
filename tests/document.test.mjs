@@ -693,6 +693,19 @@ test('텍스트 마킹의 formats는 형태가 맞으면 범위가 어긋나도 
     assert.throws(()=>checkDocument(withFormats(bad)),{message},JSON.stringify(bad));
 });
 
+test('텍스트 마킹의 width는 양수일 때만, boxStroke·boxFill은 색 형식일 때만 허용한다',()=>{
+  const message='마킹의 종류, 좌표 또는 스타일을 확인해 주세요.';
+  const withText=extra=>{
+    const doc=scoreSpaceDocument();
+    doc.pages[0].items.push({id:'text',kind:'text',x:0,y:0,text:'가사',...extra});
+    return doc;
+  };
+  for(const ok of [{},{width:120},{width:0.5},{boxStroke:'#111'},{boxFill:'#FFF000'},{boxStroke:'#111111',boxFill:'#ffffff',width:40}])
+    assert.doesNotThrow(()=>checkDocument(withText(ok)),JSON.stringify(ok));
+  for(const bad of [{width:0},{width:-5},{width:Infinity},{width:'40'},{boxStroke:'red'},{boxFill:'#12'},{boxFill:7},{boxStroke:''}])
+    assert.throws(()=>checkDocument(withText(bad)),{message},JSON.stringify(bad));
+});
+
 test('sortFilesByName은 파일 이름을 숫자 크기 순으로 정렬하고 원래 배열은 두지 않는다',()=>{
   const files=[{name:'곡 10.pdf'},{name:'곡 2.pdf'},{name:'곡 1.png'}];
   assert.deepEqual(document.sortFilesByName(files).map(file=>file.name),['곡 1.png','곡 2.pdf','곡 10.pdf']);

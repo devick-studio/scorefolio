@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fromPieces, formatState, normalizeFormats, richLines, toggleFormat } from '../domain/rich-text.mjs';
+import { fromPieces, formatState, normalizeFormats, richLines, toggleFormat, wrapRichLines } from '../domain/rich-text.mjs';
 
 test('정규화는 범위를 글자 길이에 맞춰 자르고 정렬·병합하며 서식 없는 범위를 버린다', () => {
   assert.equal(normalizeFormats('abc', undefined), undefined);
@@ -65,4 +65,38 @@ test('상태 조회는 모두 켜짐, 모두 꺼짐, 섞임을 구분한다', ()
   assert.equal(formatState('abc', [{ from: 0, to: 3, bold: true }], 'italic'), 'none');
   assert.equal(formatState('a\nb', [{ from: 0, to: 1, bold: true }, { from: 2, to: 3, bold: true }], 'bold'), 'all');
   assert.equal(formatState('', undefined, 'bold'), 'none');
+});
+
+// 글자 폭이 10(굵게는 20)인 측정이다. 서식 반영을 확인한다.
+const measurePiece = piece => [...piece.text].length * (piece.bold ? 20 : 10);
+const lineTexts = lines => lines.map(({ pieces }) => pieces.map(piece => piece.text).join(''));
+
+test('줄바꿈은 어절 단위로 넘기고 넘김 위치의 공백을 버린다', () => {
+  const lines = wrapRichLines('aa bb cc', undefined, 50, measurePiece);
+  assert.deepEqual(lineTexts(lines), ['aa bb', 'cc']);
+  assert.deepEqual(lines.map(line => line.start), [0, 6]);
+  assert.deepEqual(lineTexts(wrapRichLines('aa   bb', undefined, 20, measurePiece)), ['aa', 'bb']);
+});
+
+test('너비보다 긴 어절은 글자 단위로 끊고 서로게이트 쌍은 나누지 않는다', () => {
+  assert.deepEqual(lineTexts(wrapRichLines('abcdefg', undefined, 30, measurePiece)), ['abc', 'def', 'g']);
+  assert.deepEqual(lineTexts(wrapRichLines('a😀😀😀', undefined, 10, measurePiece)), ['a', '😀', '😀', '😀']);
+  assert.deepEqual(lineTexts(wrapRichLines('abc', undefined, 1, measurePiece)), ['a', 'b', 'c'], '한 줄에는 적어도 한 글자가 들어간다');
+});
+
+test('사용자가 넣은 줄바꿈과 빈 줄은 유지한다', () => {
+  const lines = wrapRichLines('aa\n\nbb cc', undefined, 50, measurePiece);
+  assert.deepEqual(lineTexts(lines), ['aa', '', 'bb cc']);
+  assert.deepEqual(lines.map(line => line.start), [0, 3, 4]);
+  assert.deepEqual(lineTexts(wrapRichLines('a\r\nb', undefined, 50, measurePiece)), ['a', 'b']);
+});
+
+test('줄바꿈 뒤에도 굵게·기울임 조각이 유지되고 굵은 폭으로 잰다', () => {
+  // 'ab cd': ab는 굵게(폭 40), cd는 20이라 너비 70이면 한 줄이고 60이면 넘긴다.
+  const formats = [{ from: 0, to: 2, bold: true }, { from: 3, to: 5, italic: true }];
+  assert.deepEqual(lineTexts(wrapRichLines('ab cd', formats, 70, measurePiece)), ['ab cd']);
+  assert.deepEqual(wrapRichLines('ab cd', formats, 60, measurePiece), [
+    { start: 0, pieces: [{ text: 'ab', bold: true, italic: false }] },
+    { start: 3, pieces: [{ text: 'cd', bold: false, italic: true }] }
+  ]);
 });

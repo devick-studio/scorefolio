@@ -1,6 +1,5 @@
-import { A4, inversePoint, itemMatrix, markingScale, markStyle, partStampLayout, sourceCrop, strokePoints, transformPoint } from './geometry.mjs';
+import { A4, alignedLineOffsets, hasTextBox, inversePoint, itemMatrix, markingScale, markStyle, partStampLayout, sourceCrop, strokePoints, textBoxGeometry, textLines, TEXT_BOX_BORDER, transformPoint } from './geometry.mjs';
 import {defaultPlacement} from './document.mjs';
-import {richLines} from './rich-text.mjs';
 
 export { markingScale } from './geometry.mjs';
 
@@ -113,6 +112,17 @@ export function resizeMask(item,parent,corner,to) {
   return {...item,x,y,w:east?Math.max(target.x-x,min):right-x,h:south?Math.max(target.y-y,min):bottom-y};
 }
 
+// 텍스트 상자 너비를 좌우 손잡이로 바꾼다. currentWidth는 끌기 시작 시점의 내용 너비(자동 너비면 가장 긴 줄 폭)이고,
+// 'w'는 오른쪽 끝을 고정한 채 x와 width를 함께 바꾼다. 최소 너비는 글자 크기(한 글자)다.
+export function resizeTextWidth(item,parent,handle,to,currentWidth) {
+  const target=localPoint(parent,to,item);
+  const min=markStyle(item).size;
+  if (handle==='e') return {...item,width:Math.max(target.x-item.x,min)};
+  const right=item.x+currentWidth;
+  const x=Math.min(target.x,right-min);
+  return {...item,x,width:right-x};
+}
+
 export function restoreScore(score,area=0,pageHeight) {
   const {nativeWidth,nativeHeight}=score;
   return {...score,...defaultPlacement(nativeWidth,nativeHeight,area,pageHeight),angle:0,
@@ -164,6 +174,8 @@ export function switchParent(item,previous,next) {
   const convert=point=>localPoint(next,pagePoint(previous,point,item),converted);
   const size=item.kind==='mask'?item.size:markStyle(item).size;
   if (size!==undefined) converted.size=size*markingScale(previous)/markingScale(next);
+  // 텍스트 상자 너비는 글자 크기와 같은 좌표계라 같은 비율로 바꿔야 줄바꿈이 유지된다.
+  if (item.width!==undefined) converted.width=item.width*markingScale(previous)/markingScale(next);
   if (item.points?.length) {
     converted.points=points(item,convert);
     return converted;
@@ -230,12 +242,30 @@ function extendMoveBounds(bounds,item,parent,measureText) {
     const {size}=markStyle(item);
     const text=String(item.text ?? '');
     if (!text.trim()) include(item.x,item.y);
-    for (const [index,{start,pieces}] of richLines(text).entries()) {
+    // 줄바꿈 조각은 start로 찾을 수 없어 pieces를 함께 넘겨 재게 한다. 하나라도 못 재면 경계를 계산하지 않는다.
+    let measurable=true;
+    const lines=textLines({...item,text},piece=>{
+      const metrics=measureText?.(item,piece.text,0,[piece]);
+      if (!metrics) measurable=false;
+      return metrics?.width ?? 0;
+    });
+    if (!measurable) return false;
+    const measured=lines.map(({start,pieces})=>{
       const line=pieces.map(piece=>piece.text).join('');
-      if (!line.trim()) continue;
-      const metrics=measureText?.(item,line,start);
-      if (!metrics) return false;
-      includeText(item.x,item.y+size+index*size*1.25,metrics);
+      return {line,metrics:line.trim()?measureText?.(item,line,start,pieces):undefined};
+    });
+    if (measured.some(({line,metrics})=>line.trim() && !metrics)) return false;
+    const widths=measured.map(({metrics})=>metrics?.width ?? 0);
+    const offsets=item.width>0?alignedLineOffsets(item.align,widths,item.width):widths.map(()=>0);
+    for (const [index,{metrics}] of measured.entries()) {
+      if (metrics) includeText(item.x+offsets[index],item.y+size+index*size*1.25,metrics);
+    }
+    if (item.width>0 || hasTextBox(item)) {
+      const {content,box}=textBoxGeometry(item,widths);
+      if (hasTextBox(item)) {
+        const half=TEXT_BOX_BORDER/2;
+        includeBox(box.x-half,box.y-half,box.x+box.width+half,box.y+box.height+half);
+      } else includeBox(content.x,content.y,content.x+content.width,content.y+content.height);
     }
   } else {
     const [a,b,c,d]=matrix;
@@ -534,7 +564,7 @@ export function marqueeSelection(items,rect,measureText) {
 // 크기는 글자 크기(fontSize)와 선 굵기(strokeWidth)를 나눠, 글자와 선을 함께 골랐을 때 한 값으로 바꾸지 않는다.
 const STROKE_PROPERTIES=['color','opacity','strokeWidth'];
 export const MARK_PROPERTIES=Object.freeze({
-  text:['color','opacity','fontSize','font','align','bold','italic'],
+  text:['color','opacity','fontSize','font','align','bold','italic','boxStroke','boxFill'],
   part:['color','opacity','fontSize','partText','notation','stampStyle'],
   pen:STROKE_PROPERTIES,highlight:STROKE_PROPERTIES,line:STROKE_PROPERTIES,
   mask:['color','opacity'],

@@ -75,6 +75,56 @@ export function richLines(text, formats) {
   return lines;
 }
 
+// 글자 폭 측정 함수 measure(piece)로 상자 너비 안에서 줄을 나눈다. 규칙은 머리글 줄바꿈과 같다.
+// 어절 단위로 넘기고, 너비보다 긴 어절은 글자(코드 포인트) 단위로 끊는다. 넘김 위치의 공백은 버리고 사용자 줄바꿈은 유지한다.
+// 결과는 richLines와 같은 [{start,pieces}]이며 start는 text 안 줄 첫 글자 위치다.
+export function wrapRichLines(text, formats, width, measure) {
+  const result = [];
+  const merge = chars => {
+    const pieces = [];
+    for (const { char, bold, italic } of chars) {
+      const last = pieces.at(-1);
+      if (last && last.bold === bold && last.italic === italic) last.text += char;
+      else pieces.push({ text: char, bold, italic });
+    }
+    return pieces;
+  };
+  const widthOf = chars => merge(chars).reduce((sum, piece) => sum + measure(piece), 0);
+  for (const { start, pieces } of richLines(text, formats)) {
+    const chars = [];
+    let index = start;
+    for (const { text: part, bold, italic } of pieces) {
+      for (const char of part) {
+        chars.push({ char, bold, italic, index });
+        index += char.length;
+      }
+    }
+    let line = [];
+    const flush = () => {
+      while (line.length && !line.at(-1).char.trim()) line.pop();
+      result.push({ start: line[0]?.index ?? start, pieces: merge(line) });
+      line = [];
+    };
+    // 어절과 공백을 번갈아 묶는다.
+    const tokens = [];
+    for (const item of chars) {
+      const space = !item.char.trim();
+      if (tokens.length && tokens.at(-1).space === space) tokens.at(-1).chars.push(item);
+      else tokens.push({ space, chars: [item] });
+    }
+    for (const { space, chars: token } of tokens) {
+      if (line.some(item => item.char.trim()) && widthOf([...line, ...token]) > width) flush();
+      if (!line.length && space) continue;
+      for (const item of token) {
+        if (line.length && widthOf([...line, item]) > width) flush();
+        line.push(item);
+      }
+    }
+    flush();
+  }
+  return result;
+}
+
 // 편집 상자에서 읽은 조각 목록을 text와 formats로 합친다.
 export function fromPieces(pieces) {
   const text = pieces.map(piece => piece.text).join('');

@@ -27,12 +27,14 @@ function validFormats(formats) {
     ['bold', 'italic'].every(key => format[key] === undefined || format[key] === true));
 }
 
+const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
 function validMark(item) {
   if (item.anchor !== undefined &&
       !(item.parentId && item.anchor && Number.isFinite(item.anchor.x) && Number.isFinite(item.anchor.y))) return false;
   if (item.size != null && !positive(item.size)) return false;
   if (item.opacity != null && !(Number.isFinite(item.opacity) && item.opacity >= 0 && item.opacity <= 1)) return false;
-  if (item.color != null && !(typeof item.color === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(item.color))) return false;
+  if (item.color != null && !(typeof item.color === 'string' && HEX_COLOR.test(item.color))) return false;
   if ([item.x, item.y, item.w, item.h].some(value => value !== undefined && !Number.isFinite(value))) return false;
   // scoreSpace는 악보의 비균등 배율을 그대로 따르므로 원본 영역을 덮는 가림·형광펜에만 허용한다.
   if (item.scoreSpace !== undefined && !(item.scoreSpace === true && (item.kind === 'mask' || item.kind === 'highlight'))) return false;
@@ -40,7 +42,9 @@ function validMark(item) {
   if (item.kind === 'part') return positioned && item.points == null && validPartText(item.text) &&
     ['outline','filled','plain'].includes(item.stampStyle) && ['letters','sections'].includes(item.notation);
   if (item.kind === 'text') return positioned && (item.text == null || typeof item.text === 'string') &&
-    (item.align === undefined || TEXT_ALIGNS.includes(item.align)) && validFormats(item.formats);
+    (item.align === undefined || TEXT_ALIGNS.includes(item.align)) && validFormats(item.formats) &&
+    (item.width === undefined || positive(item.width)) &&
+    [item.boxStroke, item.boxFill].every(color => color == null || (typeof color === 'string' && HEX_COLOR.test(color)));
   if (item.kind === 'mask') return positioned && positive(item.w) && positive(item.h);
   if (!['line', 'pen', 'highlight'].includes(item.kind)) return false;
   if (item.points == null) return positioned;

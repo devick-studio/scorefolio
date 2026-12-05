@@ -33,12 +33,15 @@ import {
   markStyle,
   partStampLayout,
   alignedLineOffsets,
+  hasTextBox,
   pageLayers,
   itemMatrix,
   itemCrop,
-  strokePoints
+  strokePoints,
+  textBoxGeometry,
+  textLines,
+  TEXT_BOX_BORDER
 } from '../domain/geometry.mjs';
-import { richLines } from '../domain/rich-text.mjs';
 
 function ink(hex) {
   let value = hex.replace(/^#/, '');
@@ -260,14 +263,24 @@ async function paintMark(page, item, getFont, fit) {
       baseline = stamp.baseline;
       textColor = ink(stamp.textColor);
     }
-    page.pushOperators(matrix(1, 0, 0, -1, x, baseline));
-    // 줄마다 정렬 오프셋을 주려고 한 줄씩, 서식이 다른 조각은 차례로 그린다. 줄 간격은 화면과 같은 1.25배다.
     // 굵은 글꼴 파일은 나눔고딕에만 있고, 나눔명조 굵게는 외곽선을 더해 합성한다.
     const boldFont = item.kind === 'text' && fontName(item) === '나눔고딕' ? await getFont(HEADER_FONT) : undefined;
     const faceOf = piece => (piece.bold && boldFont) || font;
-    const lines = richLines(text, item.kind === 'text' ? item.formats : undefined);
-    const offsets = alignedLineOffsets(item.align, lines.map(({ pieces }) =>
-      pieces.reduce((sum, piece) => sum + faceOf(piece).widthOfTextAtSize(piece.text, size), 0)), item.width);
+    const pieceWidth = piece => faceOf(piece).widthOfTextAtSize(piece.text, size);
+    // width가 있는 텍스트는 화면과 같은 규칙으로 상자 너비 안에서 줄바꿈한다.
+    const lines = textLines(item.kind === 'text' ? { ...item, text } : { text }, pieceWidth);
+    const widths = lines.map(({ pieces }) => pieces.reduce((sum, piece) => sum + pieceWidth(piece), 0));
+    const offsets = alignedLineOffsets(item.align, widths, item.width);
+    if (item.kind === 'text' && hasTextBox(item)) {
+      const { box } = textBoxGeometry({ ...item, size }, widths);
+      page.drawRectangle({
+        x: box.x, y: box.y, width: box.width, height: box.height,
+        color: item.boxFill && ink(item.boxFill), borderColor: item.boxStroke && ink(item.boxStroke),
+        borderWidth: item.boxStroke ? TEXT_BOX_BORDER : 0, opacity, borderOpacity: opacity
+      });
+    }
+    page.pushOperators(matrix(1, 0, 0, -1, x, baseline));
+    // 줄마다 정렬 오프셋을 주려고 한 줄씩, 서식이 다른 조각은 차례로 그린다. 줄 간격은 화면과 같은 1.25배다.
     let outline;
     lines.forEach(({ pieces }, index) => {
       let x = offsets[index];
