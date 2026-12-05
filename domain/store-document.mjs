@@ -42,6 +42,10 @@ function validMark(item) {
   return true;
 }
 
+function validHeaderLayout(layout) {
+  return layout === undefined || (layout !== null && [layout.x, layout.y, layout.w].every(Number.isFinite) && layout.w > 0);
+}
+
 function requireValue(condition) {
   if (!condition) throw new Error('문서에 존재하지 않거나 중복된 항목이 있습니다.');
 }
@@ -56,6 +60,8 @@ export function checkDocument(doc, {libraryVersion=false,legacy=false}={}) {
   }
   if (doc.folderId != null && !idPresent(doc.folderId)) throw new Error('악보집 폴더를 확인해 주세요.');
   if (doc.labels !== undefined && !validTags(doc.labels)) throw new Error('악보집 라벨은 문자열 목록이어야 합니다.');
+  const headerError = () => new Error('송폼·키 위치를 확인해 주세요.');
+  if (doc.header !== undefined && !(doc.header && validHeaderLayout(doc.header.layout))) throw headerError();
   const entries = new Map();
   for (const entry of doc.entries) {
     requireValue([entry.id, entry.songId, entry.arrangementId, entry.versionId, entry.assetId].every(idPresent));
@@ -67,6 +73,9 @@ export function checkDocument(doc, {libraryVersion=false,legacy=false}={}) {
   for (const page of doc.pages) {
     requireValue(idPresent(page.id) && !pageIds.has(page.id) && Array.isArray(page.items));
     pageIds.add(page.id);
+    if (!validHeaderLayout(page.headerLayout) || (page.headerCustom !== undefined && typeof page.headerCustom !== 'boolean')) {
+      throw headerError();
+    }
     const itemIds = new Set();
     const scores = new Set();
     for (const item of page.items) {
@@ -119,7 +128,11 @@ export function extractPages(doc, entryId) {
       if(page.entryId ? page.entryId!==entryId : doc.entries.length!==1)continue;
     }
     if (scores.length === selected.size && !page.shared) {
-      pages.push(page);
+      // 예외 표시는 악보집 맥락이라 버전에 저장하지 않는다.
+      if (Object.hasOwn(page, 'headerCustom')) {
+        const { headerCustom, ...rest } = page;
+        pages.push(rest);
+      } else pages.push(page);
     } else {
       // 메들리의 공통 지시와 페이지에 직접 놓은 객체는 예배에 속한다.
       const items=structuredClone(page.items.filter(item=>selected.has(item.id)||selected.has(item.parentId)));

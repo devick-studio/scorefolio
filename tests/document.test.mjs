@@ -487,3 +487,95 @@ test('위쪽 영역으로 재맞춤하면 defaultHeaderBottom에 영역을 저�
   assert.equal(p.defaultHeaderBottom,85);
   assert.ok(p.items[0].y>=85-1e-8);
 });
+
+function headerBook() {
+  const doc=newService();
+  doc.pages=[createCover(doc),emptyPage(),emptyPage(),{...emptyPage(),headerCustom:true}];
+  return doc;
+}
+const bookStyles={form:{font:'나눔명조',size:22,color:'#102030'},key:{font:'나눔고딕 굵게',size:14,color:'#111111'}};
+
+test('공통 블록을 바꾸면 표지와 예외 페이지를 뺀 모든 페이지에 기록한다',()=>{
+  const doc=headerBook();
+  const changed=document.setBookHeader(doc,doc.pages[1],{styles:bookStyles,layout:{x:40,y:500,w:300}});
+  assert.equal(changed.length,2);
+  for(const page of [doc.pages[1],doc.pages[2]]){
+    assert.deepEqual(page.headerLayout,{x:40,y:500,w:300});
+    assert.deepEqual(page.headerStyles,bookStyles);
+  }
+  assert.equal(doc.pages[0].headerLayout,undefined);
+  assert.equal(doc.pages[3].headerLayout,undefined);
+  assert.deepEqual(doc.header,{styles:bookStyles,layout:{x:40,y:500,w:300}});
+});
+
+test('처음 공통값을 정할 때 서식이 다른 기존 페이지는 예외로 남긴다',()=>{
+  const doc=newService();
+  doc.pages=[emptyPage(),{...emptyPage(),headerStyles:{form:{size:30}}}];
+  document.setBookHeader(doc,doc.pages[0],{styles:bookStyles,layout:{x:24,y:28,w:300}});
+  assert.equal(doc.pages[1].headerCustom,true);
+  assert.equal(doc.pages[1].headerStyles.form.size,30);
+  assert.equal(doc.pages[0].headerCustom,undefined);
+  assert.deepEqual(doc.pages[0].headerLayout,{x:24,y:28,w:300});
+});
+
+test('예외를 끄면 공통값으로 돌아가고 켜면 이 페이지에만 기록한다',()=>{
+  const doc=headerBook();
+  document.setBookHeader(doc,doc.pages[1],{styles:bookStyles,layout:{x:40,y:500,w:300}});
+  const page=doc.pages[2];
+  document.setHeaderCustom(doc,page,true);
+  document.setPageHeader(page,{styles:bookStyles,layout:{x:10,y:10,w:200}});
+  assert.equal(page.headerCustom,true);
+  assert.deepEqual(page.headerLayout,{x:10,y:10,w:200});
+  assert.deepEqual(doc.pages[1].headerLayout,{x:40,y:500,w:300});
+  document.setHeaderCustom(doc,page,false);
+  assert.deepEqual(page.headerLayout,doc.header.layout);
+  assert.equal(page.headerCustom,undefined);
+});
+
+test('applyBookHeader는 공통값이 없거나 표지면 아무것도 바꾸지 않는다',()=>{
+  const doc=newService(),page=emptyPage(),before=structuredClone(page);
+  assert.equal(document.applyBookHeader(doc,page),false);
+  assert.deepEqual(page,before);
+  doc.header={styles:bookStyles,layout:{x:40,y:500,w:300}};
+  const cover=createCover(doc);
+  assert.equal(document.applyBookHeader(doc,cover),false);
+  assert.equal(document.applyBookHeader(doc,page),true);
+  assert.deepEqual(page.headerLayout,{x:40,y:500,w:300});
+});
+
+test('버전 비교는 정규화 콜백을 적용하고 headerCustom을 무시한다',()=>{
+  const doc=newService(),entry=createEntry('곡','asset');
+  const pages=sourcePages(entry,[{width:400,height:600}]);
+  pages[0].form='1절';
+  const version={id:'v1',entry:{...entry,versionId:'v1'},pages};
+  const attached=attachVersion(doc,version);
+  doc.header={styles:bookStyles,layout:{x:40,y:500,w:300}};
+  for(const page of doc.pages)document.applyBookHeader(doc,page);
+  assert.equal(document.entryMatchesVersion(doc,attached.id,version),false);
+  assert.equal(document.entryMatchesVersion(doc,attached.id,version,page=>document.applyBookHeader(doc,page)),true);
+  doc.pages[0].headerCustom=true;
+  assert.equal(document.entryMatchesVersion(doc,attached.id,version,page=>document.applyBookHeader(doc,page)),true);
+  assert.equal(version.pages[0].headerLayout,undefined,'버전 원본은 바꾸지 않는다');
+});
+
+test('extractPages는 headerCustom을 저장하지 않는다',()=>{
+  const doc=newService(),entry=createEntry('곡','asset');
+  attachVersion(doc,{id:'v1',entry:{...entry,versionId:'v1'},pages:sourcePages(entry,[{width:400,height:600}])});
+  doc.pages[0].headerCustom=true;
+  const [page]=extractPages(doc,doc.entries[0].id);
+  assert.equal(Object.hasOwn(page,'headerCustom'),false);
+  assert.equal(doc.pages[0].headerCustom,true);
+});
+
+test('checkDocument는 잘못된 송폼·키 블록과 예외 표시를 거부한다',()=>{
+  const valid=newService();
+  valid.pages=[{...emptyPage(),headerLayout:{x:0,y:0,w:200},headerCustom:true}];
+  valid.header={styles:bookStyles,layout:{x:0,y:0,w:200}};
+  checkDocument(valid);
+  for(const page of [{headerLayout:{x:0,y:0,w:0}},{headerLayout:{x:Number.NaN,y:0,w:10}},{headerCustom:'yes'}]){
+    const doc=newService();doc.pages=[{...emptyPage(),...page}];
+    assert.throws(()=>checkDocument(doc),/송폼·키 위치/);
+  }
+  const doc=newService();doc.header={styles:bookStyles,layout:{x:0,y:0,w:-1}};
+  assert.throws(()=>checkDocument(doc),/송폼·키 위치/);
+});

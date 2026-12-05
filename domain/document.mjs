@@ -1,4 +1,4 @@
-import {A4,MAX_HEADER_BOTTOM,sourceCrop} from './geometry.mjs';
+import {A4,MAX_HEADER_BOTTOM,clampHeaderLayout,headerLayout,headerStyle,sourceCrop} from './geometry.mjs';
 import {extractPages} from './store-document.mjs';
 
 const uid = () => crypto.randomUUID();
@@ -222,14 +222,20 @@ export function duplicateService(source) {
 // 악보집에 담긴 곡 페이지가 버전에서 붙인 그대로인지 비교한다. 붙일 때 id를 새로 만들므로 id와 소속은 빼고,
 // 부모 연결은 같은 페이지 안의 순서로 바꿔 비교한다. 메들리처럼 나눠 담긴 장은 다르게 판정해 확인을 받는다.
 // 페이지 본문이 없는 이력 요약과는 같다고 증명할 수 없으므로 다르다고 본다.
-export function entryMatchesVersion(doc,entryId,version) {
+// normalize를 주면 버전 쪽 페이지에 붙일 때와 같은 처리(악보집 송폼·키 공통값)를 한 뒤 비교한다.
+export function entryMatchesVersion(doc,entryId,version,normalize) {
   if(!Array.isArray(version?.pages))return false;
+  const versionPages=normalize?version.pages.map(page=>{
+    const copy=structuredClone(page);
+    normalize(copy);
+    return copy;
+  }):version.pages;
   const shape=pages=>JSON.stringify(pages.map(page=>{
     const order=new Map(page.items.map((item,index)=>[item.id,index]));
-    return {...page,id:undefined,entryId:undefined,items:page.items.map(item=>({...item,id:undefined,entryId:undefined,
+    return {...page,id:undefined,entryId:undefined,headerCustom:undefined,items:page.items.map(item=>({...item,id:undefined,entryId:undefined,
       parentId:item.parentId==null?item.parentId:order.get(item.parentId)}))};
   }));
-  return shape(extractPages(doc,entryId))===shape(version.pages);
+  return shape(extractPages(doc,entryId))===shape(versionPages);
 }
 export function pageHasEntry(page,entryId) {
   if(!entryId||page.kind==='cover')return false;
@@ -240,4 +246,48 @@ export function applyForm(doc,page,entryId,value,all) {
   const affected=doc.pages.filter(p=>p.id===page.id||(all&&pageHasEntry(p,entryId)));
   for(const p of affected)p.form=value;
   return affected;
+}
+
+// 송폼·키 서식 해석값과 블록이다. 악보집 공통값의 출발점과 비교 기준으로 쓴다.
+export function pageHeaderSettings(page) {
+  return {styles:{form:headerStyle(page,'form'),key:headerStyle(page,'key')},layout:headerLayout(page)};
+}
+
+function writeHeader(page,{styles,layout}) {
+  page.headerStyles=structuredClone(styles);
+  page.headerLayout={...layout};
+}
+
+// 악보집에 들어오는 페이지에 공통값을 기록한다. 공통값이 없거나 표지면 바꾸지 않는다.
+export function applyBookHeader(doc,page) {
+  if(!doc.header||page.kind==='cover')return false;
+  writeHeader(page,doc.header);
+  delete page.headerCustom;
+  return true;
+}
+
+// 공통값을 바꾸고 표지와 예외가 아닌 모든 페이지에 기록한다. 기록한 페이지를 돌려준다.
+export function setBookHeader(doc,activePage,settings) {
+  if(!doc.header){
+    // 처음 공통값을 정할 때는 편집 중인 페이지를 출발점으로 삼고, 모양이 다른 기존 페이지는 예외로 보존한다.
+    const start=pageHeaderSettings(activePage),key=JSON.stringify(start);
+    for(const page of doc.pages){
+      if(page.kind!=='cover'&&JSON.stringify(pageHeaderSettings(page))!==key)page.headerCustom=true;
+    }
+  }
+  doc.header={styles:structuredClone(settings.styles),layout:clampHeaderLayout(settings.layout)};
+  const pages=doc.pages.filter(page=>page.kind!=='cover'&&!page.headerCustom);
+  for(const page of pages)writeHeader(page,doc.header);
+  return pages;
+}
+
+export function setPageHeader(page,{styles,layout}) {
+  writeHeader(page,{styles,layout:clampHeaderLayout(layout)});
+}
+
+// 예외를 끄면 악보집 공통값으로 되돌린다.
+export function setHeaderCustom(doc,page,custom) {
+  if(custom){page.headerCustom=true;return;}
+  delete page.headerCustom;
+  applyBookHeader(doc,page);
 }
