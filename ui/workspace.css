@@ -154,8 +154,9 @@ main:has(#workspace:not([hidden]))>#service-view { overflow: hidden; }
 #page-state { margin-inline-start: auto; white-space: nowrap; }
 #editor-view-controls { flex: none; }
 @media (max-width: 1099px) {
+  /* 도구 모음(42px)과 빠른 속성 막대(42px) 아래에서 시작해 빠른 막대를 가리지 않는다. */
   #workspace-inspector {
-    position: absolute; z-index: 4; inset-block: 42px 0; inset-inline-end: 0;
+    position: absolute; z-index: 4; inset-block: 84px 0; inset-inline-end: 0;
     border-inline-start: 1px solid var(--line); box-shadow: -6px 0 18px var(--shadow-color);
   }
   #inspector-splitter { display: none; }
@@ -173,6 +174,7 @@ main:has(#workspace:not([hidden]))>#service-view { overflow: hidden; }
   #editor .score-editor__bar--tools { padding-inline-end: 8px; }
   .workspace-view { position: relative; inset: auto; justify-content: end; padding: 3px 8px; background: var(--paper); order: -1; }
   #workspace-outline,#workspace-inspector { inset-block-start: 76px; max-width: calc(100% - 30px); }
+  #workspace-inspector { inset-block-start: 118px; }
   #page-state { display: none; }
 }
 @media (forced-colors: active) {

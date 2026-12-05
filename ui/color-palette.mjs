@@ -85,36 +85,27 @@ function paintSwatch(button,name,value,pressed) {
   button.style.setProperty('--swatch-ink',swatchInk(value));
 }
 
-export function createColorPalette(onChange) {
-  const element=el('div',null,'color-palette');
-  element.hidden=true;
-  const quickGroup=el('div',null,'color-palette__quick');
-  quickGroup.setAttribute('role','group');
-  quickGroup.setAttribute('aria-label','빠른 색상');
-
+// 색상표 팝오버(48색 격자)의 공통 부분이다. 빠른 색 칸 바꾸기와 상자 색 버튼이 같은 모양과 키보드 조작을 쓴다.
+// onPick(value)는 격자 칸을 눌렀을 때 호출한다. 닫기와 초점 복귀는 호출한 쪽이 close()로 처리한다.
+function createCatalogPopover(label,onPick) {
   const popover=el('div',null,'color-palette__popover');
   popover.popover='auto';
   popover.setAttribute('role','dialog');
-  popover.setAttribute('aria-label','빠른 색상 바꾸기');
+  popover.setAttribute('aria-label',label);
   const grid=el('div',null,'color-palette__grid');
   grid.setAttribute('role','group');
   grid.setAttribute('aria-label','색상표');
   const colorLabel=el('p',null,'color-palette__color-name');
   colorLabel.setAttribute('aria-hidden','true');
   const footer=el('div',null,'color-palette__footer');
-  const reset=makeButton('이 칸 초기화',()=>setSlotColor(defaults[kind][activeSlot]));
-  footer.append(colorLabel,reset);
+  footer.append(colorLabel);
   popover.append(grid,footer);
-  element.append(quickGroup,popover);
   const isOpen=()=>popover.matches(':popover-open');
-  const lastQuickChoices=new Map();
-  let kind,activeColor,trigger;
-  let activeSlot=-1;
-  let quickButtons=[];
+  let trigger=null;
   let activeGridIndex=0;
 
   const gridButtons=catalog.map(([name,value],index)=>{
-    const button=swatch(()=>setSlotColor(value));
+    const button=swatch(()=>onPick(value));
     paintSwatch(button,name,value,false);
     button.tabIndex=-1;
     button.addEventListener('focus',()=>setGridTabStop(index));
@@ -128,12 +119,11 @@ export function createColorPalette(onChange) {
   });
   popover.addEventListener('beforetoggle',event=>{
     if (event.newState==='closed') {
-      trigger.setAttribute('aria-expanded','false');
+      trigger?.setAttribute('aria-expanded','false');
       trigger=null;
     }
   });
-  element.addEventListener('keydown',event=>{
-    if (!isOpen()) return;
+  popover.addEventListener('keydown',event=>{
     event.stopPropagation();
     if (event.key==='Escape') {
       event.preventDefault();
@@ -147,11 +137,52 @@ export function createColorPalette(onChange) {
     });
   }
 
+  function setGridTabStop(index) {
+    gridButtons[activeGridIndex].tabIndex=-1;
+    gridButtons[index].tabIndex=0;
+    activeGridIndex=index;
+    colorLabel.textContent=catalog[index][0];
+  }
+
   function close() {
     const button=trigger;
     popover.hidePopover();
-    button.focus({preventScroll:true});
+    button?.focus({preventScroll:true});
   }
+
+  // value가 목록에 없으면(없음 포함) 눌린 칸 없이 첫 칸이나 focusFallback에 초점을 둔다.
+  function show(button,value,focusFallback) {
+    const index=catalog.findIndex(([,color])=>color===value);
+    gridButtons.forEach((node,i)=>node.setAttribute('aria-pressed',String(i===index)));
+    setGridTabStop(Math.max(index,0));
+    trigger=button;
+    popover.showPopover({source:button});
+    button.setAttribute('aria-expanded','true');
+    if (focusFallback && index<0) {
+      colorLabel.textContent='';
+      focusFallback.focus({preventScroll:true});
+    } else gridButtons[Math.max(index,0)].focus({preventScroll:true});
+  }
+
+  return {popover,footer,isOpen,close,show,trigger:()=>trigger};
+}
+
+export function createColorPalette(onChange) {
+  const element=el('div',null,'color-palette');
+  element.hidden=true;
+  const quickGroup=el('div',null,'color-palette__quick');
+  quickGroup.setAttribute('role','group');
+  quickGroup.setAttribute('aria-label','빠른 색상');
+
+  const picker=createCatalogPopover('빠른 색상 바꾸기',value=>setSlotColor(value));
+  const {popover,isOpen,close}=picker;
+  const reset=makeButton('이 칸 초기화',()=>setSlotColor(defaults[kind][activeSlot]));
+  picker.footer.append(reset);
+  element.append(quickGroup,popover);
+  const lastQuickChoices=new Map();
+  let kind,activeColor;
+  let activeSlot=-1;
+  let quickButtons=[];
 
   function selectSlot(index) {
     const value=quickColors(kind)[index];
@@ -174,18 +205,11 @@ export function createColorPalette(onChange) {
     selectSlot(index);
   }
 
-  function setGridTabStop(index) {
-    gridButtons[activeGridIndex].tabIndex=-1;
-    gridButtons[index].tabIndex=0;
-    activeGridIndex=index;
-    colorLabel.textContent=catalog[index][0];
-  }
-
   function refresh() {
     const colors=quickColors(kind);
     const last=lastQuickChoices.get(kind);
     activeSlot=colors[last]===activeColor?last:colors.indexOf(activeColor);
-    if (isOpen() && trigger!==quickButtons[activeSlot]) popover.hidePopover();
+    if (isOpen() && picker.trigger()!==quickButtons[activeSlot]) popover.hidePopover();
     colors.forEach((value,index)=>{
       const button=quickButtons[index];
       const name=names.get(value);
@@ -197,7 +221,7 @@ export function createColorPalette(onChange) {
       button.popoverTargetElement=selected?popover:null;
       if (selected) {
         button.setAttribute('aria-haspopup','dialog');
-        button.setAttribute('aria-expanded',String(trigger===button));
+        button.setAttribute('aria-expanded',String(picker.trigger()===button));
       } else {
         button.removeAttribute('aria-haspopup');
         button.removeAttribute('aria-expanded');
@@ -207,7 +231,6 @@ export function createColorPalette(onChange) {
 
   function pressSlot(event,index) {
     event.preventDefault();
-    const button=event.currentTarget;
     if (index!==activeSlot) {
       if (isOpen()) popover.hidePopover();
       selectSlot(index);
@@ -217,13 +240,7 @@ export function createColorPalette(onChange) {
       close();
       return;
     }
-    const gridIndex=catalog.findIndex(([,value])=>value===activeColor);
-    gridButtons.forEach((node,i)=>node.setAttribute('aria-pressed',String(i===gridIndex)));
-    setGridTabStop(gridIndex);
-    trigger=button;
-    popover.showPopover({source:button});
-    button.setAttribute('aria-expanded','true');
-    gridButtons[gridIndex].focus({preventScroll:true});
+    picker.show(event.currentTarget,activeColor);
   }
 
   function update(nextKind,color) {
@@ -244,32 +261,48 @@ export function createColorPalette(onChange) {
   return {element,update};
 }
 
-// 텍스트 상자 색 팔레트는 고정 색이다. 첫 칩 "없음"(빈 값)을 포함하며 색을 바꾸는 팝오버는 없다.
-export const boxPalettes=Object.freeze({
-  boxStroke:{label:'상자 테두리',short:'테두리',colors:[['검정','#111111'],['진회색','#374151'],['빨강','#d1222e'],['파랑','#1d4ed8'],['초록','#16803c'],['보라','#6d28d9']]},
-  boxFill:{label:'상자 채우기',short:'채우기',colors:[['연노랑','#fff4ad'],['연분홍','#ffe1ea'],['연한 하늘','#d9f0ff'],['연한 연두','#e4f5bd'],['라벤더','#e5d9ff'],['연회색','#eeeeee']]},
+export const boxColorTargets=Object.freeze({
+  boxStroke:{label:'상자 테두리',short:'테두리'},
+  boxFill:{label:'상자 채우기',short:'채우기'},
 });
 
-// onChange(value)는 빈 문자열이면 없음이다. update(value)는 값이 섞였으면 undefined를 받아 눌린 칩 없이 보인다.
-export function createBoxPalette(property,onChange) {
-  const {label,short,colors}=boxPalettes[property];
+// 상자 테두리·채우기 색 버튼이다. 현재 색을 보여 주는 버튼 하나가 전체 색상표 팝오버(+없음)를 연다.
+// onChange(value)는 빈 문자열이면 없음이다. update(value)는 값이 섞였으면 undefined를 받는다.
+export function createBoxColor(property,onChange) {
+  const {label,short}=boxColorTargets[property];
   const element=el('div',null,'color-palette color-palette--box');
-  element.setAttribute('role','group');
-  element.setAttribute('aria-label',label);
   const title=el('span',short,'color-palette__label');
   title.setAttribute('aria-hidden','true');
-  const group=el('div',null,'color-palette__quick');
-  const chips=[['없음','']].concat(colors).map(([name,value])=>{
-    const button=swatch(()=>onChange(value));
-    paintSwatch(button,label+' · '+name,value || '#ffffff',false);
-    if (!value) button.classList.add('color-palette__swatch--none');
-    return {button,value};
+  const picker=createCatalogPopover(label+' 색 고르기',value=>pick(value));
+  const {popover}=picker;
+  const none=makeButton('없음',()=>pick(''));
+  picker.footer.append(none);
+  const button=swatch(event=>{
+    event.preventDefault();
+    if (picker.isOpen()) picker.close();
+    else picker.show(button,current,current===''?none:undefined);
   });
-  group.append(...chips.map(({button})=>button));
-  element.append(title,group);
+  button.classList.add('color-palette__box-button');
+  button.setAttribute('aria-haspopup','dialog');
+  button.setAttribute('aria-expanded','false');
+  button.popoverTargetElement=popover;
+  element.append(title,button,popover);
+  let current;
+
+  function pick(value) {
+    picker.close();
+    onChange(value);
+  }
+
   function update(value) {
-    const current=value===undefined?undefined:value && normalizeColor(value);
-    for (const {button,value:color} of chips) button.setAttribute('aria-pressed',String(current!==undefined && color===current));
+    current=value===undefined?undefined:value && normalizeColor(value);
+    const name=current===undefined?'여러 값':current===''?'없음':names.get(current) ?? current;
+    button.classList.toggle('color-palette__swatch--none',current==='');
+    button.classList.toggle('color-palette__swatch--mixed',current===undefined);
+    button.style.setProperty('--swatch-color',current || '#ffffff');
+    button.title=label+' 색: '+name;
+    button.setAttribute('aria-label',button.title);
+    none.setAttribute('aria-pressed',String(current===''));
   }
   update(undefined);
   return {element,update};

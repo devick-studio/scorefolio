@@ -137,7 +137,7 @@ dialog.library-editor-dialog { width: min(1250px,96vw); height: 94vh; max-height
   .library-editor-navigation { gap: 2px; }
   .library-editor-navigation input { inline-size: 40px; }
   .library-editor-navigation button { padding-inline: 4px; }
-  .library-editor-host .score-editor__bar--options:not(:has(.score-editor__cluster:not([hidden]),.score-editor__part:not([hidden]))) {
+  .library-editor-host .score-editor__bar--options:not(:has([data-options]:not([hidden]),.score-editor__link:not([hidden]))) {
     height: auto; padding-block: 3px;
   }
   .library-editor-footer { gap: 6px; }

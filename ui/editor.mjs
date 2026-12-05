@@ -9,7 +9,7 @@ import { editorIcon } from './editor-icons.mjs';
 import { enableArrowInput } from './arrow-input.mjs';
 import { formatState, normalizeFormats, setFormat } from '../domain/rich-text.mjs';
 import { acceptPlainText, editableAccess, fillField, readField } from './text-field.mjs';
-import { createBoxPalette, createColorPalette } from './color-palette.mjs';
+import { createBoxColor, createColorPalette } from './color-palette.mjs';
 
 import {finishOutsideAppMenu} from './controls.mjs';
 
@@ -40,9 +40,11 @@ const shortcuts={undo:['Ctrl+Z','Control+Z'],redo:['Ctrl+Shift+Z / Ctrl+Y','Cont
   copy:['Ctrl+C','Control+C'],paste:['Ctrl+V','Control+V'],delete:['Delete / Backspace','Delete Backspace'],
   pan:['Space + 드래그 / 가운데 버튼 드래그']};
 // 빠른 속성 막대를 보일 마킹 종류. 기호는 line으로 저장한다.
-const quickKinds=['pen','highlight','slash','cross','arrow','line','text','part'];
+const quickKinds=['pen','highlight','slash','cross','arrow','line','text','part','mask'];
 const isStroke=mode=>mode==='pen' || mode==='highlight';
 const isTextMark=kind=>kind==='text' || kind==='part';
+const opacityUnit='퍼센트(%) 단위';
+const valignHint='상자 높이를 늘리면 적용됩니다';
 const nextId=()=>crypto.randomUUID();
 const isInput=target=>target.isContentEditable || target.closest('input,textarea,select');
 const normalizeAngle=value=>((value+180)%360+360)%360-180;
@@ -128,62 +130,75 @@ function buildEditor(host) {
       </div>
     </div>
     <div class="score-editor__bar score-editor__bar--options">
-      <div class="score-editor__cluster" data-options="score">
-        <button data-act="crop" aria-pressed="false" aria-keyshortcuts="${toolShortcuts.crop}" title="자르기 (${toolShortcuts.crop})">자르기</button>
-        <label title="모서리 크기 조절의 비율을 유지합니다."><input data-opt="proportional" type="checkbox" checked> 비율 유지</label>
-        <button data-act="rotateLeft">왼쪽 90°</button>
-        <button data-act="rotateRight">오른쪽 90°</button>
-        <label>회전 각도 <input data-opt="angle" type="number" step="1"></label>
-        <button data-act="restore">원본 상태 복원</button>
-      </div>
-      <div class="score-editor__part" data-options="part" hidden>
-        <div class="score-editor__cluster" role="group" aria-label="파트 표기">
-          ${Object.entries(partNotations).map(([key,label])=>`<button type="button" data-notation="${key}" aria-pressed="false">${label}</button>`).join('')}
+      <div class="score-editor__line" data-line="shape">
+        <div class="score-editor__scope" data-options="score">
+          <div class="score-editor__group">
+            <button data-act="crop" aria-pressed="false" aria-keyshortcuts="${toolShortcuts.crop}" title="자르기 (${toolShortcuts.crop})">자르기</button>
+            <label title="모서리 크기 조절의 비율을 유지합니다."><input data-opt="proportional" type="checkbox" checked> 비율 유지</label>
+          </div>
+          <div class="score-editor__group score-editor__rotate">
+            <button data-act="rotateLeft">왼쪽 90°</button>
+            <button data-act="rotateRight">오른쪽 90°</button>
+            <label><span>각도</span> <input data-opt="angle" type="number" step="1"></label>
+          </div>
+          <div class="score-editor__group"><button data-act="restore">원본 상태 복원</button></div>
         </div>
-        ${Object.entries(partTexts).map(([key,choices])=>`<div class="score-editor__cluster" data-notation-choices="${key}" role="group" aria-label="${partNotations[key]} 표기" hidden>
-          ${choices.map(([text,name])=>`<button type="button" data-part-text="${text}" aria-pressed="false">${text}${name?` <small>${name}</small>`:''}</button>`).join('')}
-        </div>`).join('')}
-        <label>도장 글자 <input data-opt="partText" type="text" spellcheck="false" aria-description="최대 12자"></label>
-        <div class="score-editor__cluster" role="group" aria-label="도장 모양">
-          ${Object.entries(partStyles).map(([key,label])=>`<button type="button" data-stamp-style="${key}" aria-label="${label}" title="${label}" aria-pressed="false">
-            <span class="score-editor__part-sample" aria-hidden="true">A</span></button>`).join('')}
+        <div class="score-editor__scope score-editor__part" data-options="part" hidden>
+          <div class="score-editor__group" role="group" aria-label="파트 표기">
+            ${Object.entries(partNotations).map(([key,label])=>`<button type="button" data-notation="${key}" aria-pressed="false">${label}</button>`).join('')}
+          </div>
+          ${Object.entries(partTexts).map(([key,choices])=>`<div class="score-editor__group score-editor__choices" data-notation-choices="${key}" role="group" aria-label="${partNotations[key]} 표기" hidden>
+            ${choices.map(([text,name])=>`<button type="button" data-part-text="${text}" aria-pressed="false">${text}${name?` <small>${name}</small>`:''}</button>`).join('')}
+          </div>`).join('')}
+          <div class="score-editor__group"><label><span class="score-editor__field-label">도장 글자</span> <input data-opt="partText" type="text" spellcheck="false" aria-description="최대 12자"></label></div>
+          <div class="score-editor__group" role="group" aria-label="도장 모양">
+            ${Object.entries(partStyles).map(([key,label])=>`<button type="button" data-stamp-style="${key}" aria-label="${label}" title="${label}" aria-pressed="false">
+              <span class="score-editor__part-sample" aria-hidden="true">A</span></button>`).join('')}
+          </div>
+        </div>
+        <div class="score-editor__scope" data-options="mark">
+          <div class="score-editor__group" data-group="font">
+            <label><span class="score-editor__field-label">글꼴</span> <select data-opt="font"><option>나눔고딕</option><option>나눔명조</option></select></label>
+            <span class="score-editor__text-style" data-text-styles role="group" aria-label="글자 서식">
+              ${textFormats.map(([key,label,hint,shortcut])=>`<button type="button" class="score-editor__icon-button" data-text-format="${key}"
+                aria-label="${label}" data-tooltip="${label} (${hint})" aria-keyshortcuts="${shortcut}" aria-pressed="false">${editorIcon('text-'+key)}</button>`).join('')}
+            </span>
+          </div>
+          <div class="score-editor__group" data-group="size">
+            <label><span class="score-editor__field-label">크기</span> <input data-opt="size" type="number" min="0.25" max="400" step="any"></label>
+            <label><span>불투명도</span> <input data-opt="opacity" type="number" min="0" max="100" step="1" aria-description="${opacityUnit}"></label>
+          </div>
+          <div class="score-editor__group" data-group="layout">
+            <span class="score-editor__text-align" data-text-aligns role="group" aria-label="글자 정렬">
+              ${textAligns.map(([key,label])=>`<button type="button" class="score-editor__icon-button" data-text-align="${key}"
+                aria-label="${label}" data-tooltip="${label}" aria-pressed="false">${editorIcon('text-'+key)}</button>`).join('')}
+            </span>
+            <span class="score-editor__text-align" data-text-valigns role="group" aria-label="세로 정렬">
+              ${textValigns.map(([key,label])=>`<button type="button" class="score-editor__icon-button" data-text-valign="${key}"
+                aria-label="${label}" data-tooltip="${label}" aria-pressed="false">${editorIcon('valign-'+key)}</button>`).join('')}
+            </span>
+          </div>
+          <div class="score-editor__group" data-group="box"></div>
         </div>
       </div>
-      <div class="score-editor__cluster" data-options="mark">
-        <label><input data-opt="linked" type="checkbox" checked> 악보에 연결</label>
-        <div class="score-editor__row" data-row="glyph">
-        <label>크기 <input data-opt="size" type="number" min="0.25" max="400" step="any"></label>
-        <label>불투명도 (%) <input data-opt="opacity" type="number" min="0" max="100" step="1"></label>
-        <label>글꼴 <select data-opt="font"><option>나눔고딕</option><option>나눔명조</option></select></label>
-        <span class="score-editor__text-style" data-text-styles role="group" aria-label="글자 서식">
-          ${textFormats.map(([key,label,hint,shortcut])=>`<button type="button" class="score-editor__icon-button" data-text-format="${key}"
-            aria-label="${label}" data-tooltip="${label} (${hint})" aria-keyshortcuts="${shortcut}" aria-pressed="false">${editorIcon('text-'+key)}</button>`).join('')}
-        </span>
+      <div class="score-editor__line" data-line="place">
+        <label class="score-editor__link"><input data-opt="linked" type="checkbox" checked> 악보에 연결</label>
+        <div class="score-editor__group score-editor__align" data-options="align" role="group" aria-label="정렬" hidden>
+          <span class="score-editor__align-basis">
+            <span>정렬 기준</span>
+            <label><input type="radio" name="${alignName}" value="selection" data-align-reference> 선택한 객체끼리</label>
+            <label><input type="radio" name="${alignName}" value="page" data-align-reference checked> 페이지</label>
+          </span>
+          <span class="score-editor__align-buttons">${alignCommands.map(([key,label])=>`<button type="button" class="score-editor__icon-button" data-align="${key}"
+            aria-label="${label}" data-tooltip="${label}">${editorIcon('align-'+key)}</button>`).join('')}</span>
+        </div>
+        <div class="score-editor__group score-editor__order" data-options="order" role="group" aria-label="순서" hidden>
+          <span>순서</span>
+          ${orderCommands.map(([key,label,hint,shortcut])=>`<button type="button" class="score-editor__icon-button" data-order="${key}"
+            aria-label="${label}" data-tooltip="${label} (${hint})" aria-keyshortcuts="${shortcut}">${editorIcon('order-'+key)}</button>`).join('')}
+        </div>
+        <span class="score-editor__note" data-note></span>
       </div>
-      <div class="score-editor__row" data-row="box">
-        <span class="score-editor__text-align" data-text-aligns role="group" aria-label="글자 정렬">
-          ${textAligns.map(([key,label])=>`<button type="button" class="score-editor__icon-button" data-text-align="${key}"
-            aria-label="${label}" data-tooltip="${label}" aria-pressed="false">${editorIcon('text-'+key)}</button>`).join('')}
-        </span>
-        <span class="score-editor__text-align" data-text-valigns role="group" aria-label="세로 정렬">
-          ${textValigns.map(([key,label])=>`<button type="button" class="score-editor__icon-button" data-text-valign="${key}"
-            aria-label="${label}" data-tooltip="${label}" aria-pressed="false">${editorIcon('valign-'+key)}</button>`).join('')}
-        </span>
-      </div>
-      </div>
-      <div class="score-editor__cluster score-editor__align" data-options="align" role="group" aria-label="정렬" hidden>
-        <span>정렬 기준</span>
-        <label><input type="radio" name="${alignName}" value="selection" data-align-reference> 선택한 객체끼리</label>
-        <label><input type="radio" name="${alignName}" value="page" data-align-reference checked> 페이지</label>
-        <span class="score-editor__align-buttons">${alignCommands.map(([key,label])=>`<button type="button" class="score-editor__icon-button" data-align="${key}"
-          aria-label="${label}" data-tooltip="${label}">${editorIcon('align-'+key)}</button>`).join('')}</span>
-      </div>
-      <div class="score-editor__cluster score-editor__order" data-options="order" role="group" aria-label="순서" hidden>
-        <span>순서</span>
-        ${orderCommands.map(([key,label,hint,shortcut])=>`<button type="button" class="score-editor__icon-button" data-order="${key}"
-          aria-label="${label}" data-tooltip="${label} (${hint})" aria-keyshortcuts="${shortcut}">${editorIcon('order-'+key)}</button>`).join('')}
-      </div>
-      <span class="score-editor__note" data-note></span>
     </div>
     <div class="score-editor__viewport" tabindex="0" aria-label="악보 편집 캔버스">
       <div class="score-editor__empty">편집할 페이지를 선택하세요.</div>
@@ -230,7 +245,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   const textAlignButtons=[...textAlignGroup.querySelectorAll('[data-text-align]')];
   const textValignGroup=root.querySelector('[data-text-valigns]');
   const textValignButtons=[...textValignGroup.querySelectorAll('[data-text-valign]')];
-  const boxRow=root.querySelector('[data-row="box"]');
+  const fontGroup=root.querySelector('[data-group="font"]');
+  const boxGroup=root.querySelector('[data-group="box"]');
+  const linkLabel=root.querySelector('.score-editor__link');
   const textStyleGroup=root.querySelector('[data-text-styles]');
   const alignReferences=Array.from(alignOptions.querySelectorAll('[data-align-reference]'));
   const orderOptions=root.querySelector('[data-options="order"]');
@@ -256,11 +273,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   const detachedRegions=[optionsBar,viewControls].filter(region=>!root.contains(region));
   const keyRegions=[root,...detachedRegions];
   const palette=createColorPalette(color=>editStyle('color',color));
-  options.linked.parentElement.after(palette.element);
-  // 상자 색은 고정 색 칩 팔레트다. 속성 패널과 빠른 속성 막대가 같은 편집 경로(editBox)를 쓴다.
-  const boxStroke=createBoxPalette('boxStroke',value=>editBox('boxStroke',value));
-  const boxFill=createBoxPalette('boxFill',value=>editBox('boxFill',value));
-  boxRow.append(boxStroke.element,boxFill.element);
+  fontGroup.after(palette.element);
+  // 상자 색은 현재 색 버튼과 전체 색상표 팝오버다. 속성 패널·빠른 속성 막대·노래 편집기 막대가 같은 편집 경로(editBox)를 쓴다.
+  const boxStroke=createBoxColor('boxStroke',value=>editBox('boxStroke',value));
+  const boxFill=createBoxColor('boxFill',value=>editBox('boxFill',value));
+  boxGroup.append(boxStroke.element,boxFill.element);
   const quick=optionsHost?createQuickBar():null;
   for (const group of [textStyleGroup,quick?.styles].filter(Boolean)) {
     // 편집 중에는 버튼이 초점을 가져가지 않아야 편집 상자의 선택과 커서가 유지된다.
@@ -347,6 +364,13 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     return {x:(event.clientX-box.left)*A4.width/box.width,y:(event.clientY-box.top)*height/box.height};
   }
 
+  // 값이 섞인 숫자 칸은 비워 두고 '–'를 보이며, 접근 설명으로 '여러 값'을 알린다. 섞이지 않으면 단위 설명(있으면)으로 돌아간다.
+  function showMixed(input,mixed,unit) {
+    input.placeholder=mixed?'–':'';
+    if (mixed || unit) input.setAttribute('aria-description',mixed?'여러 값':unit);
+    else input.removeAttribute('aria-description');
+  }
+
   function syncControls() {
     const item=selected();
     const mark=modelMark();
@@ -376,6 +400,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const shared=sharedProperties(marks.length?marks:[{kind:symbolTools.includes(kind)?'line':kind}]);
     partOptions.hidden=!shared.has('partText');
     markOptions.hidden=!style;
+    linkLabel.hidden=!style;
     alignOptions.hidden=!page || mode!=='select' || !selectedIds.size;
     // 정렬 기준은 선택 개수가 바뀌면 기본값(1개는 페이지, 여러 개는 선택한 객체끼리)으로 돌아간다.
     if (selectedIds.size!==alignCount) {
@@ -411,7 +436,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     }
     const visual=markStyle({kind,...style});
     options.linked.checked=mark?Boolean(style.parentId):linked;
-    options.linked.parentElement.hidden=multi;
+    linkLabel.hidden=multi;
     const paletteKind=name=>paletteKinds[name] ?? name;
     const sharedKind=multi && marks.every(other=>paletteKind(other.kind)===paletteKind(kind));
     const sharedColor=multi && marks.every(other=>markStyle(other).color===visual.color);
@@ -422,10 +447,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const same=values=>values.every(value=>value===values[0]);
     const sizes=(multi?marks:[mark ?? style]).map(other=>Math.round(markStyle({kind,...other}).size*markingScale(owner(mark ?? other))*100)/100);
     options.size.value=same(sizes)?sizes[0]:'';
-    options.size.placeholder=same(sizes)?'':'여러 값';
+    showMixed(options.size,!same(sizes));
     const sharedOpacity=!multi || marks.every(other=>markStyle(other).opacity===visual.opacity);
     options.opacity.value=sharedOpacity?Math.round(visual.opacity*100):'';
-    options.opacity.placeholder=sharedOpacity?'':'여러 값';
+    showMixed(options.opacity,!sharedOpacity,opacityUnit);
     const targets=multi?marks:[style];
     const common=read=>{
       const values=targets.map(read);
@@ -440,12 +465,18 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     textValignGroup.hidden=!marks.length || !shared.has('valign');
     const valign=common(other=>other.valign ?? 'top');
     for (const button of textValignButtons) button.setAttribute('aria-pressed',String(button.dataset.textValign===valign));
+    // 세로 정렬은 상자 높이(height)가 있어야 보이는 효과가 있으므로 고른 텍스트 중 높이가 있는 것이 없으면 쓸 수 없다.
+    const noHeight=!marks.some(other=>other.height);
+    for (const button of textValignButtons) {
+      button.disabled=noHeight;
+      button.dataset.tooltip=noHeight?valignHint:button.getAttribute('aria-label');
+      if (noHeight) button.setAttribute('aria-description',valignHint);
+      else button.removeAttribute('aria-description');
+    }
     textStyleGroup.hidden=!shared.has('bold');
+    fontGroup.hidden=options.font.parentElement.hidden && textStyleGroup.hidden;
     const textual=shared.has('align');
-    markOptions.toggleAttribute('data-text',textual);
-    boxRow.hidden=!textual;
-    // 글자 속성 줄은 글자색이 끝에 오고, 다른 마킹은 지금처럼 맨 앞에 둔다.
-    placeColors(palette.element,textual,textStyleGroup,options.linked.parentElement);
+    boxGroup.hidden=!textual;
     // 값이 섞여 있거나 목록에 없는 색이면 눌린 칩이 없다.
     const boxValues={};
     for (const [key,panel] of [['boxStroke',boxStroke],['boxFill',boxFill]]) {
@@ -472,15 +503,6 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     syncQuick(shared.has('partText'),Boolean(page) && !editingScore && quickTargets.every(other=>quickKinds.includes(other)),paletteChoice,
       {on:textual,marks:marks.length>0,...boxValues,valign});
     syncFormatButtons();
-  }
-
-  // 색 팔레트를 글자 속성 줄(textual) 끝이나 앞쪽 기본 자리에 둔다. 이미 제자리면 DOM을 건드리지 않는다.
-  function placeColors(element,textual,styles,linked) {
-    if (textual) {
-      if (styles.nextElementSibling!==element) styles.after(element);
-    } else if (linked) {
-      if (linked.nextElementSibling!==element) linked.after(element);
-    } else if (element.parentElement.firstChild!==element) element.parentElement.prepend(element);
   }
 
   // 굵게·기울임 버튼의 상태다. 편집 중에는 커서나 고른 범위, 아니면 고른 텍스트 전체를 따른다.
@@ -540,13 +562,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     };
     const size=copy(options.size.parentElement),font=copy(options.font.parentElement),aligns=copy(textAlignGroup),valigns=copy(textValignGroup),styles=copy(textStyleGroup);
     const notation=copy(notationButtons[0].parentElement),choices=partChoices.map(copy);
-    const strokes=createBoxPalette('boxStroke',value=>editBox('boxStroke',value)),fills=createBoxPalette('boxFill',value=>editBox('boxFill',value));
-    // 글자 속성 줄과 상자 줄 두 줄이다. 줄 높이를 고정해 선택에 따라 캔버스 높이가 바뀌지 않게 한다.
-    const glyph=document.createElement('div'),frame=document.createElement('div');
-    glyph.className=frame.className='score-editor__row';
-    glyph.append(colors.element,size,font,styles,notation,...choices);
-    frame.append(aligns,valigns,strokes.element,fills.element);
-    bar.append(glyph,frame);
+    const strokes=createBoxColor('boxStroke',value=>editBox('boxStroke',value)),fills=createBoxColor('boxFill',value=>editBox('boxFill',value));
+    const box=document.createElement('div');
+    box.append(strokes.element,fills.element);
+    // 패널과 같은 묶음 순서의 한 줄이다. 높이를 고정해 선택에 따라 캔버스 높이가 바뀌지 않게 하고, 모자란 폭은 CSS container query가 낮은 우선순위 묶음부터 숨긴다.
+    bar.append(font,styles,notation,...choices,colors.element,size,aligns,valigns,box);
     toolbar.after(bar);
     const forward=(from,to)=>from.addEventListener('change',()=>{
       to.value=from.value;
@@ -570,7 +590,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       const button=event.target.closest('[data-part-text]');
       if (button) editPart({text:button.dataset.partText});
     });
-    return {bar,colors,glyph,frame,size,font,aligns,valigns,styles,strokes,fills,notation,choices};
+    return {bar,colors,box,size,font,aligns,valigns,styles,strokes,fills,notation,choices};
   }
 
   // allParts는 고른 마킹이 모두 파트 도장(또는 파트 도장 도구)인지다. 그때는 도장 표기와 글자만 보인다.
@@ -579,19 +599,18 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     // 막대 자리는 페이지가 있는 동안 유지한다. 도구를 바꿀 때마다 캔버스 높이와 확대율이 바뀌지 않게 내용만 바꾼다.
     quick.bar.hidden=!page;
     const part=show && allParts;
-    quick.colors.update(show && !part?paletteChoice[0]:null,paletteChoice?.[1]);
+    quick.colors.update(show?paletteChoice[0]:null,paletteChoice?.[1]);
     // 크기·글꼴·맞춤은 속성 패널이 보이는 경우에만 보인다.
     quick.size.hidden=!show || part || options.size.parentElement.hidden;
     quick.font.hidden=!show || options.font.parentElement.hidden;
     quick.aligns.hidden=!show || textAlignGroup.hidden;
     quick.valigns.hidden=!show || textValignGroup.hidden;
     quick.styles.hidden=!show || textStyleGroup.hidden;
-    quick.frame.hidden=quick.aligns.hidden;
+    quick.box.hidden=!show || !text?.on || !text.marks;
     for (const [key,panel] of [['boxStroke',quick.strokes],['boxFill',quick.fills]]) {
-      panel.element.hidden=!show || !text?.on || !text.marks;
+      panel.element.hidden=quick.box.hidden;
       panel.update(text?.[key]);
     }
-    placeColors(quick.colors.element,Boolean(show && text?.on),quick.styles);
     quick.notation.hidden=!part;
     for (const group of quick.choices) group.hidden=true;
     if (!show) return;
@@ -599,12 +618,19 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       const targets=to.querySelectorAll('button');
       from.querySelectorAll('button').forEach((button,index)=>{
         targets[index].setAttribute('aria-pressed',button.getAttribute('aria-pressed'));
+        targets[index].disabled=button.disabled;
+        if (button.dataset.tooltip) targets[index].dataset.tooltip=button.dataset.tooltip;
+        const hint=button.getAttribute('aria-description');
+        if (hint) targets[index].setAttribute('aria-description',hint);
+        else targets[index].removeAttribute('aria-description');
         const keys=button.getAttribute('aria-keyshortcuts');
         if (keys) targets[index].setAttribute('aria-keyshortcuts',keys);
         else targets[index].removeAttribute('aria-keyshortcuts');
       });
     };
-    Object.assign(quick.size.querySelector('input'),{value:options.size.value,placeholder:options.size.placeholder});
+    const quickSize=quick.size.querySelector('input');
+    Object.assign(quickSize,{value:options.size.value,placeholder:options.size.placeholder});
+    showMixed(quickSize,options.size.placeholder!=='');
     quick.font.querySelector('select').value=options.font.value;
     mirror(textAlignGroup,quick.aligns);
     mirror(textValignGroup,quick.valigns);

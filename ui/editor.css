@@ -26,14 +26,29 @@
   border-bottom: 1px solid var(--edit-border);
   background: var(--paper, white);
 }
-/* 높이는 선택과 무관하게 고정한다(드래그 중 캔버스 크기가 변하지 않도록). 텍스트의 세 줄(34px*3+간격 4px*2)이 스크롤 없이 들어가는 높이다. */
-.score-editor__bar--options {
-  height: 120px;
+/* 속성 묶음(group)은 한 줄로만 놓는다. 줄바꿈은 묶음 사이에서만 일어난다. 묶음 순서는 DOM 순서가 정한다. */
+.score-editor__group { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px 10px; min-width: 0; }
+:is(.score-editor,.score-editor__detached) .score-editor__group label { margin: 0; }
+.score-editor__scope { display: contents; }
+.score-editor__choices { flex-wrap: wrap; }
+.score-editor__bar--options { box-sizing: border-box; background: var(--surface, #f7f8fa); }
+/* 내장 막대(노래 편집기): 모양 줄과 배치 줄 두 줄이다. 높이는 두 줄에 맞춰 고정해 창 높이와 선택에 관계없이 같다. 좁은 창에서 줄이 넘칠 때만 막대 안에서 세로 스크롤한다. */
+.score-editor__bar--options:not(.score-editor__detached) {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  justify-content: safe center;
+  gap: 4px;
+  height: 84px;
   padding-block: 4px;
-  align-content: safe center;
-  overflow: auto;
-  box-sizing: border-box;
-  background: var(--surface, #f7f8fa);
+  overflow: hidden auto;
+}
+.score-editor__line { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-width: 0; min-height: 34px; }
+.score-editor__note { flex: 1 1 14em; min-width: 0; line-height: 1.3; }
+.score-editor__bar--tools .score-editor__cluster + .score-editor__cluster {
+  margin-left: 3px;
+  padding-left: 8px;
+  border-left: 1px solid var(--edit-border);
 }
 .score-editor__cluster {
   display: flex;
@@ -41,51 +56,29 @@
   align-items: center;
   gap: 5px;
 }
-.score-editor__bar .score-editor__cluster + .score-editor__cluster {
-  margin-left: 3px;
-  padding-left: 8px;
-  border-left: 1px solid var(--edit-border);
-}
-/* 빠른 속성: 도구 모음 바로 아래 높이를 고정한 두 줄(글자 속성, 상자). 아이콘 툴팁이 막대 아래로 나와야 하므로 넘침을 자르지 않는다. */
+/* 빠른 속성: 도구 모음 바로 아래 42px 한 줄. 선택과 무관하게 자리를 유지한다. 아이콘 툴팁이 막대 아래로 나와야 하므로 넘침을 자르지 않고,
+   막대가 툴팁을 가리지 않도록 캔버스 위에 쌓는다. 폭이 모자라면 우선순위가 낮은 묶음(세로 정렬 → 가로 정렬 → 크기)부터 숨긴다. */
 .score-editor__quick {
-  flex-direction: column;
   flex-wrap: nowrap;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 4px;
-  height: 72px;
+  align-items: stretch;
+  gap: 10px;
+  height: 42px;
   padding-block: 4px;
   overflow: visible;
   box-sizing: border-box;
+  position: relative;
+  z-index: 2;
+  container-type: inline-size;
   background: var(--surface, #f7f8fa);
 }
-.score-editor__quick > * { flex: none; }
-.score-editor__quick .score-editor__row { display: flex; align-items: center; gap: 10px; flex: none; }
+.score-editor__quick > * { display: flex; flex: none; align-items: center; gap: 6px; margin: 0; }
 .score-editor__quick .color-palette:not([hidden]) { margin-inline-end: 0; }
 .score-editor__quick input[type=number] { width: 4.5em; }
-/* 텍스트 속성은 글자 속성 줄과 상자 줄로 나눈다. 텍스트가 아니면 줄 묶음을 풀어 기존 배치를 유지한다. */
-.score-editor__row { display: contents; }
-[data-options=mark][data-text] .score-editor__row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; min-width: 0; }
-[data-options=mark][data-text] .score-editor__row[data-row=box] { flex-basis: 100%; }
-/* 내장 막대에서 텍스트를 고르면 1행은 글자 속성, 2행은 상자, 3행은 정렬·순서다. 좁은 창은 기존처럼 줄바꿈하고 스크롤한다. */
-@media (min-width: 1024px) {
-  .score-editor__bar--options:not(.score-editor__detached):has([data-options=mark][data-text]) {
-    display: grid;
-    grid-template-columns: repeat(3, max-content);
-    gap: 4px 12px;
-    align-content: safe center;
-  }
-  .score-editor__bar--options:not(.score-editor__detached):has([data-options=mark][data-text]) > [data-options=mark] { display: contents; }
-  .score-editor__bar--options:not(.score-editor__detached) [data-options=mark][data-text] > label { grid-area: 1 / 1; }
-  .score-editor__bar--options:not(.score-editor__detached) [data-options=mark][data-text] > [data-row=glyph] { grid-area: 1 / 2; flex-wrap: nowrap; }
-  .score-editor__bar--options:not(.score-editor__detached) [data-options=mark][data-text] > [data-row=box] { grid-area: 2 / 1 / 3 / 4; }
-  .score-editor__bar--options:not(.score-editor__detached) > [data-options=order] { grid-area: 3 / 3; }
-  .score-editor__bar--options:not(.score-editor__detached):has([data-options=mark][data-text]) > [data-options=align] { grid-area: 3 / 1 / 4 / 3; flex-wrap: nowrap; }
-  .score-editor__bar--options:not(.score-editor__detached):has([data-options=mark][data-text]) .score-editor__align-buttons { flex-basis: auto; }
-  .score-editor__bar--options:not(.score-editor__detached):has([data-options=mark][data-text]) .score-editor__cluster + .score-editor__cluster { margin-left: 0; }
-}
-/* 정렬 버튼은 창 너비와 관계없이 정렬 기준 줄 아래 새 줄에 놓는다. */
-.score-editor__align-buttons { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 5px; }
+@container (max-width: 826px) { .score-editor__quick > [data-text-valigns] { display: none; } }
+@container (max-width: 716px) { .score-editor__quick > [data-text-aligns] { display: none; } }
+@container (max-width: 621px) { .score-editor__quick > label:has(input[type=number]) { display: none; } }
+.score-editor__align-basis { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px 10px; }
+.score-editor__align-buttons { display: flex; gap: 5px; }
 .score-editor__bar--tools { gap: 5px; }
 .score-editor__bar--tools .score-editor__cluster { gap: 2px; }
 :is(.score-editor,.score-editor__detached) button,
@@ -221,15 +214,6 @@
 :is(.score-editor,.score-editor__detached) input[type=number] { width: 60px; padding: 3px 4px; }
 :is(.score-editor,.score-editor__detached) input[type=checkbox] { accent-color: var(--edit-accent); margin: 0; }
 :is(.score-editor,.score-editor__detached) select { max-width: 110px; }
-.score-editor__part {
-  display: flex;
-  flex-basis: 100%;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: 9px;
-  row-gap: 5px;
-}
-:is(.score-editor,.score-editor__detached) .score-editor__part .score-editor__cluster { margin: 0; padding: 0; border: 0; }
 .score-editor__part button { white-space: nowrap; }
 .score-editor__part small { font-size: 11px; font-weight: 400; }
 .score-editor__part input { width: 88px; padding: 3px 5px; }
@@ -239,7 +223,7 @@
 .score-editor__part [data-stamp-style=filled] .score-editor__part-sample { background: var(--edit-ink); color: var(--paper, white); }
 .color-palette { --swatch-gap: var(--paper, white); }
 .color-palette:not([hidden]) { margin-inline-end: 8px; }
-.color-palette__quick { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.color-palette__quick { display: flex; align-items: center; gap: 2px; flex-wrap: nowrap; }
 .color-palette button { white-space: nowrap; }
 .color-palette button.color-palette__swatch {
   display: grid;
@@ -259,6 +243,10 @@
 .color-palette__swatch--none .color-palette__chip {
   background: linear-gradient(to top right, transparent calc(50% - 1px), #d1222e calc(50% - 1px), #d1222e calc(50% + 1px), transparent calc(50% + 1px)), var(--paper, white);
 }
+.color-palette__swatch--mixed .color-palette__chip {
+  background: conic-gradient(#d1222e 0 25%, #e5ac11 0 50%, #16803c 0 75%, #1d4ed8 0);
+}
+.color-palette__footer button { min-height: 28px; }
 .color-palette__chip {
   forced-color-adjust: none;
   box-sizing: border-box;
@@ -396,7 +384,6 @@
   stroke-dasharray: 3 3;
   vector-effect: non-scaling-stroke;
 }
-.score-editor__align { flex-wrap: wrap; }
 .score-editor__paper[data-header-mode] .score-editor__art g[data-id] { opacity: .35; cursor: default; }
 .score-editor__header-box {
   fill: color-mix(in srgb, var(--sheet-accent, var(--edit-accent)) 6%, transparent);
@@ -469,9 +456,13 @@
   text-align: center;
 }
 
+/* 오른쪽 속성 패널: 묶음을 한 묶음씩 세로로 쌓는다. 줄 컨테이너와 범위 컨테이너는 풀어 묶음이 패널의 직접 항목이 되게 한다. */
 .score-editor__detached.score-editor__bar--options {
-  display: grid;
-  gap: 12px;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 10px;
   height: auto;
   padding: 12px 0;
   border-bottom: 0;
@@ -479,19 +470,15 @@
   overflow: visible;
 }
 .score-editor__options-title { margin: 0; font-size: 13px; font-weight: 650; }
-.score-editor__detached.score-editor__bar--options > :is([data-options=score],[data-options=mark],.score-editor__part) {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.score-editor__detached [data-options=mark] .color-palette { flex-basis: 100%; }
-.score-editor__detached .score-editor__part .score-editor__cluster { display: flex; }
-.score-editor__detached [data-options] label { margin: 0; }
+.score-editor__detached :is(.score-editor__line,.score-editor__scope) { display: contents; }
+.score-editor__detached .score-editor__field-label { min-width: 4.6em; }
+.score-editor__detached input[type=number] { width: 54px; }
+.score-editor__detached .score-editor__rotate { gap: 6px; }
+.score-editor__detached .score-editor__rotate button { padding-inline: 6px; white-space: nowrap; }
 .score-editor__detached [data-options=score] button { white-space: nowrap; }
+.score-editor__detached .score-editor__align { flex-direction: column; align-items: flex-start; gap: 6px; padding-top: 10px; border-top: 1px solid var(--edit-border); }
+.score-editor__detached .score-editor__align-basis { flex-wrap: wrap; }
+.score-editor__detached .score-editor__note { flex: none; }
 .score-editor--workbench .score-editor__bar--tools { min-height: 42px; padding-block: 4px; }
 .score-editor--workbench .score-editor__bar--tools,
 .score-editor--workbench .score-editor__bar--tools .score-editor__cluster { flex-wrap: nowrap; }
@@ -506,7 +493,6 @@
 
 @media (max-width: 850px) {
   .score-editor__bar { padding: 5px 8px; }
-  .score-editor__bar--options .score-editor__cluster { display: contents; }
   .score-editor__viewport { padding: 14px; }
 }
 @media (max-width: 650px) {
@@ -514,8 +500,6 @@
   .score-editor .score-editor__symbol-button { width: 40px; }
 }
 @media (max-height: 700px) {
-  /* 낮은 창은 캔버스가 우선이다. 텍스트의 글자·상자 두 줄만 보이고 정렬·순서 줄은 스크롤로 닿는다. */
-  .score-editor__bar--options { height: 80px; padding-block: 2px; }
   .score-editor__viewport { padding: 12px; }
 }
 .score-editor__icon-button[aria-pressed=mixed]::before {
