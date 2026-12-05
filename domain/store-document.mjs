@@ -43,7 +43,7 @@ function validMark(item) {
     ['outline','filled','plain'].includes(item.stampStyle) && ['letters','sections'].includes(item.notation);
   if (item.kind === 'text') return positioned && (item.text == null || typeof item.text === 'string') &&
     (item.align === undefined || TEXT_ALIGNS.includes(item.align)) && validFormats(item.formats) &&
-    (item.width === undefined || positive(item.width)) &&
+    (item.width == null || positive(item.width)) &&
     [item.boxStroke, item.boxFill].every(color => color == null || (typeof color === 'string' && HEX_COLOR.test(color)));
   if (item.kind === 'mask') return positioned && positive(item.w) && positive(item.h);
   if (!['line', 'pen', 'highlight'].includes(item.kind)) return false;

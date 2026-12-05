@@ -78,6 +78,13 @@ test('줄바꿈은 어절 단위로 넘기고 넘김 위치의 공백을 버린�
   assert.deepEqual(lineTexts(wrapRichLines('aa   bb', undefined, 20, measurePiece)), ['aa', 'bb']);
 });
 
+test('문단 첫 공백(들여쓰기)은 유지하고 자동 줄바꿈 위치의 공백만 버린다', () => {
+  const lines = wrapRichLines('  indent here', undefined, 1000, measurePiece);
+  assert.deepEqual(lineTexts(lines), ['  indent here']);
+  assert.equal(lines[0].start, 0);
+  assert.deepEqual(lineTexts(wrapRichLines('a\n  b', undefined, 1000, measurePiece)), ['a', '  b']);
+});
+
 test('너비보다 긴 어절은 글자 단위로 끊고 서로게이트 쌍은 나누지 않는다', () => {
   assert.deepEqual(lineTexts(wrapRichLines('abcdefg', undefined, 30, measurePiece)), ['abc', 'def', 'g']);
   assert.deepEqual(lineTexts(wrapRichLines('a😀😀😀', undefined, 10, measurePiece)), ['a', '😀', '😀', '😀']);

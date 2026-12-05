@@ -76,7 +76,7 @@ export function richLines(text, formats) {
 }
 
 // 글자 폭 측정 함수 measure(piece)로 상자 너비 안에서 줄을 나눈다. 규칙은 머리글 줄바꿈과 같다.
-// 어절 단위로 넘기고, 너비보다 긴 어절은 글자(코드 포인트) 단위로 끊는다. 넘김 위치의 공백은 버리고 사용자 줄바꿈은 유지한다.
+// 어절 단위로 넘기고, 너비보다 긴 어절은 글자(코드 포인트) 단위로 끊는다. 문단 첫 공백(들여쓰기)은 유지하고 자동 줄바꿈 위치의 공백은 버리며 사용자 줄바꿈은 유지한다.
 // 결과는 richLines와 같은 [{start,pieces}]이며 start는 text 안 줄 첫 글자 위치다.
 export function wrapRichLines(text, formats, width, measure) {
   const result = [];
@@ -100,10 +100,12 @@ export function wrapRichLines(text, formats, width, measure) {
       }
     }
     let line = [];
+    let wrapped = false;
     const flush = () => {
       while (line.length && !line.at(-1).char.trim()) line.pop();
       result.push({ start: line[0]?.index ?? start, pieces: merge(line) });
       line = [];
+      wrapped = true;
     };
     // 어절과 공백을 번갈아 묶는다.
     const tokens = [];
@@ -114,7 +116,7 @@ export function wrapRichLines(text, formats, width, measure) {
     }
     for (const { space, chars: token } of tokens) {
       if (line.some(item => item.char.trim()) && widthOf([...line, ...token]) > width) flush();
-      if (!line.length && space) continue;
+      if (!line.length && space && wrapped) continue;
       for (const item of token) {
         if (line.length && widthOf([...line, item]) > width) flush();
         line.push(item);

@@ -1918,6 +1918,17 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal(await ids(),'bac','한 번의 실행 취소는 한 번의 순서 변경만 되돌린다');
     });
 
+    await t.test('악보 둘 뒤에 붙은 텍스트는 앞으로 보내도 움직이지 않고 뒤로 보내면 부모 바로 위에 선다',async()=>{
+      const text={id:'attached',kind:'text',parentId:'first',x:20,y:20,size:20,text:'가사'};
+      await show({id:'attached-order',form:'',key:'',items:[layoutScore({id:'first',x:50,y:140,w:200,h:200}),layoutScore({id:'second',x:300,y:140,w:200,h:200}),text]});
+      await canvas.locator('[data-id="attached"]').waitFor();
+      await canvas.locator('[data-id="attached"]').click();
+      assert.equal(await button('맨 앞으로 가져오기').isDisabled(),true);
+      assert.equal(await button('앞으로 가져오기').isDisabled(),true);
+      await win.keyboard.press('Control+[');
+      assert.equal((await current()).items.map(item=>item.id).join(),'first,attached,second');
+    });
+
     await t.test('크기 조절은 내용 영역 경계에서 멈춘다',async()=>{
       await show({id:'resize-limit',form:'',key:'',items:[layoutScore({x:300,y:500})]});
       await canvas.locator('[data-id="layout-score"]').waitFor();

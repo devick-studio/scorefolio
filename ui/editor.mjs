@@ -551,14 +551,15 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     });
   }
 
-  function outline(rootNode,item,preview,handles=false,fixedBox) {
+  function outline(rootNode,item,preview,handles=false,box) {
     const parent=owner(item);
+    // 고정 너비 텍스트는 상자로 다루므로 윤곽과 너비 손잡이를 내용 상자에 맞춘다.
+    const fixedBox=box ?? (item.kind==='text' && item.width>0?textLayout(item)?.content:undefined);
     let corners;
     if (item.kind==='score' || item.kind==='mask') {
       corners=boxCorners(item.kind==='score'?sourceCrop(item):item).map(([key,p])=>[key,pagePoint(parent,p,item)]);
     } else if (fixedBox) {
-      const pad=2/zoom;
-      corners=boxCorners({x:fixedBox.x-pad,y:fixedBox.y-pad,w:fixedBox.width+2*pad,h:fixedBox.height+2*pad})
+      corners=boxCorners({x:fixedBox.x,y:fixedBox.y,w:fixedBox.width,h:fixedBox.height})
         .map(([key,p])=>[key,pagePoint(parent,p,item)]);
     } else {
       const node=Array.from(art.querySelectorAll('[data-id]')).find(node=>node.dataset.id===item.id);
@@ -1614,7 +1615,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     else if (result.items.some((other,index)=>other!==page.items[index])) applyItems(result.items,{message:'정렬했습니다.'});
   });
   function reorder(command) {
-    if (!page || !selectedIds.size) return;
+    if (!page || !selectedIds.size || drag) return;
     const items=reorderItems(page.items,selectedIds,command);
     if (items!==page.items) applyItems(items,{message:orderCommands.find(([key])=>key===command)[1].replace('가져오기','가져왔').replace('보내기','보냈')+'습니다.'});
   }
@@ -1694,12 +1695,17 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (event.target===viewport && (event.offsetX>=viewport.clientWidth || event.offsetY>=viewport.clientHeight)) return;
     // 속성 입력란의 값을 먼저 확정한 뒤 선택을 푼다. 선택을 먼저 풀면 입력란이 숨어 값이 버려진다.
     viewport.focus({preventScroll:true});
-    if (mode==='crop') changeMode('select');
+    if (mode==='crop') {
+      changeMode('select');
+      if (selectedIds.size) select(null);
+      return;
+    }
     if (mode==='select') {
       // 작업대에서도 빈 종이처럼 범위 선택을 시작한다. 포인터 캡처는 종이에 건다.
+      // 더하지 않고 선택도 없을 때의 단순 클릭은 아무 일도 하지 않는다(toggle:null).
       const additive=event.ctrlKey || event.shiftKey;
       drag={type:'marquee',from:getPoint(event),base:new Set(additive?selectedIds:[]),pointerId:event.pointerId,
-        ...(additive?{toggle:null}:{click:null})};
+        ...(additive || !selectedIds.size?{toggle:null}:{click:null})};
       paper.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;

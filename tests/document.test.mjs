@@ -700,7 +700,7 @@ test('텍스트 마킹의 width는 양수일 때만, boxStroke·boxFill은 색 �
     doc.pages[0].items.push({id:'text',kind:'text',x:0,y:0,text:'가사',...extra});
     return doc;
   };
-  for(const ok of [{},{width:120},{width:0.5},{boxStroke:'#111'},{boxFill:'#FFF000'},{boxStroke:'#111111',boxFill:'#ffffff',width:40}])
+  for(const ok of [{},{width:null},{width:120},{width:0.5},{boxStroke:'#111'},{boxFill:'#FFF000'},{boxStroke:'#111111',boxFill:'#ffffff',width:40}])
     assert.doesNotThrow(()=>checkDocument(withText(ok)),JSON.stringify(ok));
   for(const bad of [{width:0},{width:-5},{width:Infinity},{width:'40'},{boxStroke:'red'},{boxFill:'#12'},{boxFill:7},{boxStroke:''}])
     assert.throws(()=>checkDocument(withText(bad)),{message},JSON.stringify(bad));
