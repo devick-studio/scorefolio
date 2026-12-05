@@ -18,18 +18,13 @@ function validScore(item) {
     withinSource(crop.x, crop.w, item.nativeWidth) && withinSource(crop.y, crop.h, item.nativeHeight);
 }
 
-// 굵게·기울임 범위는 글자 안에서 정렬되고 서로 겹치지 않아야 한다.
-function validFormats(formats, length) {
+// 굵게·기울임 범위는 형태만 검사한다. 이전 앱이 글자만 고쳐 범위가 글자 길이를 넘거나 겹칠 수 있는데,
+// 이를 거절하면 라이브러리 전체를 열 수 없다. 그리기·측정·편집은 normalizeFormats와 같은 규칙으로 범위를 잘라 쓴다.
+function validFormats(formats) {
   if (formats === undefined) return true;
   if (!Array.isArray(formats)) return false;
-  let end = 0;
-  for (const format of formats) {
-    if (!format || !Number.isInteger(format.from) || !Number.isInteger(format.to) ||
-        format.from < end || format.to <= format.from || format.to > length) return false;
-    if (['bold', 'italic'].some(key => format[key] !== undefined && format[key] !== true)) return false;
-    end = format.to;
-  }
-  return true;
+  return formats.every(format => format && Number.isInteger(format.from) && Number.isInteger(format.to) &&
+    ['bold', 'italic'].every(key => format[key] === undefined || format[key] === true));
 }
 
 function validMark(item) {
@@ -45,7 +40,7 @@ function validMark(item) {
   if (item.kind === 'part') return positioned && item.points == null && validPartText(item.text) &&
     ['outline','filled','plain'].includes(item.stampStyle) && ['letters','sections'].includes(item.notation);
   if (item.kind === 'text') return positioned && (item.text == null || typeof item.text === 'string') &&
-    (item.align === undefined || TEXT_ALIGNS.includes(item.align)) && validFormats(item.formats, String(item.text ?? '').length);
+    (item.align === undefined || TEXT_ALIGNS.includes(item.align)) && validFormats(item.formats);
   if (item.kind === 'mask') return positioned && positive(item.w) && positive(item.h);
   if (!['line', 'pen', 'highlight'].includes(item.kind)) return false;
   if (item.points == null) return positioned;

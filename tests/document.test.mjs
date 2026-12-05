@@ -678,17 +678,18 @@ test('텍스트 마킹의 글자 정렬은 left·center·right만 허용한다',
   assert.throws(()=>checkDocument(withText('justify')),{message});
 });
 
-test('텍스트 마킹의 formats는 정렬된 비겹침 범위일 때만 허용한다',()=>{
+test('텍스트 마킹의 formats는 형태가 맞으면 범위가 어긋나도 열고, 형태가 틀리면 거절한다',()=>{
   const message='마킹의 종류, 좌표 또는 스타일을 확인해 주세요.';
   const withFormats=(formats,text='가사 한줄')=>{
     const doc=scoreSpaceDocument();
     doc.pages[0].items.push({id:'text',kind:'text',x:0,y:0,text,formats});
     return doc;
   };
-  for(const ok of [undefined,[],[{from:0,to:2,bold:true}],[{from:0,to:2,bold:true},{from:2,to:5,italic:true,bold:true}],[{from:0,to:5}]])
-    assert.doesNotThrow(()=>checkDocument(withFormats(ok)));
-  for(const bad of ['bold',{},[null],[{from:0,to:0,bold:true}],[{from:-1,to:2,bold:true}],[{from:0,to:6,bold:true}],[{from:1.5,to:3,bold:true}],
-    [{from:2,to:4,bold:true},{from:0,to:1,bold:true}],[{from:0,to:3,bold:true},{from:2,to:4,bold:true}],[{from:0,to:2,bold:'yes'}],[{from:0,to:2,italic:false}]])
+  // 이전 앱이 글자만 고쳐 범위가 글자 길이를 넘거나 겹쳐도 문서 전체를 못 열게 하지 않는다. 그리기·편집이 범위를 잘라 쓴다.
+  for(const ok of [undefined,[],[{from:0,to:2,bold:true}],[{from:0,to:2,bold:true},{from:2,to:5,italic:true,bold:true}],[{from:0,to:5}],
+    [{from:0,to:0,bold:true}],[{from:-1,to:2,bold:true}],[{from:0,to:60,bold:true}],[{from:2,to:4,bold:true},{from:0,to:1,bold:true}],[{from:0,to:3,bold:true},{from:2,to:4,bold:true}]])
+    assert.doesNotThrow(()=>checkDocument(withFormats(ok)),JSON.stringify(ok));
+  for(const bad of ['bold',{},[null],[{from:1.5,to:3,bold:true}],[{from:0,bold:true}],[{from:0,to:2,bold:'yes'}],[{from:0,to:2,italic:false}]])
     assert.throws(()=>checkDocument(withFormats(bad)),{message},JSON.stringify(bad));
 });
 
