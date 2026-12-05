@@ -1,10 +1,10 @@
 import {
-  canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, localPoint, pagePoint, pasteItems, prepareSelectionMove,
-  resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent,
+  alignItems, canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, localPoint, pagePoint, pasteItems, prepareSelectionMove,
+  limitResize, marqueeSelection, resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent,
 } from '../domain/editor.mjs';
 import { A4, fontName, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, toScoreSpace, validPartText } from '../domain/geometry.mjs';
 import { pageAfterEditingItems } from '../domain/document.mjs';
-import { measureMarkText, renderPage } from './scene.mjs';
+import { measureMarkText, pagePlacementArea, renderPage } from './scene.mjs';
 import { editorIcon } from './editor-icons.mjs';
 import { enableArrowInput } from './arrow-input.mjs';
 import { createColorPalette } from './color-palette.mjs';
@@ -21,6 +21,8 @@ const partTexts={letters:[['A'],['B'],['C'],['D'],['E'],['F']],sections:[
   ['V','벌스'],['P','프리코러스'],['C','코러스'],['B','브리지'],['I','인트로'],['Tag','태그'],['Outro','아웃트로'],
 ]};
 const partStyles={outline:'테두리',filled:'채움',plain:'글자만'};
+const alignCommands=[['left','왼쪽 정렬'],['hcenter','가로 가운데 정렬'],['right','오른쪽 정렬'],
+  ['top','위쪽 정렬'],['vcenter','세로 가운데 정렬'],['bottom','아래쪽 정렬']];
 const paletteKinds={slash:'symbol',cross:'symbol',arrow:'symbol',line:'symbol'};
 const toolShortcuts={select:'V',text:'T',part:'P',mask:'M',pen:'B',highlight:'H',erase:'E',
   slash:'S',cross:'X',arrow:'A',symbol:'U',crop:'C'};
@@ -74,6 +76,7 @@ function buildEditor(host) {
   root.className='score-editor';
   root.setAttribute('aria-label','악보 편집기');
   const symbolsId='editor-symbols-'+nextId();
+  const alignName='editor-align-'+nextId();
   root.innerHTML=`
     <div class="score-editor__bar score-editor__bar--tools" role="group" aria-label="편집 도구">
       <div class="score-editor__cluster" role="group" aria-label="마킹 도구">
@@ -134,6 +137,13 @@ function buildEditor(host) {
         <label>불투명도 (%) <input data-opt="opacity" type="number" min="0" max="100" step="1"></label>
         <label>글꼴 <select data-opt="font"><option>나눔고딕</option><option>나눔명조</option></select></label>
       </div>
+      <div class="score-editor__cluster score-editor__align" data-options="align" role="group" aria-label="정렬" hidden>
+        <span>정렬 기준</span>
+        <label><input type="radio" name="${alignName}" value="selection" data-align-reference> 선택한 객체끼리</label>
+        <label><input type="radio" name="${alignName}" value="page" data-align-reference checked> 페이지</label>
+        ${alignCommands.map(([key,label])=>`<button type="button" class="score-editor__icon-button" data-align="${key}"
+          aria-label="${label}" data-tooltip="${label}">${editorIcon('align-'+key)}</button>`).join('')}
+      </div>
       <span class="score-editor__note" data-note></span>
     </div>
     <div class="score-editor__viewport" tabindex="0" aria-label="악보 편집 캔버스">
@@ -144,14 +154,18 @@ function buildEditor(host) {
   const paper=root.querySelector('.score-editor__paper');
   const art=svg('svg',{viewBox,class:'score-editor__art'});
   const overlay=svg('svg',{viewBox,class:'score-editor__overlay','aria-hidden':'true'});
+  // 여백이 있는 악보집에서 내용 영역 경계를 편집 화면에만 보인다.
+  const marginGuide=svg('svg',{viewBox,class:'score-editor__margin-guide','aria-hidden':'true'});
+  marginGuide.append(svg('rect',{x:0,y:0,width:A4.width,height:A4.height}));
+  marginGuide.style.display='none';
   const content=document.createElement('div');
   content.className='score-editor__content';
-  content.append(art,overlay);paper.append(content);
-  return {root,paper,content,art,overlay};
+  content.append(art,marginGuide,overlay);paper.append(content);
+  return {root,paper,content,art,overlay,marginGuide};
 }
 
 export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,revealOptions,activateOptions,viewHost,onDraftPage=()=>{},onStatus=()=>{}}) {
-  const {root,paper,content,art,overlay}=buildEditor(host);
+  const {root,paper,content,art,overlay,marginGuide}=buildEditor(host);
   const viewport=root.querySelector('.score-editor__viewport');
   const stage=paper.parentElement;
   const empty=root.querySelector('.score-editor__empty');
@@ -169,6 +183,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   const partChoices=Array.from(partOptions.querySelectorAll('[data-notation-choices]'));
   const styleButtons=Array.from(partOptions.querySelectorAll('[data-stamp-style]'));
   const markOptions=root.querySelector('[data-options="mark"]');
+  const alignOptions=root.querySelector('[data-options="align"]');
+  const alignReferences=Array.from(alignOptions.querySelectorAll('[data-align-reference]'));
+  const alignButtons=Array.from(alignOptions.querySelectorAll('[data-align]'));
   const tools=Object.fromEntries(Array.from(root.querySelectorAll('[data-tool]'),node=>[node.dataset.tool,node]));
   const actions=Object.fromEntries(Array.from(root.querySelectorAll('[data-act]'),node=>[node.dataset.act,node]));
   const options=Object.fromEntries(Array.from(root.querySelectorAll('[data-opt]'),node=>[node.dataset.opt,node]));
@@ -215,6 +232,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   let linked=true;
   let proportional=true;
   let destroyed=false;
+  let alignCount=0;
 
   function itemById(id) { return page?.items.find(item=>item.id===id); }
   function selected() { return selectedIds.size===1?itemById(selectedIds.values().next().value):undefined; }
@@ -271,6 +289,13 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     scoreOptions.hidden=!editingScore;
     partOptions.hidden=kind!=='part' || multi;
     markOptions.hidden=!style;
+    alignOptions.hidden=!page || mode!=='select' || !selectedIds.size;
+    // 정렬 기준은 선택 개수가 바뀌면 기본값(1개는 페이지, 여러 개는 선택한 객체끼리)으로 돌아간다.
+    if (selectedIds.size!==alignCount) {
+      alignCount=selectedIds.size;
+      for (const input of alignReferences) input.checked=input.value===(alignCount>1?'selection':'page');
+    }
+    for (const input of alignReferences) input.disabled=input.value==='selection' && selectedIds.size<2;
     if (optionsHost) {
       const target=editingScore?'악보':mark?labels[stampKind(mark) ?? mark.kind]:null;
       optionsHost.hidden=!page || !(editingScore || style || selectedIds.size>1);
@@ -336,8 +361,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (handles) {
       for (const [key,point] of resizeHandles(item)) {
         const p=pagePoint(parent,point,item);
-        rootNode.append(svg('circle',{class:'score-editor__handle score-editor__handle--'+handleCursor(key,parent?.angle ?? 0),
-          cx:p.x,cy:p.y,r:4.8/zoom,'data-handle':key}));
+        const handle=svg('circle',{class:'score-editor__handle score-editor__handle--'+handleCursor(key,parent?.angle ?? 0),
+          cx:p.x,cy:p.y,r:4.8/zoom,'data-handle':key});
+        // Shift를 누르면 악보 핸들은 자르기·복원이므로 자르기 커서를 보인다.
+        if (item.kind==='score') handle.dataset.crop='';
+        rootNode.append(handle);
       }
     }
   }
@@ -381,6 +409,15 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         const node=Array.from(art.querySelectorAll('[data-id]')).find(node=>node.dataset.id===typing.item.id);
         if (node) node.style.visibility='hidden';
       }
+      return;
+    }
+    if (drag?.rect) {
+      const {left,top,right,bottom}=drag.rect;
+      for (const id of new Set([...drag.base,...drag.hits])) {
+        const item=itemById(id);
+        if (item) outline(overlay,item,true);
+      }
+      overlay.append(svg('rect',{class:'score-editor__marquee',x:left,y:top,width:right-left,height:bottom-top}));
       return;
     }
     if (drag?.moveTo) {
@@ -590,6 +627,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   function windowBlur() {
     cancelPan();
     nudge=null;
+    paper.removeAttribute('data-shift');
+  }
+
+  function trackShift(event) {
+    if (event.key==='Shift') paper.toggleAttribute('data-shift',event.type==='keydown');
   }
 
   function applyItems(items,{record=true,message,onReplay}={}) {
@@ -850,7 +892,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       event.preventDefault();
       return;
     }
-    if(event.target===paper && content.style.transform)return;
+    // 여백 영역은 선택 도구의 범위 선택만 시작할 수 있다.
+    if(event.target===paper && content.style.transform && mode!=='select')return;
     if (!page || event.button!==0 || mode==='pan' || pan || event.target.closest('.score-editor__input')) return;
     if (typing) {
       finishText();
@@ -876,24 +919,19 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     }
     if (mode==='select') {
       if (event.ctrlKey || (event.shiftKey && !handle)) {
-        const target=handle?selected():item;
-        if (target) {
-          if (selectedIds.has(target.id)) selectedIds.delete(target.id);
-          else selectedIds.add(target.id);
-          activateOptions?.();
-          syncControls();
-          redrawOverlay();
-        }
-        event.preventDefault();
-        return;
+        // 클릭은 기존처럼 선택을 토글하고, 끌면 범위 안 객체를 기존 선택에 더한다.
+        drag={type:'marquee',from:p,toggle:handle?selected():item,base:new Set(selectedIds)};
       } else if (handle && selected()) {
         const obj=selected();
         const exact=pagePoint(owner(obj),resizeHandles(obj).find(([key])=>key===handle)[1],obj);
         const type=obj.kind==='score' && event.shiftKey?'crop-handle':'resize';
         drag={type,item:obj,handle,from:p,offset:{x:exact.x-p.x,y:exact.y-p.y}};
+      } else if (!item || (item.kind==='score' && !selectedIds.has(item.id))) {
+        // 선택되지 않은 악보는 클릭해 선택한 뒤 끌어야 옮겨지고, 바로 끌면 범위 선택이 된다.
+        drag={type:'marquee',from:p,click:item,base:new Set()};
       } else {
-        if (!selectedIds.has(item?.id)) select(item);
-        if (item) drag={type:'move',item,from:p,clientX:event.clientX,clientY:event.clientY};
+        if (!selectedIds.has(item.id)) select(item);
+        drag={type:'move',item,from:p,clientX:event.clientX,clientY:event.clientY};
       }
     } else if (mode==='crop') {
       const obj=selected();
@@ -912,6 +950,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (drag) {
       drag.pointerId=event.pointerId;
       paper.setPointerCapture(event.pointerId);
+      if (drag.type==='crop' || drag.type==='crop-handle') paper.dataset.cropping='';
       if (drag.type==='draw') updateDrag(event);
     }
     event.preventDefault();
@@ -938,6 +977,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         drag.movePlan ??= prepareSelectionMove(page.items,selectedIds,from,measureMarkText);
         drag.moveTo=drag.movePlan?.constrain(p) ?? from;
       } else drag.moveTo=undefined;
+    } else if (type==='marquee') {
+      if (distance>=3) {
+        drag.rect={left:Math.min(from.x,p.x),top:Math.min(from.y,p.y),right:Math.max(from.x,p.x),bottom:Math.max(from.y,p.y)};
+        drag.hits=marqueeSelection(page.items,drag.rect,measureMarkText);
+      } else drag.rect=drag.hits=undefined;
     } else if (type==='place') {
       // 클릭 중 손이 조금 움직여도 도장을 찍고, 크게 끌면 취소한다.
       if (distance<=6) preview={...item};
@@ -963,9 +1007,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       if (type==='crop') preview=cropScore(item,from,p);
       if (type==='resize' || type==='crop-handle') {
         const to={x:p.x+drag.offset.x,y:p.y+drag.offset.y};
-        preview=type==='crop-handle'?cropScoreHandle(item,drag.handle,to)
-          :item.kind==='score'?resizeScore(item,drag.handle,to,proportional)
-          :resizeMask(item,parent,drag.handle,to);
+        const apply=target=>type==='crop-handle'?cropScoreHandle(item,drag.handle,target)
+          :item.kind==='score'?resizeScore(item,drag.handle,target,proportional)
+          :resizeMask(item,parent,drag.handle,target);
+        // 크기 조절과 복원은 악보집 여백 안(내용 영역)에서 멈춘다.
+        preview=limitResize(item,parent,apply,{x:from.x+drag.offset.x,y:from.y+drag.offset.y},to,measureMarkText);
       }
     }
     drag.preview=preview===item?undefined:preview;
@@ -982,6 +1028,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (!drag || (event && event.pointerId!==drag.pointerId)) return;
     const {pointerId,type}=drag;
     drag=null;
+    delete paper.dataset.cropping;
     if (paper.hasPointerCapture(pointerId)) paper.releasePointerCapture(pointerId);
     if (type==='move') syncControls();
     redrawOverlay();
@@ -990,8 +1037,24 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   function finishDrag(event) {
     if (!drag || (event && drag.pointerId!==event.pointerId)) return;
     if (event) updateDrag(event);
+    const marquee=drag;
     const {type,preview,from,item,moveTo,movePlan}=drag;
     cancelDrag();
+    if (type==='marquee') {
+      if (marquee.hits) selectedIds=new Set([...marquee.base,...marquee.hits]);
+      else if (!event || (Object.hasOwn(marquee,'toggle') && !marquee.toggle)) return;
+      else if (marquee.toggle) {
+        if (selectedIds.has(marquee.toggle.id)) selectedIds.delete(marquee.toggle.id);
+        else selectedIds.add(marquee.toggle.id);
+      } else {
+        select(marquee.click);
+        return;
+      }
+      activateOptions?.();
+      syncControls();
+      redrawOverlay();
+      return;
+    }
     if (type==='move') {
       if (!moveTo) {
         if (event && mode==='text') startText(from,item);
@@ -1166,6 +1229,13 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   actions.undo.addEventListener('click',()=>goHistory('undo'));
   actions.redo.addEventListener('click',()=>goHistory('redo'));
   actions.crop.addEventListener('click',()=>changeMode(mode==='crop'?'select':'crop'));
+  for (const button of alignButtons) button.addEventListener('click',()=>{
+    if (!page || !selectedIds.size) return;
+    const reference=alignReferences.find(input=>input.checked)?.value ?? 'page';
+    const result=alignItems(page.items,selectedIds,button.dataset.align,reference,pagePlacementArea(page),measureMarkText);
+    if (result.error) report(result.error);
+    else if (result.items.some((other,index)=>other!==page.items[index])) applyItems(result.items,{message:'정렬했습니다.'});
+  });
   actions.restore.addEventListener('click',()=>{if (selected()?.kind==='score') updateItem(restoreScore(selected(),page.defaultHeaderBottom),'악보 배치를 복원했습니다.');});
   actions.rotateLeft.addEventListener('click',()=>rotate((selected()?.angle ?? 0)-90));
   actions.rotateRight.addEventListener('click',()=>rotate((selected()?.angle ?? 0)+90));
@@ -1224,12 +1294,15 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   window.addEventListener('blur',windowBlur);
   window.addEventListener('keyup',releasePanKey);
   window.addEventListener('keyup',endNudge);
+  window.addEventListener('keydown',trackShift);
+  window.addEventListener('keyup',trackShift);
   function releasePanKey(event) {
     if (event.code==='Space') releaseSpace();
   }
 
   paper.addEventListener('pointerdown',startDrag);
   paper.addEventListener('pointermove',updateDrag);
+  paper.addEventListener('pointermove',event=>paper.toggleAttribute('data-shift',event.shiftKey));
   paper.addEventListener('pointerup',finishDrag);
   paper.addEventListener('pointercancel',cancelDrag);
   paper.addEventListener('lostpointercapture',cancelDrag);
@@ -1356,7 +1429,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       closeSymbols();
       selectedIds.clear();
       resetAnchor();
-      mode='select';
+      // 도구는 페이지별이 아닌 전역 상태다. 자르기만 선택한 악보가 필요하므로 선택 도구로 돌아간다.
+      if (mode==='crop') mode='select';
       fitting='page';
       viewport.scrollTo(0,0);
       art.replaceChildren();
@@ -1383,6 +1457,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   }
   return {show,flush,insertScores,fitWidth:()=>setZoom(null,undefined,'width'),setContentScale(scale){
     content.style.transform=scale===1?'':`scale(${scale})`;
+    marginGuide.style.display=scale===1?'none':'';
   },dropPoint:event=>paper.contains(event.target)?getPoint(event):undefined,destroy(){
     if (destroyed) return;
     flush();
@@ -1395,6 +1470,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     window.removeEventListener('blur',windowBlur);
     window.removeEventListener('keyup',releasePanKey);
     window.removeEventListener('keyup',endNudge);
+    window.removeEventListener('keydown',trackShift);
+    window.removeEventListener('keyup',trackShift);
     rendering?.abort();
     for (const region of detachedRegions) region.remove();
     if (optionsHost) optionsHost.hidden=true;

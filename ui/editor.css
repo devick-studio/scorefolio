@@ -278,8 +278,17 @@
 .score-editor__paper[data-mode=part],
 .score-editor__paper[data-mode=slash],
 .score-editor__paper[data-mode=cross],
-.score-editor__paper[data-mode=arrow],
-.score-editor__paper[data-mode=crop] { cursor: crosshair; }
+.score-editor__paper[data-mode=arrow] { cursor: crosshair; }
+/* 자르기 커서: 흰 윤곽 위 검은 선으로 어두운 악보와 고대비 모드에서도 보인다. 화면 이동 커서가 앞선다. */
+.score-editor {
+  --crop-cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke-linecap='square'%3E%3Cpath d='M6 1v17h17M1 6h17v17' stroke='white' stroke-width='4'/%3E%3Cpath d='M6 1v17h17M1 6h17v17' stroke='black' stroke-width='1.6'/%3E%3C/g%3E%3C/svg%3E") 6 6, crosshair;
+}
+.score-editor__viewport:not([data-pan-ready],[data-panning]) :is(
+  .score-editor__paper[data-mode=crop],
+  .score-editor__paper[data-cropping],
+  .score-editor__paper[data-cropping] *,
+  .score-editor__paper[data-shift] .score-editor__handle[data-crop]
+) { cursor: var(--crop-cursor); }
 .score-editor__paper[data-mode=erase] { cursor: cell; }
 .score-editor__paper[data-mode=select] .score-editor__art [data-id] { cursor: move; }
 .score-editor__content { position: absolute; inset: 0; }
@@ -298,6 +307,23 @@
   vector-effect: non-scaling-stroke;
 }
 .score-editor__outline--preview { stroke-dasharray: 4 3; }
+.score-editor__marquee {
+  fill: color-mix(in srgb, var(--sheet-accent, var(--edit-accent)) 8%, transparent);
+  stroke: var(--sheet-accent, var(--edit-accent));
+  stroke-width: 1px;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+.score-editor__margin-guide { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.score-editor__margin-guide rect {
+  fill: none;
+  stroke: var(--edit-control-line);
+  stroke-width: 1px;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+.score-editor__align { flex-wrap: wrap; }
+.score-editor__align[hidden] { display: none; }
 .score-editor__handle {
   pointer-events: all;
   fill: var(--sheet, white);

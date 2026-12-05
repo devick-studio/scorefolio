@@ -88,7 +88,13 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     };
     const drag=async(...points)=>{await beginDrag(...points); await win.mouse.up();};
     const initial=await current();
-    const show=async next=>win.evaluate(page=>{window.snapshot=page; editor.show(page);},next);
+    const showKeepingTool=async next=>win.evaluate(page=>{window.snapshot=page; editor.show(page);},next);
+    // 편집 도구는 페이지를 옮겨도 유지되므로, 각 시나리오는 선택 도구에서 시작하도록 되돌린다.
+    const show=async next=>{
+      await showKeepingTool(next);
+      const select=button('선택');
+      if (next && await select.getAttribute('aria-pressed')!=='true') await select.click();
+    };
     const setWindow=async(width,height)=>{
       await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(size.width,size.height),{width,height});
       await win.waitForFunction(size=>Math.abs(innerWidth-size.width)<30 && Math.abs(innerHeight-size.height)<30,{width,height});
@@ -989,6 +995,8 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       const paper=win.locator('.score-editor__paper');
       const outlines=win.locator('.score-editor__outline--preview');
       const point=await at(550,234);
+      // 선택되지 않은 악보를 끌면 범위 선택이 되므로 먼저 클릭해 선택한다.
+      await click(40,235);
       await beginDrag(40,235,160,235);
       try {
         await graphic.evaluate((node,point)=>node.dispatchEvent(new PointerEvent('pointerdown',{
@@ -1021,6 +1029,8 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await show({...initial,id:'drop-outside',items:before});
       await score.waitFor();
       assert.deepEqual((await current()).items,before);
+      // 선택되지 않은 악보를 끌면 범위 선택이 되므로 먼저 클릭해 선택한다.
+      await click(40,235);
       await beginDrag(40,235,-45,235);
       assert.deepEqual((await current()).items,before);
       await win.mouse.up();
@@ -1043,6 +1053,8 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       const before=[edgeScore];
       await show({...initial,id:'cancel-outside',items:before});
       await score.waitFor();
+      // 선택되지 않은 악보를 끌면 범위 선택이 되므로 먼저 클릭해 선택한다.
+      await click(40,235);
       await beginDrag(40,235,-45,235);
       await win.keyboard.press('Escape');
       await win.mouse.up();
@@ -1052,6 +1064,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await paper.evaluate(node=>node.addEventListener('pointerdown',event=>{
         node.dataset.testPointer=event.pointerId;
       },{once:true}));
+      await click(40,235);
       await beginDrag(40,235,-45,235);
       await paper.evaluate(node=>node.dispatchEvent(new PointerEvent('pointercancel',{
         pointerId:Number(node.dataset.testPointer),bubbles:true,
@@ -1059,6 +1072,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await win.mouse.up();
       assert.deepEqual((await current()).items,before);
 
+      await click(40,235);
       await beginDrag(40,235,-45,235);
       const saved=await win.evaluate(()=>editor.flush());
       await win.mouse.up();
@@ -1073,6 +1087,8 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       const oldOffPage={...edgeScore,id:'old-off-page',x:-150};
       await show({...initial,id:'keep-edge',items:[edgeScore,oldOffPage]});
       await score.waitFor();
+      // 선택되지 않은 악보를 끌면 범위 선택이 되므로 먼저 클릭해 선택한다.
+      await click(40,235);
       await drag(40,235,-39,235);
       const items=(await current()).items;
       assert.equal(items.length,2);
@@ -1582,6 +1598,77 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.deepEqual((await current()).headerStyles,headerStyles);
       assert.equal((await current()).items.length,2);
       assert.equal(await header.getAttribute('fill'),'#102030');
+    });
+
+    const layoutScore=props=>({id:'layout-score',kind:'score',entryId:'sample-entry',sourcePage:0,assetId:'a',nativeWidth:100,nativeHeight:100,
+      x:100,y:140,w:200,h:200,angle:0,crop:{x:0,y:0,w:100,h:100},...props});
+    const outlines=win.locator('.score-editor__overlay .score-editor__outline');
+    await t.test('선택되지 않은 악보 위를 끌면 범위 선택이 되고, 선택한 악보를 끌면 이동한다',async()=>{
+      const before={id:'marquee',form:'',key:'',items:[layoutScore()]};
+      await show(before);
+      await canvas.locator('[data-id="layout-score"]').waitFor();
+      await click(50,760);
+      await drag(150,200,250,300);
+      assert.deepEqual((await current()).items,before.items);
+      assert.equal(await outlines.count(),0);
+      await drag(80,120,320,360);
+      assert.equal(await outlines.count(),1);
+      await drag(150,200,190,240);
+      const [moved]=(await current()).items;
+      assert.ok(Math.abs(moved.x-140)<2 && Math.abs(moved.y-180)<2,JSON.stringify(moved));
+    });
+
+    await t.test('도장 세 개를 범위 선택해 왼쪽 정렬하고 한 번에 되돌린다',async()=>{
+      const stamp=(id,x,y)=>({id,kind:'part',parentId:null,x,y,text:'A',size:18,stampStyle:'outline',notation:'letters'});
+      const before={id:'align',form:'',key:'',items:[stamp('a',50,100),stamp('b',80,150),stamp('c',120,200)]};
+      await show(before);
+      await canvas.locator('[data-id="c"]').waitFor();
+      await drag(30,80,200,260);
+      assert.equal(await outlines.count(),3);
+      assert.equal(await win.getByRole('radio',{name:'선택한 객체끼리',exact:true}).isChecked(),true);
+      await button('왼쪽 정렬').click();
+      const xs=(await current()).items.map(item=>item.x);
+      assert.ok(xs.every(x=>Math.abs(x-50)<1e-9),JSON.stringify(xs));
+      await button('실행 취소').click();
+      assert.deepEqual((await current()).items,before.items);
+    });
+
+    await t.test('크기 조절은 내용 영역 경계에서 멈춘다',async()=>{
+      await show({id:'resize-limit',form:'',key:'',items:[layoutScore({x:300,y:500})]});
+      await canvas.locator('[data-id="layout-score"]').waitFor();
+      await click(400,600);
+      const handle=win.locator('.score-editor__handle[data-handle="se"]');
+      const box=await handle.boundingBox();
+      await win.mouse.move(box.x+box.width/2,box.y+box.height/2);
+      await win.mouse.down();
+      const far=await at(700,1000);
+      await win.mouse.move(far.x,far.y,{steps:8});
+      await win.mouse.up();
+      const [resized]=(await current()).items;
+      assert.ok(resized.w>200);
+      assert.ok(resized.x+resized.w<=595.28+0.5 && resized.y+resized.h<=841.89+0.5,JSON.stringify(resized));
+    });
+
+    await t.test('Shift를 누르고 선택한 악보의 핸들에 올리면 자르기 커서가 보인다',async()=>{
+      const handle=win.locator('.score-editor__handle[data-handle="se"]');
+      assert.equal(await handle.evaluate(node=>getComputedStyle(node).cursor),'nwse-resize');
+      await win.keyboard.down('Shift');
+      assert.match(await handle.evaluate(node=>getComputedStyle(node).cursor),/url\(/);
+      await win.keyboard.up('Shift');
+      assert.equal(await handle.evaluate(node=>getComputedStyle(node).cursor),'nwse-resize');
+    });
+
+    await t.test('다른 페이지로 가도 형광펜 도구와 설정이 유지된다',async()=>{
+      await button('형광펜').click();
+      const size=win.getByRole('spinbutton',{name:'크기',exact:true});
+      await size.fill('20');
+      await size.press('Tab');
+      await showKeepingTool({id:'tool-next',form:'',key:'',items:[]});
+      assert.equal(await button('형광펜').getAttribute('aria-pressed'),'true');
+      assert.equal(await size.inputValue(),'20');
+      await size.fill('14');
+      await size.press('Tab');
+      await button('선택').click();
     });
     await show(initial);
     await score.waitFor();
