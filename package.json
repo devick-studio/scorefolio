@@ -63,9 +63,9 @@
       "deleteAppDataOnUninstall": false
     },
     "appx": {
-      "identityName": "ScoreFolioTest.ScoreFolio",
-      "publisher": "CN=ScoreFolio Test",
-      "publisherDisplayName": "ScoreFolio",
+      "identityName": "DevickStudio.ScoreFolio",
+      "publisher": "CN=35A7BEA3-4631-43CE-B850-F3A5578625A4",
+      "publisherDisplayName": "Devick Studio",
       "displayName": "ScoreFolio",
       "applicationId": "ScoreFolio",
       "languages": [

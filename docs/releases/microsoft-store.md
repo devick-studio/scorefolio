@@ -12,18 +12,18 @@ npm run dist:store
 
 ## 로컬 테스트
 
-서명하지 않은 패키지는 설치되지 않는다. 테스트 인증서로 서명해 설치하고, 끝나면 인증서를 반드시 정리한다. 인증서 Subject는 `package.json`의 `build.appx.publisher`(`CN=ScoreFolio Test`)와 정확히 같아야 한다.
+서명하지 않은 패키지는 설치되지 않는다. 테스트 인증서로 서명해 설치하고, 끝나면 인증서를 반드시 정리한다. 인증서 Subject는 `package.json`의 `build.appx.publisher`(`CN=35A7BEA3-4631-43CE-B850-F3A5578625A4`)와 정확히 같아야 한다.
 
 1. 자체 서명 인증서를 만든다.
 
    ```powershell
-   New-SelfSignedCertificate -Type Custom -Subject "CN=ScoreFolio Test" -KeyUsage DigitalSignature -FriendlyName "ScoreFolio Test" -CertStoreLocation Cert:\CurrentUser\My -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3","2.5.29.19={text}")
+   New-SelfSignedCertificate -Type Custom -Subject "CN=35A7BEA3-4631-43CE-B850-F3A5578625A4" -KeyUsage DigitalSignature -FriendlyName "ScoreFolio Test" -CertStoreLocation Cert:\CurrentUser\My -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3","2.5.29.19={text}")
    ```
 
 2. 서명용 `.pfx`(개인 키 포함)와 신뢰 저장소에 넣을 `.cer`(공개 인증서)를 내보낸다. 저장소 밖의 임시 폴더에 두고 커밋하지 않는다.
 
    ```powershell
-   $cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ScoreFolio Test'
+   $cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=35A7BEA3-4631-43CE-B850-F3A5578625A4'
    $pw = Read-Host -AsSecureString '암호'
    Export-PfxCertificate -Cert $cert -FilePath $env:TEMP\scorefolio-test.pfx -Password $pw
    Export-Certificate -Cert $cert -FilePath $env:TEMP\scorefolio-test.cer
@@ -50,38 +50,38 @@ npm run dist:store
 6. 제거한다.
 
    ```powershell
-   Get-AppxPackage -Name ScoreFolioTest.ScoreFolio | Remove-AppxPackage
+   Get-AppxPackage -Name DevickStudio.ScoreFolio | Remove-AppxPackage
    ```
 
-7. 인증서를 정리한다. Subject가 정확히 `CN=ScoreFolio Test`인 항목만 지운다. 먼저 대상 목록을 확인한다. 가져온 저장소는 `Cert:\LocalMachine\TrustedPeople` 하나다(공개 인증서만 들어 있다).
+7. 인증서를 정리한다. Subject가 정확히 `CN=35A7BEA3-4631-43CE-B850-F3A5578625A4`인 항목만 지운다. 먼저 대상 목록을 확인한다. 가져온 저장소는 `Cert:\LocalMachine\TrustedPeople` 하나다(공개 인증서만 들어 있다).
 
    ```powershell
-   Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=ScoreFolio Test'
-   Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ScoreFolio Test'
+   Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=35A7BEA3-4631-43CE-B850-F3A5578625A4'
+   Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=35A7BEA3-4631-43CE-B850-F3A5578625A4'
    ```
 
    목록이 의도한 인증서뿐이면 지운다. `Cert:\CurrentUser\My`에는 개인 키가 있으므로 `-DeleteKey`로 키까지 지운다(`Remove-Item`만으로는 개인 키가 남는다). `-DeleteKey`는 파이프로 넘기면 동작하지 않으므로 `-Path`로 경로를 준다. Windows PowerShell 5.1(`powershell.exe`)에서 확인했다. 내보낸 `.pfx`와 `.cer` 파일도 `%TEMP%`에서 지운다.
 
    ```powershell
-   Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=ScoreFolio Test' | Remove-Item   # 관리자 PowerShell
-   Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ScoreFolio Test' | ForEach-Object { Remove-Item -Path $_.PSPath -DeleteKey }   # Windows PowerShell 5.1
-   Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=ScoreFolio Test'   # 결과가 비어야 한다
+   Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=35A7BEA3-4631-43CE-B850-F3A5578625A4' | Remove-Item   # 관리자 PowerShell
+   Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=35A7BEA3-4631-43CE-B850-F3A5578625A4' | ForEach-Object { Remove-Item -Path $_.PSPath -DeleteKey }   # Windows PowerShell 5.1
+   Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=35A7BEA3-4631-43CE-B850-F3A5578625A4'   # 결과가 비어야 한다
    Remove-Item $env:TEMP\scorefolio-test.pfx, $env:TEMP\scorefolio-test.cer
    ```
 
 테스트 전에는 실제 `%APPDATA%\ScoreFolio`와 `%USERPROFILE%\ScoreFolio`를 다른 이름으로 옮겨 두고, 끝나면 되돌린다. 개발용 `npm start`도 같은 `%USERPROFILE%\ScoreFolio`를 쓰기 때문이다.
 
-## 임시값을 바꿀 곳
+## 패키지 ID
 
-Partner Center 계정이 없는 동안 `package.json`의 `build.appx`에는 임시값이 들어 있다. 이름을 예약한 뒤 Partner Center의 제품 ID 화면 값으로 바꾼다.
+`package.json`의 `build.appx`에는 Partner Center 제품 ID 화면의 값이 들어 있다(2026-12-05 반영).
 
-| 항목 | 임시값 | Partner Center 값 |
+| 항목 | 값 | Partner Center |
 | --- | --- | --- |
-| `identityName` | `ScoreFolioTest.ScoreFolio` | 패키지/ID/이름 |
-| `publisher` | `CN=ScoreFolio Test` | 패키지/ID/게시자 |
-| `publisherDisplayName` | `ScoreFolio` | 게시자 표시 이름 |
+| `identityName` | `DevickStudio.ScoreFolio` | 패키지/ID/이름 |
+| `publisher` | `CN=35A7BEA3-4631-43CE-B850-F3A5578625A4` | 패키지/ID/게시자 |
+| `publisherDisplayName` | `Devick Studio` | 게시자 표시 이름 |
 
-`identityName`은 3~50자의 영숫자·마침표·하이픈만 쓴다. 값을 바꾸면 패키지 패밀리 이름이 달라지므로 임시값으로 설치한 앱과 다른 앱이 된다. 임시 설치본은 제거하고 새로 설치한다. 라이브러리는 `%USERPROFILE%\ScoreFolio`에 있어 그대로 남는다.
+값을 바꾸면 패키지 패밀리 이름이 달라져 이전에 설치한 패키지와 다른 앱이 된다. 이전 설치본은 제거하고 새로 설치한다. 라이브러리는 `%USERPROFILE%\ScoreFolio`에 있어 그대로 남는다.
 
 ## 제출 전에 다시 볼 항목
 
