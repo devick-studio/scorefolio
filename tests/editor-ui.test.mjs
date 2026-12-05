@@ -16,6 +16,9 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       app.setPath('userData',${JSON.stringify(join(dir,'profile'))});
       app.whenReady().then(()=>{
         const win=new BrowserWindow({width:1000,height:940,webPreferences:{sandbox:true,contextIsolation:true}});
+        // 테스트 중 사용자가 실제 마우스를 창 위에서 움직이면 버튼 없는 이동이 끼어들어 Chromium이 포인터 캡처를 풀고,
+        // 페이지 밖에서 끝나는 드래그가 적용되지 않는다. 자동 입력(CDP)만 받도록 OS 마우스 입력을 무시한다.
+        win.setIgnoreMouseEvents(true);
         win.loadFile(${JSON.stringify(join(dir,'editor.html'))});
       });
     `);
