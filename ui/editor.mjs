@@ -308,13 +308,14 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (!selected() && mode==='crop') mode='select';
   }
   function owner(item) { return item?.kind==='score'?item:itemById(item?.parentId); }
-  // 상자 텍스트의 투명 판정 영역은 어디까지나 대비책이라, 그 아래에 다른 객체가 그려져 있으면 그 객체를 우선한다.
+  // 상자 텍스트의 투명 판정 영역은 어디까지나 대비책이라, 그 아래에 다른 마킹이 그려져 있으면 그 마킹을 우선한다.
+  // 악보는 상자를 올려 두는 배경이라 우선하지 않는다. 악보 위 가사 상자의 빈 곳을 누르면 텍스트가 잡혀야 한다.
   function hit(target,event) {
     const id=target?.closest?.('[data-id]')?.dataset.id;
     if (event && target.dataset?.hitArea!==undefined) {
       const under=document.elementsFromPoint(event.clientX,event.clientY).find(node=>{
         const owner=art.contains(node) && node.dataset?.hitArea===undefined && node.closest('[data-id]');
-        return owner && owner.dataset.id!==id;
+        return owner && owner.dataset.id!==id && itemById(owner.dataset.id)?.kind!=='score';
       });
       if (under) return itemById(under.closest('[data-id]').dataset.id);
     }

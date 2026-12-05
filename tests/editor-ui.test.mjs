@@ -2940,6 +2940,14 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.ok(moved.points[0][1]>400+10,'끌면 선택한 펜이 움직인다: '+JSON.stringify(moved));
     });
 
+    await t.test('악보 위 상자 텍스트의 빈 곳을 누르면 아래 악보가 아니라 텍스트를 고른다',async()=>{
+      const items=[initial.items[0],{id:'lyric',kind:'text',text:'가',x:300,y:400,size:20,width:150,height:80,parentId:null}];
+      await show({id:'box-over-score',form:'',key:'',items});
+      await click(420,450);
+      await win.keyboard.press('Delete');
+      assert.equal((await current()).items.map(item=>item.id).join(),'sample','악보는 배경이라 상자 빈 곳 판정을 가져가지 않는다');
+    });
+
     await t.test('상자 텍스트의 투명 판정 영역은 아래 마킹을 가리지 않고 지우개에는 걸리지 않는다',async()=>{
       const items=[initial.items[0],
         {id:'hl',kind:'highlight',parentId:null,size:20,points:[[160,670],[330,670]]},
