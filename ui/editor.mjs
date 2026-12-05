@@ -1657,6 +1657,15 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (page && !drag && !typing && (headerMode || (onHeaderEdit && mode==='select' && page.kind!=='cover' &&
         (page.form || page.key) && !event.ctrlKey && !event.shiftKey))) {
       const inside=headerInside(getPoint(event));
+    if (mode==='select') {
+      // 작업대에서도 빈 종이처럼 범위 선택을 시작한다. 포인터 캡처는 종이에 건다.
+      const additive=event.ctrlKey || event.shiftKey;
+      drag={type:'marquee',from:getPoint(event),base:new Set(additive?selectedIds:[]),pointerId:event.pointerId,
+        ...(additive?{toggle:null}:{click:null})};
+      paper.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
       if (headerMode) {
         if (!inside) onHeaderExit?.();
         return;

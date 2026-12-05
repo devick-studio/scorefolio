@@ -1876,6 +1876,21 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.deepEqual((await current()).items,before.items);
     });
 
+    await t.test('작업대에서 시작한 범위 선택은 덮은 객체를 고르고, 끌지 않은 클릭은 선택을 푼다',async()=>{
+      const stamp=(id,x,y)=>({id,kind:'part',parentId:null,x,y,text:'A',size:18,stampStyle:'outline',notation:'letters'});
+      await show({id:'workbench-marquee',form:'',key:'',items:[stamp('a',50,100),stamp('b',80,150),stamp('c',400,600)]});
+      await canvas.locator('[data-id="c"]').waitFor();
+      const paperBox=await canvas.boundingBox(),viewBox=await viewport.boundingBox();
+      const start={x:viewBox.x+10,y:paperBox.y+60*paperBox.height/841.89};
+      assert.ok(start.x<paperBox.x-5,'시작점이 종이 밖 작업대에 있다');
+      await win.mouse.move(start.x,start.y); await win.mouse.down();
+      const end=await at(200,260);
+      await win.mouse.move(end.x,end.y,{steps:8}); await win.mouse.up();
+      assert.equal(await outlines.count(),2);
+      await win.mouse.click(start.x,start.y);
+      assert.equal(await outlines.count(),0,'끌지 않은 작업대 클릭은 선택을 푼다');
+    });
+
     await t.test('크기 조절은 내용 영역 경계에서 멈춘다',async()=>{
       await show({id:'resize-limit',form:'',key:'',items:[layoutScore({x:300,y:500})]});
       await canvas.locator('[data-id="layout-score"]').waitFor();
