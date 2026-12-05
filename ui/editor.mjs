@@ -2,7 +2,7 @@ import {
   alignItems, canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, localPoint, pagePoint, pasteItems, prepareSelectionMove,
   limitResize, marqueeSelection, resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent, constrainAxis, snapAngle, placementOrigin, sharedProperties,
 } from '../domain/editor.mjs';
-import { A4, MIN_HEADER_WIDTH, clampHeaderLayout, fontName, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, toScoreSpace, validPartText } from '../domain/geometry.mjs';
+import { A4, MIN_HEADER_WIDTH, bookPageLayout, clampHeaderLayout, fontName, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, toScoreSpace, validPartText } from '../domain/geometry.mjs';
 import { pageAfterEditingItems } from '../domain/document.mjs';
 import { measureMarkText, pageHeaderBox, pagePlacementArea, renderPage } from './scene.mjs';
 import { editorIcon } from './editor-icons.mjs';
@@ -176,6 +176,8 @@ function buildEditor(host) {
 export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,revealOptions,activateOptions,viewHost,onDraftPage=()=>{},onStatus=()=>{},
   onHeaderEdit,onHeaderLayout,onHeaderExit,onHeaderHistory}) {
   const {root,paper,content,art,overlay,marginGuide}=buildEditor(host);
+  // 여백에 따라 늘어난 논리 페이지(bookPageLayout). 종이(paper)는 실제 A4이고 내용(content)이 이 논리 페이지다.
+  let marginMm=0,pageLayout=bookPageLayout(0);
   const viewport=root.querySelector('.score-editor__viewport');
   const stage=paper.parentElement;
   const empty=root.querySelector('.score-editor__empty');
@@ -279,7 +281,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   function report(message) { onStatus(message); }
   function getPoint(event,plane=content) {
     const box=plane.getBoundingClientRect();
-    return {x:(event.clientX-box.left)*A4.width/box.width,y:(event.clientY-box.top)*A4.height/box.height};
+    const height=plane===content?pageLayout.height:A4.height;
+    return {x:(event.clientX-box.left)*A4.width/box.width,y:(event.clientY-box.top)*height/box.height};
   }
 
   function syncControls() {
@@ -573,13 +576,13 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     }
   }
 
-  function headerInside(point,box=pageHeaderBox(page)) {
+  function headerInside(point,box=pageHeaderBox(page,pageLayout.height)) {
     return point.x>=box.x && point.x<=box.x+box.w && point.y>=box.y && point.y<=box.y+box.h;
   }
 
   function drawHeaderBox() {
     if (!page) return;
-    const box=pageHeaderBox(page);
+    const box=pageHeaderBox(page,pageLayout.height);
     const {x,y,w}=drag?.header ?? box;
     overlay.append(svg('rect',{class:'score-editor__header-box',x,y,width:w,height:box.h}));
     for (const [key,edge] of [['w',x],['e',x+w]]) {
@@ -590,10 +593,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
 
   function headerDragLayout({type,handle,from,start},p) {
     const dx=p.x-from.x,dy=p.y-from.y;
-    if (type==='header-move') return clampHeaderLayout({...start,x:start.x+dx,y:start.y+dy});
-    if (handle==='e') return clampHeaderLayout({...start,w:start.w+dx});
+    if (type==='header-move') return clampHeaderLayout({...start,x:start.x+dx,y:start.y+dy},pageLayout.height);
+    if (handle==='e') return clampHeaderLayout({...start,w:start.w+dx},pageLayout.height);
     const right=start.x+start.w,x=Math.max(0,Math.min(start.x+dx,right-MIN_HEADER_WIDTH));
-    return clampHeaderLayout({x,y:start.y,w:right-x});
+    return clampHeaderLayout({x,y:start.y,w:right-x},pageLayout.height);
   }
 
   function headerKey(event) {
@@ -604,8 +607,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     else if (key==='escape') onHeaderExit?.();
     else if (steps[key] && !event.ctrlKey && !event.altKey && !event.metaKey) {
       const [dx,dy]=steps[key].map(value=>value*(event.shiftKey?10:1));
-      const {x,y,w}=pageHeaderBox(page);
-      onHeaderLayout?.(clampHeaderLayout({x:x+dx,y:y+dy,w}));
+      const {x,y,w}=pageHeaderBox(page,pageLayout.height);
+      onHeaderLayout?.(clampHeaderLayout({x:x+dx,y:y+dy,w},pageLayout.height));
     } else return;
     event.preventDefault();
   }
@@ -621,7 +624,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     }
     const task=new AbortController();
     rendering=task;
-    renderPage(art,page,getAsset,{signal:task.signal,scale:zoom,hitArea:true}).then(()=>{
+    renderPage(art,page,getAsset,{signal:task.signal,scale:zoom,hitArea:true,frame:false,marginMm}).then(()=>{
       if (task.signal.aborted) return;
       redrawOverlay();
     }).catch(error=>{
@@ -929,7 +932,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     // 누적 오프셋도 이동과 같은 여백 제한을 받도록 사본을 제자리에 만든 뒤 옮긴다.
     const placed=[...page.items,...copies];
     const shift=9*clipboard.pastes;
-    const moved=prepareSelectionMove(placed,selectedIds,{x:0,y:0},measureMarkText)?.apply({x:shift,y:shift}) ?? placed;
+    const moved=prepareSelectionMove(placed,selectedIds,{x:0,y:0},measureMarkText,pageLayout.height)?.apply({x:shift,y:shift}) ?? placed;
     mode='select';
     applyItems(moved,{message:'복사한 객체를 붙여넣었습니다.'});
   }
@@ -948,7 +951,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const step=event.shiftKey?10:1;
     const dx=event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0;
     const dy=event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0;
-    const items=prepareSelectionMove(page.items,selectedIds,{x:0,y:0},measureMarkText)?.apply({x:dx,y:dy});
+    const items=prepareSelectionMove(page.items,selectedIds,{x:0,y:0},measureMarkText,pageLayout.height)?.apply({x:dx,y:dy});
     if (!items || items===page.items) return;
     applyItems(items,{record:!nudge});
     nudge=true;
@@ -972,7 +975,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   }
 
   function newMark(kind,p,base=defaults[kind]) {
-    const parent=linked?scoreAt(page.items,p,kind==='part'?PART_LINK_DISTANCE:0):undefined;
+    const parent=linked?scoreAt(page.items,p,kind==='part'?PART_LINK_DISTANCE:0,pageLayout.height):undefined;
     const item={id:nextId(),kind,parentId:parent?.id ?? null,color:base.color,opacity:base.opacity};
     // 연결 대상은 클릭점으로 찾고, 텍스트와 도장은 클릭점이 글줄·도장의 가운데가 되도록 원점을 옮긴다.
     // 연결한 객체는 기준점을 클릭점에 두고 악보 좌표계(회전 포함) 안에서 원점을 옮겨야 회전한 악보에서도 가운데가 맞는다.
@@ -1070,7 +1073,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if(event.target===paper && content.style.transform && mode!=='select')return;
     if (!page || event.button!==0 || mode==='pan' || pan || event.target.closest('.score-editor__input')) return;
     if (headerMode) {
-      const p=getPoint(event),box=pageHeaderBox(page);
+      const p=getPoint(event),box=pageHeaderBox(page,pageLayout.height);
       const handle=event.target.dataset?.headerHandle;
       viewport.focus({preventScroll:true});
       if (handle || headerInside(p,box)) {
@@ -1173,7 +1176,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     let preview;
     if (type==='move') {
       if (distance>=3) {
-        drag.movePlan ??= prepareSelectionMove(page.items,selectedIds,from,measureMarkText);
+        drag.movePlan ??= prepareSelectionMove(page.items,selectedIds,from,measureMarkText,pageLayout.height);
         drag.moveTo=drag.movePlan?.constrain(straight?constrainAxis(from,p):p) ?? from;
       } else drag.moveTo=undefined;
     } else if (type==='marquee') {
@@ -1219,7 +1222,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         // 크기 조절과 복원은 악보집 여백 안(내용 영역)에서 멈춘다.
         // 이동 경계와 같이, 자른 영역 밖에도 보이는 연결 마킹(파트 도장)만 함께 검사한다.
         const children=item.kind==='score'?page.items.filter(other=>other.parentId===item.id && other.kind==='part'):[];
-        preview=limitResize(item,parent,apply,{x:from.x+drag.offset.x,y:from.y+drag.offset.y},to,measureMarkText,children);
+        preview=limitResize(item,parent,apply,{x:from.x+drag.offset.x,y:from.y+drag.offset.y},to,measureMarkText,children,pageLayout.height);
       }
     }
     drag.preview=preview===item?undefined:preview;
@@ -1378,7 +1381,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (next) {
       const point=item.points?.length?{x:item.points[0][0],y:item.points[0][1]}
         :{x:item.x+(item.kind==='mask'?item.w/2:0),y:item.y+(item.kind==='mask'?item.h/2:0)};
-      target=scoreAt(page.items,point,item.kind==='part'?PART_LINK_DISTANCE:0);
+      target=scoreAt(page.items,point,item.kind==='part'?PART_LINK_DISTANCE:0,pageLayout.height);
       if (!target) {
         report('연결할 악보 위에 마킹을 놓으세요.');
         syncControls();
@@ -1466,11 +1469,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   for (const button of alignButtons) button.addEventListener('click',()=>{
     if (!page || !selectedIds.size) return;
     const reference=alignReferences.find(input=>input.checked)?.value ?? 'page';
-    const result=alignItems(page.items,selectedIds,button.dataset.align,reference,pagePlacementArea(page),measureMarkText);
+    const result=alignItems(page.items,selectedIds,button.dataset.align,reference,pagePlacementArea(page,pageLayout.height),measureMarkText);
     if (result.error) report(result.error);
     else if (result.items.some((other,index)=>other!==page.items[index])) applyItems(result.items,{message:'정렬했습니다.'});
   });
-  actions.restore.addEventListener('click',()=>{if (selected()?.kind==='score') updateItem(restoreScore(selected(),page.defaultHeaderBottom),'악보 배치를 복원했습니다.');});
+  actions.restore.addEventListener('click',()=>{if (selected()?.kind==='score') updateItem(restoreScore(selected(),page.defaultHeaderBottom,pageLayout.height),'악보 배치를 복원했습니다.');});
   actions.rotateLeft.addEventListener('click',()=>rotate((selected()?.angle ?? 0)-90));
   actions.rotateRight.addEventListener('click',()=>rotate((selected()?.angle ?? 0)+90));
   options.angle.addEventListener('change',()=>{rotate(options.angle.valueAsNumber);syncControls();});
@@ -1556,7 +1559,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     // 첫 클릭의 포인터 캡처 때문에 대상이 늘 종이일 수 있어, 여백 판정은 좌표로 한다.
     if (content.style.transform) {
       const p=getPoint(event);
-      if (p.x<0 || p.y<0 || p.x>A4.width || p.y>A4.height) return;
+      if (p.x<0 || p.y<0 || p.x>A4.width || p.y>pageLayout.height) return;
     }
     // 송폼·키 영역을 두 번 클릭하면 편집 모드에 들어가고, 편집 중 영역 밖을 두 번 클릭하면 나간다.
     if (page && !drag && !typing && (headerMode || (onHeaderEdit && mode==='select' && page.kind!=='cover' &&
@@ -1759,8 +1762,15 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     syncControls();
     redrawOverlay();
   }
-  return {show,flush,insertScores,setHeaderMode,fitWidth:()=>setZoom(null,undefined,'width'),setContentScale(scale){
-    content.style.transform=scale===1?'':`scale(${scale})`;
+  return {show,flush,insertScores,setHeaderMode,fitWidth:()=>setZoom(null,undefined,'width'),setMargin(millimetres=0){
+    marginMm=millimetres;pageLayout=bookPageLayout(millimetres);
+    const {scale,x,height}=pageLayout;
+    for (const plane of [art,overlay,marginGuide]) plane.setAttribute('viewBox','0 0 '+A4.width+' '+height);
+    marginGuide.firstElementChild.setAttribute('height',height);
+    // 내용은 종이 왼쪽 위에서 x만큼 들어가 네 변 여백이 같다. translate의 %는 내용 상자 자신의 크기 기준이다.
+    content.style.height=scale===1?'':(height/A4.height*100)+'%';
+    content.style.transformOrigin=scale===1?'':'0 0';
+    content.style.transform=scale===1?'':`translate(${x/A4.width*100}%,${x/height*100}%) scale(${scale})`;
     marginGuide.style.display=scale===1?'none':'';
   },dropPoint:event=>paper.contains(event.target)?getPoint(event):undefined,destroy(){
     if (destroyed) return;

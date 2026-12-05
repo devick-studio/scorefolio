@@ -130,17 +130,18 @@ export function measureMarkText(item, text) {
   if (readyFonts.has(font)) return measureText(text, markStyle(item).size, font, stamp ? 'none' : 'auto');
 }
 
-export function pageHeaderBottom(page) {
-  return headerBottom(pageLabels(page, headerMeasure));
+// pageHeight는 여백에 따라 늘어난 논리 페이지 높이다(bookPageLayout().height).
+export function pageHeaderBottom(page, pageHeight) {
+  return headerBottom(pageLabels(page, headerMeasure, pageHeight));
 }
 
-export function pageHeaderBox(page) {
-  return headerBox(page, pageLabels(page, headerMeasure));
+export function pageHeaderBox(page, pageHeight) {
+  return headerBox(page, pageLabels(page, headerMeasure, pageHeight));
 }
 
 // 송폼·키 띠를 피한 기본 배치·정렬 영역이다.
-export function pagePlacementArea(page) {
-  return usableArea(headerBand(page, pageLabels(page, headerMeasure)));
+export function pagePlacementArea(page, pageHeight) {
+  return usableArea(headerBand(page, pageLabels(page, headerMeasure, pageHeight)), pageHeight);
 }
 
 // 상한을 적용한 래스터 배율. 상한에 걸린 요청은 같은 캐시 항목을 공유한다.
@@ -309,7 +310,8 @@ export async function renderPage(svg, page, getAsset, options = {}) {
   const viewScale = (svg.getBoundingClientRect().width || A4.width) / A4.width;
   const screenScale = (options.scale ?? viewScale) * window.devicePixelRatio;
   if (page.form || page.key) await prepareHeaderFont(page);
-  for (const { item, owner } of pageLayers(page, pageLabels(page, headerMeasure))) {
+  const layout = bookPageLayout(options.marginMm);
+  for (const { item, owner } of pageLayers(page, pageLabels(page, headerMeasure, layout.height))) {
     if (options.signal?.aborted || pendingRender.get(svg) !== revision) return;
     const group = element('g');
     if (item.kind === 'highlight') group.style.mixBlendMode = 'multiply';
@@ -344,11 +346,17 @@ export async function renderPage(svg, page, getAsset, options = {}) {
     fragment.append(group);
   }
   if (options.signal?.aborted || pendingRender.get(svg) !== revision) return;
-  const {scale,x,y}=bookPageLayout(options.marginMm);
+  const {scale,x,y,height}=layout;
+  // 편집기는 여백 배율을 CSS로 적용하므로 논리 페이지만 그린다(frame:false).
+  if(options.frame===false){
+    svg.setAttribute('viewBox', [0,0,A4.width,height].join(' '));
+    svg.replaceChildren(fragment);
+    return;
+  }
   svg.setAttribute('viewBox', [-x/scale,-y/scale,A4.width/scale,A4.height/scale].join(' '));
   if(scale===1)svg.replaceChildren(fragment);
   else {
-    const content=element('svg',{width:A4.width,height:A4.height,overflow:'hidden'});
+    const content=element('svg',{width:A4.width,height,overflow:'hidden'});
     content.append(fragment);svg.replaceChildren(content);
   }
 }

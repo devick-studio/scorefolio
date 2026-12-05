@@ -400,15 +400,48 @@ test('개별 송폼과 곡 전체 송폼을 구분한다',()=>{
   assert.deepEqual(d.pages.map(p=>p.form),['A → B','C','']);
 });
 
-test('악보집 여백은 절대 mm 값을 사용하고 전체 페이지 비율을 보존한다', async()=>{
+test('악보집 여백은 절대 mm 값을 네 변에 같게 두고 내용 비율을 보존한다', async()=>{
   const {bookPageLayout,A4}=await import('../domain/geometry.mjs');
   const normal=bookPageLayout(0);
-  assert.deepEqual(normal,{scale:1,x:0,y:0});
-  const {x,y,scale}=bookPageLayout(12.5);
+  assert.deepEqual(normal,{scale:1,x:0,y:0,height:A4.height});
+  const {x,y,scale,height}=bookPageLayout(12.5);
   assert.ok(Math.abs(x-12.5*72/25.4)<1e-9);
   assert.ok(Math.abs((A4.width-2*x)/A4.width-scale)<1e-9);
-  assert.ok(Math.abs((A4.height-2*y)/A4.height-scale)<1e-9);
+  assert.equal(y,x,'위 여백은 좌우와 같다');
+  assert.ok(Math.abs(A4.height-(y+height*scale)-x)<1e-9,'아래 여백도 좌우와 같다');
+  assert.ok(height>A4.height,'논리 페이지는 세로로 늘어난다');
   for(const invalid of [-1,61,Infinity,NaN])assert.throws(()=>bookPageLayout(invalid),/여백/);
+});
+
+test('여백으로 늘어난 논리 높이를 송폼 배치·악보 기본 배치·붙여 넣기 위치에 쓴다', async()=>{
+  const {bookPageLayout,A4,usableArea,clampHeaderLayout,alignHeaderLayout}=await import('../domain/geometry.mjs');
+  const {defaultPlacement,fitDefaultScoreBelowHeader,preparePageInsertion}=document;
+  const {height}=bookPageLayout(10);
+  assert.deepEqual(usableArea(null,height),{top:0,bottom:height});
+  assert.deepEqual(usableArea({top:28,bottom:60},height),{top:60,bottom:height});
+  assert.equal(clampHeaderLayout({x:0,y:5000,w:200},height).y,height-18);
+  assert.equal(clampHeaderLayout({x:0,y:5000,w:200}).y,A4.height-18);
+  assert.equal(alignHeaderLayout({x:0,y:28,w:200},40,'bottom',height).y,height-40);
+  const tall=defaultPlacement(600,848,60,height),normal=defaultPlacement(600,848,60);
+  assert.ok(tall.h>normal.h,'늘어난 높이만큼 악보를 크게 맞춘다');
+  assert.ok(Math.abs(tall.y+tall.h/2-(60+(height-48))/2)<1e-9,'송폼 아래 영역의 가운데에 둔다');
+  // 이전 A4 높이 기준의 기본 배치도 기본 배치로 보고 새 높이에 맞춘다.
+  const entry=createEntry('곡','asset');
+  const [legacy]=sourcePages(entry,[{width:600,height:848}]);
+  fitDefaultScoreBelowHeader(legacy,{top:60,bottom:height},height);
+  assert.deepEqual(Object.fromEntries(['x','y','w','h'].map(key=>[key,legacy.items[0][key]])),defaultPlacement(600,848,60,height));
+  // 여백을 바꾸면 이전 높이의 기본 배치를 새 높이로 옮긴다.
+  const wider=bookPageLayout(20).height;
+  fitDefaultScoreBelowHeader(legacy,{top:60,bottom:wider},wider,height);
+  assert.deepEqual(Object.fromEntries(['x','y','w','h'].map(key=>[key,legacy.items[0][key]])),defaultPlacement(600,848,60,wider));
+  // 사용자가 옮긴 악보는 그대로 둔다.
+  legacy.items[0].y+=30;
+  const moved={...legacy.items[0]};
+  fitDefaultScoreBelowHeader(legacy,{top:60,bottom:height},height,wider);
+  assert.deepEqual(legacy.items[0],moved);
+  const target={...emptyPage(),items:[]};
+  const {items}=preparePageInsertion(target,entry.id,[{assetId:'asset',sizes:[{width:600,height:848}]}],{x:300,y:height},height);
+  assert.ok(Math.abs(items[0].y+items[0].h-height)<1e-9,'아래 끝까지 붙여 넣을 수 있다');
 });
 
 test('곡 페이지가 붙인 버전 그대로인지 비교해 마킹·송폼 수정을 찾는다',()=>{

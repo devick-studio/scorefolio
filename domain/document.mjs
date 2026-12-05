@@ -1,4 +1,4 @@
-import {A4,MAX_HEADER_BOTTOM,clampHeaderLayout,headerLayout,headerStyle,sourceCrop} from './geometry.mjs';
+import {A4,MAX_HEADER_BOTTOM,bookPageLayout,clampHeaderLayout,headerLayout,headerStyle,sourceCrop} from './geometry.mjs';
 import {extractPages} from './store-document.mjs';
 
 const uid = () => crypto.randomUUID();
@@ -42,35 +42,41 @@ export function createCover(doc) {
 export function createEntry(title,assetId,songId=uid()) {
   return {id:uid(),songId,assetId,title,tags:[],label:'',key:'',originalKey:'',endKey:'',modulations:'',arrangementId:uid(),versionId:uid()};
 }
-// area는 송폼 아래 경계 숫자(기존 저장값) 또는 사용 가능 영역 {top,bottom}이다.
-export function defaultPlacement(width,height,area=0) {
-  const range=typeof area==='number'?{top:area,bottom:A4.height}:area;
+// area는 송폼 아래 경계 숫자(기존 저장값) 또는 사용 가능 영역 {top,bottom}이다. 숫자의 아래 경계는 페이지 끝이다.
+// pageHeight는 여백에 따라 늘어난 논리 페이지 높이다(bookPageLayout().height).
+export function defaultPlacement(width,height,area=0,pageHeight=A4.height) {
+  const range=typeof area==='number'?{top:area,bottom:pageHeight}:area;
   const top=Math.max(48,Math.min(range.top,MAX_HEADER_BOTTOM));
   // 숫자(기존 저장값) 영역은 이전 식과 같은 결과를 내도록 최소 높이를 기존 하한(48pt)으로 둔다.
-  const areaHeight=Math.max(48,Math.min(A4.height-48,range.bottom)-top);
+  const areaHeight=Math.max(48,Math.min(pageHeight-48,range.bottom)-top);
   const scale=Math.min((A4.width-48)/width,areaHeight/height);
   const w=width*scale,h=height*scale;
   return {x:(A4.width-w)/2,y:top+(areaHeight-h)/2,w,h};
 }
 
 // 아래쪽 영역은 기존 문서와 같은 숫자로 저장해 송폼이 위에 있는 페이지의 저장값을 바꾸지 않는다.
-function storedArea(area) {
+function storedArea(area,pageHeight) {
   if(typeof area==='number')return area;
-  return area.bottom>=A4.height?area.top:{top:area.top,bottom:area.bottom};
+  return area.bottom>=pageHeight?area.top:{top:area.top,bottom:area.bottom};
 }
 
-export function fitDefaultScoreBelowHeader(page,area) {
+// previousHeight는 지금 배치를 정할 때의 페이지 높이다. 여백을 바꿀 때 이전 높이를 넘긴다.
+export function fitDefaultScoreBelowHeader(page,area,pageHeight=A4.height,previousHeight=pageHeight) {
   const previousHeader=page.defaultHeaderBottom;
-  const headerBottom=storedArea(area);
+  const headerBottom=storedArea(area,pageHeight);
   page.defaultHeaderBottom=headerBottom;
   const scores=page.items.filter(item=>item.kind==='score');
   if(scores.length!==1)return;
   const [score]=scores;
   const crop=sourceCrop(score);
   if(crop.x||crop.y||crop.w!==score.nativeWidth||crop.h!==score.nativeHeight)return;
-  const previous=defaultPlacement(score.nativeWidth,score.nativeHeight,previousHeader);
-  if(score.angle||Object.keys(previous).some(key=>Math.abs(score[key]-previous[key])>1e-6))return;
-  Object.assign(score,defaultPlacement(score.nativeWidth,score.nativeHeight,headerBottom));
+  // 여백과 무관하게 A4 높이로 배치한 이전 문서·새로 가져온 페이지의 기본 배치도 기본 배치로 본다.
+  const isDefault=[...new Set([previousHeight,A4.height])].some(h=>{
+    const previous=defaultPlacement(score.nativeWidth,score.nativeHeight,previousHeader,h);
+    return Object.keys(previous).every(key=>Math.abs(score[key]-previous[key])<=1e-6);
+  });
+  if(score.angle||!isDefault)return;
+  Object.assign(score,defaultPlacement(score.nativeWidth,score.nativeHeight,headerBottom,pageHeight));
   page.defaultHeaderBottom=headerBottom;
 }
 
@@ -140,13 +146,13 @@ export function prepareImportedPages(entryId,files) {
   return files.flatMap(({assetId,sizes})=>importedSourcePages(entryId,assetId,sizes));
 }
 
-export function preparePageInsertion(page,entryId,files,point) {
+export function preparePageInsertion(page,entryId,files,point,pageHeight=A4.height) {
   const items=[],following=[];
   for(const {assetId,sizes} of files){
     const [first,...rest]=importedSourcePages(entryId,assetId,sizes);
     const score=first.items[0];
     const overlay=page.items.length>0||files.length>1;
-    const placement=defaultPlacement(score.nativeWidth,score.nativeHeight,page.defaultHeaderBottom);
+    const placement=defaultPlacement(score.nativeWidth,score.nativeHeight,page.defaultHeaderBottom,pageHeight);
     const scale=overlay?0.55:1;
     score.w=placement.w*scale;
     score.h=placement.h*scale;
@@ -154,7 +160,7 @@ export function preparePageInsertion(page,entryId,files,point) {
     const clamp=(v,max)=>Math.max(0,Math.min(max,v));
     const x=point?.x??A4.width/2,y=point?.y??(placement.y+placement.h/2);
     score.x=clamp(clamp(x-score.w/2,A4.width-score.w)+offset,A4.width-score.w);
-    score.y=clamp(clamp(y-score.h/2,A4.height-score.h)+offset,A4.height-score.h);
+    score.y=clamp(clamp(y-score.h/2,pageHeight-score.h)+offset,pageHeight-score.h);
     items.push(score);following.push(...rest);
   }
   return {items,following};
@@ -297,14 +303,14 @@ export function setBookHeader(doc,activePage,settings) {
       if(page.kind!=='cover'&&JSON.stringify(pageHeaderSettings(page))!==key)page.headerCustom=true;
     }
   }
-  doc.header={styles:structuredClone(settings.styles),layout:clampHeaderLayout(settings.layout)};
+  doc.header={styles:structuredClone(settings.styles),layout:clampHeaderLayout(settings.layout,bookPageLayout(doc.marginMm).height)};
   const pages=doc.pages.filter(page=>page.kind!=='cover'&&!page.headerCustom);
   for(const page of pages)writeHeader(page,doc.header);
   return pages;
 }
 
-export function setPageHeader(page,{styles,layout}) {
-  writeHeader(page,{styles,layout:clampHeaderLayout(layout)});
+export function setPageHeader(page,{styles,layout},pageHeight=A4.height) {
+  writeHeader(page,{styles,layout:clampHeaderLayout(layout,pageHeight)});
 }
 
 const HEADER_STATE_KEYS=['headerStyles','headerLayout','headerCustom'];

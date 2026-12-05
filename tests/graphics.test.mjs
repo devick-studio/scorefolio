@@ -34,7 +34,7 @@ const marking = {
   opacity: 0.5
 };
 
-test('악보집 PDF 여백은 모든 장의 원본 좌표를 동일하게 축소하고 가운데에 맞춘다',async()=>{
+test('악보집 PDF 여백은 모든 장의 원본 좌표를 동일하게 축소하고 네 변 여백을 같게 둔다',async()=>{
   const pages=[{form:'A',items:[]},{items:[{kind:'text',text:'B',size:18,x:60,y:180}]}];
   async function positions(mm) {
     const loading=getDocument({data:(await exportPdf(pages,()=>{},mm)).bytes});
@@ -51,7 +51,8 @@ test('악보집 PDF 여백은 모든 장의 원본 좌표를 동일하게 축소
   for(const [i,t] of original.entries()){
     assert.ok(Math.abs(inset[i][0]-t[0]*scale)<0.001);
     assert.ok(Math.abs(inset[i][4]-(595.28/2+(t[4]-595.28/2)*scale))<0.001);
-    assert.ok(Math.abs(inset[i][5]-(841.89/2+(t[5]-841.89/2)*scale))<0.001);
+    // 위 여백도 좌우와 같은 18mm다. PDF y는 아래에서 위로 센다.
+    assert.ok(Math.abs(inset[i][5]-(841.89-18*72/25.4-(841.89-t[5])*scale))<0.001);
   }
 });
 

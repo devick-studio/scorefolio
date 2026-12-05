@@ -183,6 +183,16 @@ test('이동을 준비한 뒤 선택을 바꿔도 계산한 경계와 이동 대
   assert.equal(unchanged,other);
 });
 
+test('여백으로 늘어난 페이지 높이까지 이동하고 그 경계에서 멈춘다',()=>{
+  const mask={id:'mask',kind:'mask',x:20,y:800,w:20,h:30};
+  const height=900;
+  near(prepareSelectionMove([mask],new Set(['mask']),start,undefined,height).apply({x:start.x,y:start.y+200})[0],{x:20,y:height-30});
+  near(prepareSelectionMove([mask],new Set(['mask']),start).apply({x:start.x,y:start.y+200})[0],{x:20,y:841.89-30});
+  const below={...score,angle:0,x:100,y:850,w:100,h:40};
+  assert.equal(scoreOverlapsPage(below),false);
+  assert.equal(scoreOverlapsPage(below,height),true);
+});
+
 test('비균등하게 확대한 악보에 연결된 점은 화면에 보이는 획 너비로 멈춘다',()=>{
   const owner={...score,angle:0,x:400,w:300,h:40};
   const pen={id:'pen',kind:'pen',parentId:owner.id,points:[[55,60]],size:10};

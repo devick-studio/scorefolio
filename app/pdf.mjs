@@ -287,7 +287,7 @@ async function paintMark(page, item, getFont, fit) {
 }
 
 export async function exportPdf(pages, getAsset, marginMm=0, {openPdf=openSourcePdf, onProgress, layout='single'}={}) {
-  const {scale,x,y}=bookPageLayout(marginMm);
+  const {scale,x,y,height}=bookPageLayout(marginMm);
   if (!pages.length) throw new Error('내보낼 페이지가 없습니다.');
   const doc = await PDFDocument.create(),
     assets = new Map(),
@@ -382,11 +382,11 @@ export async function exportPdf(pages, getAsset, marginMm=0, {openPdf=openSource
     current.index = index;
     current.entryId = scene.entryId ?? scene.items.find(item => item.kind === 'score' && item.entryId)?.entryId;
     page.pushOperators(matrix(scale, 0, 0, -scale, x, A4.height-y));
-    if(scale!==1)page.pushOperators(rectangle(0,0,A4.width,A4.height),clip(),endPath());
+    if(scale!==1)page.pushOperators(rectangle(0,0,A4.width,height),clip(),endPath());
     for (const part of ['form', 'key']) {
       if (scene[part]) await getFont(headerStyle(scene, part).font);
     }
-    const labels = pageLabels(scene, (text, size, name) => fonts.get(name).widthOfTextAtSize(fit(fonts.get(name), text), size));
+    const labels = pageLabels(scene, (text, size, name) => fonts.get(name).widthOfTextAtSize(fit(fonts.get(name), text), size), height);
     for (const { item, owner } of pageLayers(scene, labels)) {
       page.pushOperators(pushGraphicsState());
       if (owner) {

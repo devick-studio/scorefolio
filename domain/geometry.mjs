@@ -11,7 +11,8 @@ export function bookPageLayout(millimetres=0) {
     throw new Error('악보집 여백은 0~60 mm로 입력하세요.');
   const x=millimetres*72/25.4;
   const scale=1-2*x/A4.width;
-  return {scale,x,y:A4.height*(1-scale)/2};
+  // 네 변 여백을 같게 두려고 배율은 너비로 정하고, 남는 세로 공간만큼 논리 페이지 높이를 늘린다.
+  return {scale,x,y:x,height:(A4.height-2*x)/scale};
 }
 
 // 악보 항목이 한 곡에만 속하면 그 곡, 여러 곡(메들리)이거나 없으면 undefined다.
@@ -235,35 +236,36 @@ export function headerLayout(page) {
 }
 
 // 블록은 내용 영역 안에 두고, 6pt 한 줄과 아래 여유 12pt가 들어가는 위치까지만 내린다.
-export function clampHeaderLayout({ x, y, w }) {
+// pageHeight는 여백에 따라 늘어난 논리 페이지 높이다(bookPageLayout().height).
+export function clampHeaderLayout({ x, y, w }, pageHeight = A4.height) {
   const width = Math.min(A4.width, Math.max(MIN_HEADER_WIDTH, w));
   return {
     x: Math.min(A4.width - width, Math.max(0, x)),
-    y: Math.min(A4.height - MIN_HEADER_SIZE - 12, Math.max(0, y)),
+    y: Math.min(pageHeight - MIN_HEADER_SIZE - 12, Math.max(0, y)),
     w: width
   };
 }
 
 // 송폼·키 블록을 내용 영역의 가장자리나 가운데로 옮긴다. h는 편집 상자 높이다.
-export function alignHeaderLayout(layout, h, command) {
+export function alignHeaderLayout(layout, h, command, pageHeight = A4.height) {
   const next = { ...layout };
   if (command === 'left') next.x = 0;
   else if (command === 'hcenter') next.x = (A4.width - layout.w) / 2;
   else if (command === 'right') next.x = A4.width - layout.w;
   else if (command === 'top') next.y = 0;
-  else if (command === 'vcenter') next.y = (A4.height - h) / 2;
-  else if (command === 'bottom') next.y = A4.height - h;
-  return clampHeaderLayout(next);
+  else if (command === 'vcenter') next.y = (pageHeight - h) / 2;
+  else if (command === 'bottom') next.y = pageHeight - h;
+  return clampHeaderLayout(next, pageHeight);
 }
 
-export function pageLabels(page, measure) {
+export function pageLabels(page, measure, pageHeight = A4.height) {
   const labels = [];
   const block = headerLayout(page);
   const left = block.x,
     top = block.y,
     right = block.x + block.w;
   // 블록이 쓸 수 있는 높이는 기본 위치와 같게 두되 내용 영역 아래 끝을 넘지 않는다.
-  const limit = Math.min(A4.height, top + (MAX_HEADER_BOTTOM - DEFAULT_HEADER_LAYOUT.y));
+  const limit = Math.min(pageHeight, top + (MAX_HEADER_BOTTOM - DEFAULT_HEADER_LAYOUT.y));
   const key = headerStyle(page, 'key'), form = headerStyle(page, 'form');
   const keyWidth = page.key && page.form ? Math.min(105, Math.max(40, measure(page.key, key.size, key.font))) : right - left;
   const formX = page.key ? left + keyWidth + 14 : left;
@@ -305,9 +307,9 @@ export function headerBox(page, labels) {
 }
 
 // 내용 영역에서 송폼·키 띠를 뺀 위·아래 중 높이가 큰 쪽이다(같으면 아래쪽).
-export function usableArea(band) {
-  if (!band) return { top: 0, bottom: A4.height };
-  return A4.height - band.bottom >= band.top ? { top: band.bottom, bottom: A4.height } : { top: 0, bottom: band.top };
+export function usableArea(band, pageHeight = A4.height) {
+  if (!band) return { top: 0, bottom: pageHeight };
+  return pageHeight - band.bottom >= band.top ? { top: band.bottom, bottom: pageHeight } : { top: 0, bottom: band.top };
 }
 
 export function* pageLayers(page, labels) {

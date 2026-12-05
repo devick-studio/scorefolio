@@ -1925,10 +1925,25 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await canvas.locator('g:not([data-id]) > text').dblclick();
       assert.equal(await win.evaluate(()=>window.headerEdits),1);
       // 여백이 있는 악보집은 내용을 줄여 그리므로 포인터 캡처 뒤 더블클릭 대상이 종이가 된다.
-      await win.evaluate(()=>editor.setContentScale(0.94));
+      await win.evaluate(()=>editor.setMargin(6));
       await canvas.locator('g:not([data-id]) > text').dblclick();
       assert.equal(await win.evaluate(()=>window.headerEdits),2,'여백이 있는 악보집에서도 송폼을 두 번 클릭하면 편집 모드를 연다');
-      await win.evaluate(()=>editor.setContentScale(1));
+      // 여백은 종이의 네 변에 같게 들어가고, 내용 아래 끝은 늘어난 논리 페이지 높이다.
+      await win.evaluate(()=>editor.setMargin(10));
+      const margin=await win.evaluate(()=>{
+        const paper=document.querySelector('.score-editor__paper').getBoundingClientRect();
+        const content=document.querySelector('.score-editor__content').getBoundingClientRect();
+        const insets=[content.left-paper.left,paper.right-content.right,content.top-paper.top,paper.bottom-content.bottom];
+        const point=editor.dropPoint({target:document.querySelector('.score-editor__art'),clientX:content.right,clientY:content.bottom});
+        return {spread:Math.max(...insets)-Math.min(...insets),expected:paper.width*(10*72/25.4)/595.28-insets[0],point,
+          viewBox:document.querySelector('.score-editor__art').getAttribute('viewBox')};
+      });
+      const height=(841.89-2*10*72/25.4)/(1-2*(10*72/25.4)/595.28);
+      assert.ok(margin.spread<0.5,'네 변 여백이 같다: '+margin.spread);
+      assert.ok(Math.abs(margin.expected)<0.5);
+      assert.ok(Math.abs(margin.point.x-595.28)<0.01 && Math.abs(margin.point.y-height)<0.01,JSON.stringify(margin.point));
+      assert.equal(margin.viewBox,'0 0 595.28 '+height);
+      await win.evaluate(()=>editor.setMargin(0));
     });
     await show(initial);
     await score.waitFor();

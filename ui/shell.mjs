@@ -375,9 +375,9 @@ function changeHeader(settings,{redrawPanel=true}={}){
   if(!page||page.kind==='cover'||JSON.stringify(settings)===JSON.stringify(pageHeaderSettings(page)))return;
   rememberHeader();
   let pages;
-  if(page.headerCustom){setPageHeader(page,settings);pages=[page];}
+  if(page.headerCustom){setPageHeader(page,settings,pageHeight());pages=[page];}
   else pages=setBookHeader(doc,page,settings);
-  for(const item of pages)fitDefaultScoreBelowHeader(item,pagePlacementArea(item));
+  for(const item of pages)fitScore(item);
   changed();drawOutline();
   if(redrawPanel)drawPage();
   else{editor.show(currentPage(),{keepHistory:true});editor.setHeaderMode(headerMode);}
@@ -388,7 +388,7 @@ function headerHistory(direction){
   editor.flush();
   to.push(headerState(doc));
   // 글자는 이력에 없으므로 되돌린 서식·블록과 현재 글자를 기준으로 기본 배치 악보를 다시 맞춘다.
-  for(const page of restoreHeaderState(doc,from.pop()))if(page.kind!=='cover')fitDefaultScoreBelowHeader(page,pagePlacementArea(page));
+  for(const page of restoreHeaderState(doc,from.pop()))if(page.kind!=='cover')fitScore(page);
   changed();drawOutline();drawPage();
 }
 function headerControls(p){
@@ -402,7 +402,7 @@ function headerControls(p){
     const page=currentPage();
     rememberHeader();
     setHeaderCustom(doc,page,own.checked);
-    fitDefaultScoreBelowHeader(page,pagePlacementArea(page));
+    fitScore(page);
     changed();drawOutline();drawPage();
   });
   const styles=headerStyleFields(settings.styles,next=>changeHeader({...pageHeaderSettings(currentPage()),styles:next},{redrawPanel:false}));
@@ -421,7 +421,7 @@ function headerControls(p){
   for(const [command,label] of alignCommands){
     const b=button('',()=>{
       const current=pageHeaderSettings(currentPage());
-      changeHeader({...current,layout:alignHeaderLayout(current.layout,pageHeaderBox(currentPage()).h,command)});
+      changeHeader({...current,layout:alignHeaderLayout(current.layout,pageHeaderBox(currentPage(),pageHeight()).h,command,pageHeight())});
     });
     b.innerHTML=editorIcon('align-'+command);b.setAttribute('aria-label',label);b.title=label;
     aligns.append(b);
@@ -432,10 +432,10 @@ function headerControls(p){
 }
 // 악보집에 들어오는 페이지에 송폼·키 공통값을 적용하고 기본 배치 악보를 다시 맞춘다.
 function admitPage(page){
-  if(applyBookHeader(doc,page))fitDefaultScoreBelowHeader(page,pagePlacementArea(page));
+  if(applyBookHeader(doc,page))fitScore(page);
 }
 function drawPage(){
-  editor.setContentScale(bookPageLayout(doc.marginMm).scale);
+  editor.setMargin(doc.marginMm);
   const p=currentPage(),bar=$('page-fields');bar.replaceChildren();
   if(headerMode&&(headerDoc!==doc||!p||p.kind==='cover')){headerMode=false;headerDoc=null;headerUndo=[];headerRedo=[];}
   if(p?.id!==propertiesPage){
@@ -449,7 +449,7 @@ function drawPage(){
   if(p){
     function updateHeader(page,key,value){
       page[key]=value;
-      fitDefaultScoreBelowHeader(page,pagePlacementArea(page));
+      fitScore(page);
     }
     function editHeader(key,value){
       editor.flush();updateHeader(currentPage(),key,value);changed();editor.show(currentPage());drawOutline();
@@ -463,7 +463,7 @@ function drawPage(){
       editor.flush();
       const page=currentPage(),song=songOnPage(page);
       if(!song){refreshPageIdentity();return;}
-      for(const item of applyForm(doc,page,song.id,f.control.value,true))fitDefaultScoreBelowHeader(item,pagePlacementArea(item));
+      for(const item of applyForm(doc,page,song.id,f.control.value,true))fitScore(item);
       changed();drawOutline();drawPage();
     });
     const scope=el('div',null,'property-scope');scope.id='form-apply-scope';
@@ -639,7 +639,7 @@ async function importFiles(files,target){
     let message;
     if(target.mode==='page'){
       const page=currentPage(),index=doc.pages.indexOf(page);
-      const {items,following}=preparePageInsertion(page,target.owner,prepared,target.point);
+      const {items,following}=preparePageInsertion(page,target.owner,prepared,target.point,pageHeight());
       following.forEach(admitPage);
       doc.pages.splice(index+1,0,...following);
       editor.insertScores(items,replayInsertedPages(following));
@@ -927,6 +927,12 @@ function addCover(){
   doc.pages.unshift(cover);pageId=cover.id;
   changed();drawOutline();drawPage();pageList.focus();
 }
+// 여백에 따라 늘어난 논리 페이지 높이다. 페이지 아래 경계를 쓰는 배치 규칙에 넘긴다.
+function pageHeight(marginMm=doc.marginMm){return bookPageLayout(marginMm).height;}
+// 기본 배치 그대로인 악보를 송폼 아래 영역에 맞춘다. previousHeight는 여백을 바꿀 때 이전 높이다.
+function fitScore(page,previousHeight){
+  fitDefaultScoreBelowHeader(page,pagePlacementArea(page,pageHeight()),pageHeight(),previousHeight);
+}
 function appendBookMargin(host) {
   const input=field('악보집 여백 (mm)',doc.marginMm??0,{type:'number'});
   input.control.min='0';input.control.max='60';input.control.step='any';
@@ -934,7 +940,11 @@ function appendBookMargin(host) {
     if(!input.control.reportValidity())return;
     const value=input.control.valueAsNumber;
     bookPageLayout(value);
-    editor.flush();doc.marginMm=value;changed();closeDialog();drawService();
+    editor.flush();
+    const previous=pageHeight();
+    doc.marginMm=value;
+    for(const page of doc.pages)if(page.kind!=='cover')fitScore(page,previous);
+    changed();closeDialog();drawService();
   })));
 }
 function pageActions({merge=false}={}){

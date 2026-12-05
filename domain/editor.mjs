@@ -17,7 +17,7 @@ export function pagePoint(score,point,item) {
   return score ? transformPoint(itemMatrix(score,item),point.x,point.y) : point;
 }
 
-export function scoreAt(items,point,proximity=0) {
+export function scoreAt(items,point,proximity=0,pageHeight=A4.height) {
   let nearest, best=Infinity;
   for (let i=items.length-1;i>=0;i--) {
     const item=items[i];
@@ -29,7 +29,7 @@ export function scoreAt(items,point,proximity=0) {
     const dx=Math.max(x-p.x,p.x-x-w,0)*item.w/w;
     const dy=Math.max(y-p.y,p.y-y-h,0)*item.h/h;
     const distance=Math.hypot(dx,dy);
-    if (distance<=proximity && distance<best && scoreOverlapsPage(item)) {
+    if (distance<=proximity && distance<best && scoreOverlapsPage(item,pageHeight)) {
       best=distance;
       nearest=item;
     }
@@ -112,15 +112,15 @@ export function resizeMask(item,parent,corner,to) {
   return {...item,x,y,w:east?Math.max(target.x-x,min):right-x,h:south?Math.max(target.y-y,min):bottom-y};
 }
 
-export function restoreScore(score,area=0) {
+export function restoreScore(score,area=0,pageHeight) {
   const {nativeWidth,nativeHeight}=score;
-  return {...score,...defaultPlacement(nativeWidth,nativeHeight,area),angle:0,
+  return {...score,...defaultPlacement(nativeWidth,nativeHeight,area,pageHeight),angle:0,
     crop:{x:0,y:0,w:nativeWidth,h:nativeHeight}};
 }
 
-export function scoreOverlapsPage(score) {
+export function scoreOverlapsPage(score,fullHeight=A4.height) {
   const pageWidth=A4.width/2;
-  const pageHeight=A4.height/2;
+  const pageHeight=fullHeight/2;
   // w와 h는 원본 크기가 아닌 자르기 영역의 표시 크기다.
   const width=score.w/2;
   const height=score.h/2;
@@ -244,7 +244,7 @@ function extendMoveBounds(bounds,item,parent,measureText) {
   return true;
 }
 
-export function prepareSelectionMove(items,ids,from,measureText) {
+export function prepareSelectionMove(items,ids,from,measureText,pageHeight=A4.height) {
   const selection=new Set(ids);
   const byId=new Map(items.map(item=>[item.id,item]));
   const bounds={left:Infinity,top:Infinity,right:-Infinity,bottom:-Infinity};
@@ -256,7 +256,7 @@ export function prepareSelectionMove(items,ids,from,measureText) {
   }
   // 기존에 범위를 넘은 객체는 초과한 방향으로 더 이동하지 않도록 한다.
   const minX=Math.min(0,-bounds.left),maxX=Math.max(0,A4.width-bounds.right);
-  const minY=Math.min(0,-bounds.top),maxY=Math.max(0,A4.height-bounds.bottom);
+  const minY=Math.min(0,-bounds.top),maxY=Math.max(0,pageHeight-bounds.bottom);
   function constrain(to) {
     const dx=clamp(to.x-from.x,minX,maxX);
     const dy=clamp(to.y-from.y,minY,maxY);
@@ -365,14 +365,14 @@ export function itemBounds(item,parent,measureText) {
 // 끄는 끝점을 from에서 to로 옮기며 apply 결과가 내용 영역을 넘지 않는 가장 먼 지점에서 멈춘다.
 // 이동과 같이, 이미 넘친 변은 원래 넘친 만큼까지만 허용한다. 자유 조절은 막힌 뒤 남은 축을 따로 따라간다.
 // children은 악보에 연결된 마킹이다. 악보를 키우면 함께 커지거나 밀려나므로 그 외곽도 경계 안에 둔다.
-export function limitResize(original,parent,apply,from,to,measureText,children=[]) {
+export function limitResize(original,parent,apply,from,to,measureText,children=[],pageHeight=A4.height) {
   // 각 조각이 이미 넘친 만큼은 허용하고 더 넘치지 않게 한다.
   const pieces=item=>[itemBounds(item,parent,measureText),...children.map(child=>itemBounds(child,item,measureText))];
   const before=pieces(original);
   const first=apply(to);
   if (!before[0]) return first;
   const allowed=before.map(b=>b && {left:Math.min(0,b.left),top:Math.min(0,b.top),
-    right:Math.max(A4.width,b.right),bottom:Math.max(A4.height,b.bottom)});
+    right:Math.max(A4.width,b.right),bottom:Math.max(pageHeight,b.bottom)});
   const tolerance=1e-9;
   function fits(item) {
     return pieces(item).every((b,i)=>!b || !allowed[i] || (b.left>=allowed[i].left-tolerance && b.top>=allowed[i].top-tolerance &&
