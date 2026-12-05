@@ -297,26 +297,21 @@ export function handleCursor(handle,angle=0) {
 }
 
 // 끌지 않고 클릭만 하면 기본 크기의 기호를 클릭점 가운데에 놓고, 끌면 시작점부터 그린다.
-export function stampPoints(kind,from,to) {
+// clicked는 끌지 않고 클릭만 했는지다. 끄는 중에는 호출하는 쪽이 false로 고정해 시작점 근처에서 기본 크기로 되돌아가지 않게 한다.
+export function stampPoints(kind,from,to,clicked) {
   const dx=to.x-from.x;
   const dy=to.y-from.y;
-  const distance=Math.hypot(dx,dy);
-  const clicked=Math.abs(dx)<4 && Math.abs(dy)<4;
+  clicked??=Math.abs(dx)<4 && Math.abs(dy)<4;
   if (kind==='cross') {
     const width=Math.abs(dx)<4?14:dx;
     const height=Math.abs(dy)<4?14:dy;
     const x=clicked?from.x-7:from.x,y=clicked?from.y-7:from.y;
     return [[x,y],[x+width,y+height],[x+width/2,y+height/2],[x+width,y],[x,y+height]];
   }
-  if (kind==='slash') {
-    const w=Math.abs(dx)<4?12:Math.abs(dx);
-    const h=Math.abs(dy)<4?18:Math.abs(dy);
-    const x=clicked?from.x-6:Math.min(from.x,to.x);
-    const y=clicked?from.y-9:Math.min(from.y,to.y);
-    return [[x,y+h],[x+w,y]];
-  }
-  const start=distance<4?[from.x-13.5,from.y]:[from.x,from.y];
-  const end=distance<4?[from.x+13.5,from.y]:[to.x,to.y];
+  // 슬래시는 클릭만 하면 기본 크기를 가운데에 놓고, 끌면 누른 점부터 포인터까지 모든 각도로 긋는다.
+  if (kind==='slash') return clicked?[[from.x-6,from.y+9],[from.x+6,from.y-9]]:[[from.x,from.y],[to.x,to.y]];
+  const start=clicked?[from.x-13.5,from.y]:[from.x,from.y];
+  const end=clicked?[from.x+13.5,from.y]:[to.x,to.y];
   const angle=Math.atan2(end[1]-start[1],end[0]-start[0]);
   const length=Math.min(11,Math.hypot(end[0]-start[0],end[1]-start[1])*0.42);
   const tip=turn=>[end[0]-length*Math.cos(angle+turn),end[1]-length*Math.sin(angle+turn)];

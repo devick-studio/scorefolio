@@ -150,8 +150,8 @@ function buildEditor(host) {
         <span>정렬 기준</span>
         <label><input type="radio" name="${alignName}" value="selection" data-align-reference> 선택한 객체끼리</label>
         <label><input type="radio" name="${alignName}" value="page" data-align-reference checked> 페이지</label>
-        ${alignCommands.map(([key,label])=>`<button type="button" class="score-editor__icon-button" data-align="${key}"
-          aria-label="${label}" data-tooltip="${label}">${editorIcon('align-'+key)}</button>`).join('')}
+        <span class="score-editor__align-buttons">${alignCommands.map(([key,label])=>`<button type="button" class="score-editor__icon-button" data-align="${key}"
+          aria-label="${label}" data-tooltip="${label}">${editorIcon('align-'+key)}</button>`).join('')}</span>
       </div>
       <span class="score-editor__note" data-note></span>
     </div>
@@ -266,6 +266,12 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const marks=modelMarks();
     return marks.length===1?marks[0]:undefined;
   }
+  // 선택 도구로 고른 마킹은 그 마킹의 도구를 눌린 것으로 보인다. 동작은 선택 도구 그대로다.
+  function shownTool() {
+    if (mode!=='select') return mode;
+    const tools=new Set(modelMarks().map(item=>item.kind==='line'?'symbol':item.kind));
+    return tools.size===1?[...tools][0]:'select';
+  }
   function currentStyle() {
     const marks=modelMarks();
     return marks.length>1?marks[0]:modelMark() ?? defaults[mode];
@@ -286,14 +292,15 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const editingScore=item?.kind==='score' && (mode==='select' || mode==='crop');
     const style=currentStyle();
     const kind=mark?.kind ?? (multi?marks[0].kind:mode);
+    const shown=shownTool();
     for (const key of [...directTools,'pan']) {
       const button=tools[key];
       button.disabled=!page || (headerMode && key!=='pan');
-      button.setAttribute('aria-pressed',String(key===mode || (mode==='crop' && key==='select')));
+      button.setAttribute('aria-pressed',String(key===shown || (mode==='crop' && key==='select')));
     }
     syncPanCursor();
     symbolButton.disabled=!page || headerMode;
-    symbolButton.setAttribute('aria-pressed',String(symbolTools.includes(mode)));
+    symbolButton.setAttribute('aria-pressed',String(symbolTools.includes(mode) || shown==='symbol'));
     for (const key of symbolTools) tools[key].setAttribute('aria-checked',String(key===symbolTool));
     for (const button of [actions.minus,actions.plus,actions.fit]) button.disabled=!page;
     actions.undo.disabled=!page || (!headerMode && !history.canUndo);
@@ -359,7 +366,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         for (const button of group.children) {
           button.setAttribute('aria-pressed',String(button.dataset.partText===style.text));
           // 글자 키는 파트 도장 도구에서만 도장 글자를 고르므로 그때만 단축키를 알린다.
-          if (mode==='part') button.setAttribute('aria-keyshortcuts',button.dataset.partText[0]);
+          if (mode==='part' || mark?.kind==='part') button.setAttribute('aria-keyshortcuts',button.dataset.partText[0]);
           else button.removeAttribute('aria-keyshortcuts');
         }
       }
@@ -445,7 +452,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       const node=Array.from(art.querySelectorAll('[data-id]')).find(node=>node.dataset.id===item.id);
       if (!node) return;
       const box=node.getBBox();
-      const pad=isTextMark(item.kind)?2/zoom:markStyle(item).size/2+2/zoom/markingScale(parent);
+      // 파트 도장은 테두리와 겹치지 않게 윤곽을 더 바깥에 그린다.
+      const pad=item.kind==='part'?5/zoom:isTextMark(item.kind)?2/zoom:markStyle(item).size/2+2/zoom/markingScale(parent);
       corners=boxCorners({x:box.x-pad,y:box.y-pad,w:box.width+2*pad,h:box.height+2*pad})
         .map(([key,p])=>[key,pagePoint(parent,p,item)]);
     }
@@ -1079,7 +1087,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       return;
     }
     if (mode==='select') {
-      if (event.ctrlKey || (event.shiftKey && !handle)) {
+      if (event.shiftKey && !event.ctrlKey && !handle && item && item.kind!=='score' && selectedIds.has(item.id)) {
+        // 이미 선택한 객체는 Shift를 누른 채 끌면 한 방향으로 옮기고, 끌지 않고 떼면 선택을 토글한다.
+        drag={type:'move',item,from:p,clientX:event.clientX,clientY:event.clientY,toggle:item};
+      } else if (event.ctrlKey || (event.shiftKey && !handle)) {
         // 클릭은 기존처럼 선택을 토글하고, 끌면 범위 안 객체를 기존 선택에 더한다.
         drag={type:'marquee',from:p,toggle:handle?selected():item,base:new Set(selectedIds)};
       } else if (handle && selected()) {
@@ -1098,6 +1109,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       const obj=selected();
       if (obj) drag={type:'crop',item:obj,from:p};
     } else if ((['text','part','mask'].includes(mode) && mode===item?.kind) || mode===stampKind(item)) {
+      // 같은 종류의 도구로 누른 객체는 선택 도구로 고른 것처럼 선택한다. 텍스트는 끌지 않으면 바로 편집한다.
+      if (mode!=='text') {
+        mode='select';
+        paper.dataset.mode=mode;
+      }
       select(item);
       drag={type:'move',item,from:p,clientX:event.clientX,clientY:event.clientY};
     } else if (mode==='text') {
@@ -1159,7 +1175,14 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         preview={...item,...bounds(localPoint(parent,start,item),localPoint(parent,target,item))};
       } else {
         let path;
-        if (item.kind==='line') path=stampPoints(mode,from,p).map(([x,y])=>({x,y}));
+        if (item.kind==='line') {
+          // 한 번 끌기 시작하면 클릭(기본 크기) 판정으로 돌아가지 않아 시작점이 흔들리지 않는다.
+          if (distance>=3) drag.moved=true;
+          const target=straight && mode!=='cross'?snapAngle(from,p):p;
+          const clicked=!drag.moved || (target.x===from.x && target.y===from.y);
+          // X 표시는 범위 기호라 클릭 판정을 좌표로 한다.
+          path=stampPoints(mode,from,target,mode==='cross'?undefined:clicked).map(([x,y])=>({x,y}));
+        }
         else {
           const last=drag.trail.at(-1);
           if (Math.hypot(p.x-last.x,p.y-last.y)*zoom>=1) drag.trail.push(p);
@@ -1189,7 +1212,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
 
   function updateStrokeModifier(event) {
     // 끄는 도중 Shift를 누르거나 떼도 직선·축 고정을 바로 바꾼다.
-    if (event.key==='Shift' && drag?.to && ((drag.type==='draw' && isStroke(drag.item.kind)) || drag.type==='move' || drag.type==='header-move')) {
+    if (event.key==='Shift' && drag?.to && ((drag.type==='draw' && (isStroke(drag.item.kind) || drag.item.kind==='line')) || drag.type==='move' || drag.type==='header-move')) {
       updateDragPreview(drag.to,event.shiftKey);
     }
   }
@@ -1232,7 +1255,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     }
     if (type==='move') {
       if (!moveTo) {
-        if (event && mode==='text') startText(from,item);
+        if (event && marquee.toggle) {
+          selectedIds.delete(marquee.toggle.id);
+          syncControls();
+          redrawOverlay();
+        } else if (event && mode==='text') startText(from,item);
         else if (event && selectedIds.size>1) select(item);
         return;
       }
@@ -1348,7 +1375,12 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
 
   for (const [key,button] of Object.entries(tools)) {
     const keyboardFocus=symbolTools.includes(key)?symbolButton:button;
-    button.addEventListener('click',event=>changeMode(key,event.detail===0?keyboardFocus:viewport));
+    button.addEventListener('click',event=>{
+      // 마킹을 고른 채 '선택'을 누르면 다른 도구로 보이던 상태를 끝내도록 선택을 푼다.
+      const release=key==='select' && mode==='select' && shownTool()!=='select';
+      changeMode(key,event.detail===0?keyboardFocus:viewport);
+      if (release) select(null);
+    });
   }
   toolbar.addEventListener('pointerover',positionTooltip);
   toolbar.addEventListener('focusin',positionTooltip);
@@ -1477,6 +1509,15 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   }
 
   paper.addEventListener('pointerdown',startDrag);
+  // 페이지 바깥(작업대)을 누르면 빈 곳을 누른 것처럼 선택을 푼다. 스크롤 막대와 화면 이동은 제외한다.
+  viewport.addEventListener('pointerdown',event=>{
+    if (event.button!==0 || event.composedPath().includes(paper) || !page || drag || typing || headerMode || pan || spaceHeld || mode==='pan') return;
+    if (event.target===viewport && (event.offsetX>=viewport.clientWidth || event.offsetY>=viewport.clientHeight)) return;
+    // 속성 입력란의 값을 먼저 확정한 뒤 선택을 푼다. 선택을 먼저 풀면 입력란이 숨어 값이 버려진다.
+    viewport.focus({preventScroll:true});
+    if (mode==='crop') changeMode('select');
+    if (selectedIds.size) select(null);
+  });
   paper.addEventListener('pointermove',updateDrag);
   paper.addEventListener('pointermove',event=>paper.toggleAttribute('data-shift',event.shiftKey));
   paper.addEventListener('pointerup',finishDrag);
@@ -1563,12 +1604,14 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const tool=!event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && !event.repeat
       ?toolsByKey.get(toolKey):undefined;
     // 파트 도장 도구에서는 글자 키가 도구 전환 대신 현재 표기의 도장 글자를 고른다. 표기에 없는 글자는 무시한다.
-    const partKey=mode==='part' && symbolMenu.hidden && /^[a-z]$/.test(toolKey) &&
+    const partKey=(mode==='part' || (mode==='select' && modelMark()?.kind==='part')) && symbolMenu.hidden && /^[a-z]$/.test(toolKey) &&
       !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
     let handled=true;
     if (partKey) {
-      const choice=partTexts[defaults.part.notation].find(([text])=>text[0].toLowerCase()===toolKey);
-      if (choice && choice[0]!==defaults.part.text) editPart({text:choice[0]});
+      // 선택한 도장이 있으면 그 도장의 표기, 없으면 다음 도장의 표기로 고른다.
+      const style=currentStyle();
+      const choice=(partTexts[style.notation] ?? partTexts.letters).find(([text])=>text[0].toLowerCase()===toolKey);
+      if (choice && choice[0]!==style.text) editPart({text:choice[0]});
     } else if (!symbolMenu.hidden) {
       if (key==='escape') closeSymbols(true);
       else if (symbolTools.includes(tool)) changeMode(tool,symbolButton);

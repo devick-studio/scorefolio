@@ -165,7 +165,7 @@ test('Windows 악보집과 라이브러리에서 페이지 맞춤과 화면 이�
       assert.ok(Math.abs(toolbarPan.left-before.left+31)<2 && Math.abs(toolbarPan.top-before.top+38)<2,
         'Space 드래그의 이동량을 종이 위치에 반영해야 합니다.');
       await book.getByLabel('속성 범위',{exact:true}).selectOption('page');
-      await buttonOf(book,'빨강').click();
+      await buttonOf(book.locator('#editor-options'),'빨강').click();
       await win.mouse.move(x,y);
       await win.keyboard.down('Space');
       try {await drag(win,{x,y},20,10);}

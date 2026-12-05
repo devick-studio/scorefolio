@@ -57,6 +57,8 @@
 .score-editor__quick > * { flex: none; }
 .score-editor__quick .color-palette:not([hidden]) { margin-inline-end: 0; }
 .score-editor__quick input[type=number] { width: 4.5em; }
+/* 정렬 버튼은 창 너비와 관계없이 정렬 기준 줄 아래 새 줄에 놓는다. */
+.score-editor__align-buttons { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 5px; }
 .score-editor__bar--tools { gap: 5px; }
 .score-editor__bar--tools .score-editor__cluster { gap: 2px; }
 :is(.score-editor,.score-editor__detached) button,

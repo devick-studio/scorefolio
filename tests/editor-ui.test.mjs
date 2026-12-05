@@ -865,7 +865,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.doesNotThrow(()=>checkDocument({...newService(),entries:[entry],pages:[page]}));
     });
 
-    await t.test('도장 도구의 기존 도장 클릭은 유지하고 끌면 한 단계로 이동한다',async()=>{
+    await t.test('도장 도구로 기존 도장을 누르면 선택하고, 끌면 한 단계로 이동한다',async()=>{
       const part={id:'direct-part',kind:'part',text:'A',stampStyle:'outline',notation:'letters',x:500,y:260,parentId:null};
       const items=[...initial.items,part];
       await show({...initial,id:'direct-part',items});
@@ -881,6 +881,11 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal(await button('파트 도장').getAttribute('aria-pressed'),'true');
       await viewport.press('Control+z');
       assert.deepEqual((await current()).items,items);
+      // 기존 도장을 고른 뒤 빈 곳을 누르면 새 도장을 찍지 않고 선택을 풀어 선택 도구로 돌아온다.
+      await click(540,355);
+      assert.equal((await current()).items.length,2);
+      assert.equal(await button('선택').getAttribute('aria-pressed'),'true');
+      await viewport.press('p');
       await click(540,355);
       assert.equal((await current()).items.length,3);
     });
@@ -1633,6 +1638,100 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.ok(Math.abs(box.x+box.width/2-target.x)<2 && Math.abs(box.y+box.height/2-target.y)<2,JSON.stringify({box,target}));
     });
 
+    await t.test('선 기호는 누른 점에서 모든 각도로 그리고 Shift를 누르면 15도 단위로 맞춘다',async()=>{
+      await show({...initial,id:'line-angles',items:[]});
+      const near=(a,b)=>Math.abs(a[0]-b[0])<1.5 && Math.abs(a[1]-b[1])<1.5;
+      await viewport.press('s');
+      await drag(300,300,250,240);
+      let points=(await current()).items.at(-1).points;
+      assert.ok(near(points[0],[300,300]) && near(points[1],[250,240]),JSON.stringify(points));
+      await win.keyboard.down('Shift');
+      await drag(300,400,360,404);
+      await win.keyboard.up('Shift');
+      points=(await current()).items.at(-1).points;
+      assert.ok(near(points[0],[300,400]) && Math.abs(points[1][1]-400)<0.5,JSON.stringify(points));
+      await viewport.press('Escape');
+    });
+
+    await t.test('같은 종류 도구로 누르거나 선택 도구로 고른 마킹은 윤곽과 그 도구를 보이고, 빈 곳·악보·페이지 바깥을 누르면 선택으로 돌아온다',async()=>{
+      await show({...initial,id:'shown-tool',items:[...initial.items,
+        {id:'stamp',kind:'part',text:'A',notation:'letters',x:500,y:100,parentId:null},
+        {id:'note',kind:'text',text:'메모',x:480,y:640,size:16,parentId:null}]});
+      const pressed=name=>button(name).getAttribute('aria-pressed');
+      const outlines=win.locator('.score-editor__overlay .score-editor__outline');
+      const stamp=canvas.locator('[data-id="stamp"]'),stampRect=stamp.locator('rect'),note=canvas.locator('[data-id="note"] text');
+      await viewport.press('p');
+      await stamp.click();
+      assert.equal(await outlines.count(),1,'끌지 않아도 선택 윤곽을 그린다');
+      assert.equal(await pressed('파트 도장'),'true');
+      // 선택 윤곽은 도장 테두리와 겹치지 않게 바깥으로 떨어뜨린다.
+      const line=await outlines.first().boundingBox(),box=await stampRect.boundingBox();
+      assert.ok(box.x-line.x>=4 && line.x+line.width-(box.x+box.width)>=4,JSON.stringify({line,box}));
+      // 파트 도장이 눌린 것으로 보이면 글자 키는 선택한 도장의 글자를 바꾼다.
+      await viewport.press('c');
+      assert.equal((await current()).items.find(item=>item.id==='stamp').text,'C');
+      await click(560,800);
+      assert.equal(await pressed('선택'),'true');
+      assert.equal(await outlines.count(),0);
+      await note.click();
+      assert.equal(await pressed('텍스트'),'true');
+      assert.equal(await pressed('선택'),'false');
+      // 정렬 버튼은 창이 넓어도 정렬 기준 줄 아래에 놓는다.
+      const radio=await win.getByRole('radio',{name:'페이지',exact:true}).boundingBox();
+      const alignButton=await button('왼쪽 정렬').boundingBox();
+      assert.ok(alignButton.y>=radio.y+radio.height,JSON.stringify({radio,alignButton}));
+      await stamp.click();
+      assert.equal(await pressed('파트 도장'),'true');
+      await click(300,300);
+      assert.equal(await pressed('선택'),'true','악보를 고르면 선택 도구로 돌아온다');
+      await note.click();
+      const paperBox=await canvas.boundingBox(),viewBox=await viewport.boundingBox();
+      assert.ok(paperBox.x-viewBox.x>20,'페이지 바깥 영역이 보여야 한다');
+      await win.mouse.click(viewBox.x+10,paperBox.y+paperBox.height/2);
+      assert.equal(await pressed('선택'),'true');
+      assert.equal(await outlines.count(),0,'페이지 바깥을 누르면 선택을 푼다');
+    });
+
+    await t.test('작업대 클릭은 입력 중인 속성을 적용하고, 자르기 모드를 끝내며, 마킹 선택 중 선택 버튼은 선택을 푼다',async()=>{
+      await show({...initial,id:'workbench-click',items:[...initial.items,{id:'note',kind:'text',text:'메모',x:480,y:640,size:16,parentId:null}]});
+      const outlines=win.locator('.score-editor__overlay .score-editor__outline');
+      const outside=async()=>{
+        const paperBox=await canvas.boundingBox(),viewBox=await viewport.boundingBox();
+        await win.mouse.click(viewBox.x+10,paperBox.y+paperBox.height/2);
+      };
+      await canvas.locator('[data-id="note"] text').click();
+      const size=win.getByRole('spinbutton',{name:'크기',exact:true});
+      await size.fill('30');
+      await outside();
+      assert.equal((await current()).items.at(-1).size,30,'작업대를 눌러도 입력 중이던 크기를 적용한다');
+      await click(300,300);
+      await viewport.press('c');
+      assert.equal(await button('자르기').getAttribute('aria-pressed'),'true');
+      await outside();
+      assert.equal(await button('선택').getAttribute('aria-pressed'),'true');
+      assert.equal(await button('자르기').isHidden(),true,'자르기 모드에 갇히지 않고 악보 선택도 푼다');
+      await canvas.locator('[data-id="note"] text').click();
+      assert.equal(await button('선택').getAttribute('aria-pressed'),'false');
+      await button('선택').click();
+      assert.equal(await button('선택').getAttribute('aria-pressed'),'true');
+      assert.equal(await outlines.count(),0);
+    });
+
+    await t.test('이미 선택한 객체는 Shift를 누른 채 끌어도 한 방향으로 옮기고, Shift 클릭은 선택을 토글한다',async()=>{
+      await show({...initial,id:'shift-move',items:[{id:'note',kind:'text',text:'메모',x:200,y:200,size:16,parentId:null}]});
+      const outlines=win.locator('.score-editor__overlay .score-editor__outline');
+      await canvas.locator('[data-id="note"] text').click();
+      const before=(await current()).items[0];
+      await win.keyboard.down('Shift');
+      await drag(212,208,292,218);
+      await win.keyboard.up('Shift');
+      const after=(await current()).items[0];
+      assert.ok(Math.abs(after.x-before.x-80)<1.5 && after.y===before.y,JSON.stringify({before,after}));
+      assert.equal(await outlines.count(),1);
+      await canvas.locator('[data-id="note"] text').click({modifiers:['Shift']});
+      assert.equal(await outlines.count(),0,'끌지 않은 Shift 클릭은 선택을 토글한다');
+    });
+
     await t.test('선택 도구에서 두 번 클릭해 새 텍스트를 넣는 동안 텍스트 도구를 표시하고 마치면 선택으로 돌아온다',async()=>{
       await show({...initial,id:'dblclick-text-tool'});
       const pressed=name=>button(name).getAttribute('aria-pressed');
@@ -1642,6 +1741,9 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal(await pressed('선택'),'false');
       await field.fill('메모');
       await field.press('Control+Enter');
+      // 입력을 마치면 선택 도구로 돌아오고, 새 텍스트가 선택되어 있어 도구 모음은 텍스트를 보인다.
+      assert.equal(await pressed('텍스트'),'true');
+      await click(560,800);
       assert.equal(await pressed('선택'),'true');
       await click(520,700,2);
       await field.waitFor();

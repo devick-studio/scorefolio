@@ -635,6 +635,13 @@ test('stampPoints는 클릭만 한 기호를 클릭점 가운데에 놓고 끌�
     return [(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2];
   };
   for (const kind of ['slash','cross','arrow']) assert.deepEqual(center(stampPoints(kind,{x:50,y:60},{x:51,y:61})),[50,60],kind);
-  assert.deepEqual(stampPoints('slash',{x:50,y:60},{x:70,y:90}),[[50,90],[70,60]]);
+  // 끈 슬래시는 방향과 관계없이 누른 점에서 시작한다.
+  assert.deepEqual(stampPoints('slash',{x:50,y:60},{x:70,y:90}),[[50,60],[70,90]]);
+  assert.deepEqual(stampPoints('slash',{x:50,y:60},{x:30,y:40}),[[50,60],[30,40]]);
+  // 한 번 끌기 시작하면 시작점 가까이 돌아와도 기본 크기로 바꾸지 않는다.
+  assert.deepEqual(stampPoints('slash',{x:50,y:60},{x:51,y:61},false),[[50,60],[51,61]]);
+  assert.deepEqual(stampPoints('arrow',{x:50,y:60},{x:51,y:60},false).slice(0,2),[[50,60],[51,60]]);
+  // X 표시는 범위 기호라 클릭 판정을 좌표로 한다. 조금 흔들려도 클릭점 가운데에 놓는다.
+  assert.deepEqual(center(stampPoints('cross',{x:50,y:60},{x:52,y:61})),[50,60]);
   assert.deepEqual(stampPoints('arrow',{x:50,y:60},{x:90,y:60}).slice(0,2),[[50,60],[90,60]]);
 });
