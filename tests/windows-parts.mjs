@@ -77,14 +77,14 @@ try {
   await win.getByLabel('표시 키',{exact:true}).fill('C');
   await button('파트 도장').click();
   await button('화면 맞춤').click();
-  const choice=value=>win.locator('[data-part-text="'+value+'"]:visible');
+  const choice=value=>win.locator('#editor-options [data-part-text="'+value+'"]:visible');
   const style=value=>win.locator('[data-stamp-style="'+value+'"]');
   for(const letter of ['A','B','C','D'])assert.equal(await choice(letter).count(),1);
   await choice('A').click();
   await place('A',50,160);
   await win.locator('.score-editor__viewport').press('Control+z');
   await art().getByText('A',{exact:true}).waitFor({state:'detached'});
-  await win.locator('[data-notation="sections"]').click();
+  await win.locator('#editor-options [data-notation="sections"]').click();
   for(const letter of ['V','P','C','B'])assert.equal(await choice(letter).count(),1);
 
   const score=await win.evaluate(async()=> (await window.folio.loadDraft()).pages[0].items[0]);
@@ -154,7 +154,7 @@ try {
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(920,640));
   await button('파트 도장').click();
   await inspector(win);
-  await win.locator('[data-notation="sections"]').click();
+  await win.locator('#editor-options [data-notation="sections"]').click();
   await choice('B').click();
   const fits=await win.locator('[data-options="part"]').evaluate(node=>{
     const container=node.closest('#workspace-inspector').getBoundingClientRect();

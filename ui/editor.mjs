@@ -33,6 +33,8 @@ const toolsByKey=new Map(Object.entries(toolShortcuts).map(([tool,key])=>[key.to
 const shortcuts={undo:['Ctrl+Z','Control+Z'],redo:['Ctrl+Shift+Z / Ctrl+Y','Control+Shift+Z Control+Y'],
   copy:['Ctrl+C','Control+C'],paste:['Ctrl+V','Control+V'],delete:['Delete / Backspace','Delete Backspace'],
   pan:['Space + 드래그 / 가운데 버튼 드래그']};
+// 빠른 속성 막대를 보일 마킹 종류. 기호는 line으로 저장한다.
+const quickKinds=['pen','highlight','slash','cross','arrow','line','text','part'];
 const isStroke=mode=>mode==='pen' || mode==='highlight';
 const isTextMark=kind=>kind==='text' || kind==='part';
 const nextId=()=>crypto.randomUUID();
@@ -217,6 +219,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   const keyRegions=[root,...detachedRegions];
   const palette=createColorPalette(color=>editStyle('color',color));
   options.linked.parentElement.after(palette.element);
+  const quick=optionsHost?createQuickBar():null;
   const symbolItems=symbolTools.map(key=>tools[key]);
   const defaults=Object.fromEntries(Object.keys(labels).filter(kind=>!['select','erase'].includes(kind))
     .map(kind=>[kind,{...markStyle({kind}),font:'나눔고딕'}]));
@@ -328,6 +331,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     }
     if (!style) {
       palette.update(null);
+      syncQuick(kind,false);
       return;
     }
     const visual=markStyle({kind,...style});
@@ -336,7 +340,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const paletteKind=name=>paletteKinds[name] ?? name;
     const sharedKind=multi && marks.every(other=>paletteKind(other.kind)===paletteKind(kind));
     const sharedColor=multi && marks.every(other=>markStyle(other).color===visual.color);
-    palette.update(multi && !sharedKind?'symbol':paletteKind(kind),multi && !sharedColor?'':visual.color);
+    const paletteChoice=[multi && !sharedKind?'symbol':paletteKind(kind),multi && !sharedColor?'':visual.color];
+    palette.update(...paletteChoice);
     options.size.parentElement.hidden=kind==='mask' || mixed;
     options.size.value=Math.round(visual.size*markingScale(owner(mark ?? marks[0]))*100)/100;
     const sharedOpacity=!multi || marks.every(other=>markStyle(other).opacity===visual.opacity);
@@ -351,10 +356,84 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       for (const button of notationButtons) button.setAttribute('aria-pressed',String(button.dataset.notation===style.notation));
       for (const group of partChoices) {
         group.hidden=group.dataset.notationChoices!==style.notation;
-        for (const button of group.children) button.setAttribute('aria-pressed',String(button.dataset.partText===style.text));
+        for (const button of group.children) {
+          button.setAttribute('aria-pressed',String(button.dataset.partText===style.text));
+          // 글자 키는 파트 도장 도구에서만 도장 글자를 고르므로 그때만 단축키를 알린다.
+          if (mode==='part') button.setAttribute('aria-keyshortcuts',button.dataset.partText[0]);
+          else button.removeAttribute('aria-keyshortcuts');
+        }
       }
       for (const button of styleButtons) button.setAttribute('aria-pressed',String(button.dataset.stampStyle===style.stampStyle));
     }
+    syncQuick(kind,Boolean(page) && !multi && !editingScore && quickKinds.includes(kind),paletteChoice);
+  }
+
+  // 악보집 편집은 속성을 오른쪽 패널로 옮기므로 자주 쓰는 속성을 도구 모음 아래 한 줄에도 보인다.
+  // 빠른 속성은 패널 컨트롤의 복제본이라 값을 따로 갖지 않는다. 조작은 패널과 같은 편집 경로로 보내고, 표시는 syncControls에서 패널을 따른다.
+  function createQuickBar() {
+    const bar=document.createElement('div');
+    bar.className='score-editor__bar score-editor__quick';
+    bar.setAttribute('role','group');
+    bar.setAttribute('aria-label','빠른 속성');
+    const colors=createColorPalette(color=>editStyle('color',color));
+    const copy=node=>{
+      const clone=node.cloneNode(true);
+      for (const element of [clone,...clone.querySelectorAll('[data-opt]')]) element.removeAttribute('data-opt');
+      return clone;
+    };
+    const size=copy(options.size.parentElement),font=copy(options.font.parentElement),aligns=copy(textAlignGroup);
+    const notation=copy(notationButtons[0].parentElement),choices=partChoices.map(copy);
+    bar.append(colors.element,size,font,aligns,notation,...choices);
+    toolbar.after(bar);
+    const forward=(from,to)=>from.addEventListener('change',()=>{
+      to.value=from.value;
+      to.dispatchEvent(new Event('change'));
+    });
+    forward(size.querySelector('input'),options.size);
+    forward(font.querySelector('select'),options.font);
+    aligns.addEventListener('click',event=>{
+      const button=event.target.closest('[data-text-align]');
+      if (button) editStyle('align',button.dataset.textAlign);
+    });
+    notation.addEventListener('click',event=>{
+      const button=event.target.closest('[data-notation]');
+      if (button) notationButtons.find(other=>other.dataset.notation===button.dataset.notation).click();
+    });
+    for (const group of choices) group.addEventListener('click',event=>{
+      const button=event.target.closest('[data-part-text]');
+      if (button) editPart({text:button.dataset.partText});
+    });
+    return {bar,colors,size,font,aligns,notation,choices};
+  }
+
+  function syncQuick(kind,show,paletteChoice) {
+    if (!quick) return;
+    // 막대 자리는 페이지가 있는 동안 유지한다. 도구를 바꿀 때마다 캔버스 높이와 확대율이 바뀌지 않게 내용만 바꾼다.
+    quick.bar.hidden=!page;
+    const part=show && kind==='part',text=show && kind==='text';
+    quick.colors.update(show && !part?paletteChoice[0]:null,paletteChoice?.[1]);
+    quick.size.hidden=!show || part;
+    quick.font.hidden=quick.aligns.hidden=!text;
+    quick.notation.hidden=!part;
+    for (const group of quick.choices) group.hidden=true;
+    if (!show) return;
+    const mirror=(from,to)=>{
+      const targets=to.querySelectorAll('button');
+      from.querySelectorAll('button').forEach((button,index)=>{
+        targets[index].setAttribute('aria-pressed',button.getAttribute('aria-pressed'));
+        const keys=button.getAttribute('aria-keyshortcuts');
+        if (keys) targets[index].setAttribute('aria-keyshortcuts',keys);
+        else targets[index].removeAttribute('aria-keyshortcuts');
+      });
+    };
+    quick.size.querySelector('input').value=options.size.value;
+    quick.font.querySelector('select').value=options.font.value;
+    mirror(textAlignGroup,quick.aligns);
+    mirror(notationButtons[0].parentElement,quick.notation);
+    quick.choices.forEach((group,index)=>{
+      group.hidden=!part || partChoices[index].hidden;
+      mirror(partChoices[index],group);
+    });
   }
 
   function outline(rootNode,item,preview,handles=false) {
@@ -906,7 +985,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     enableArrowInput(field);
     field.addEventListener('input',draftText);
     field.addEventListener('compositionend',draftText);
-    field.addEventListener('blur',event=>finishOutsideAppMenu(event,()=>{if (typing?.field===field) finishText();}));
+    // 입력 중 속성 컨트롤로 초점을 옮기면 텍스트 도구를 유지한다. 빈 입력이 닫히며 선택 도구로 돌아가면 그 컨트롤이 숨어 클릭이 사라진다.
+    field.addEventListener('blur',event=>{
+      const keepTool=[quick?.bar,optionsBar].some(region=>region?.contains(event.relatedTarget));
+      finishOutsideAppMenu(event,()=>{if (typing?.field===field) finishText(false,{keepTool});});
+    });
     field.addEventListener('keydown',event=>{
       if (event.isComposing || event.keyCode===229) return;
       if (event.key==='Escape' || (event.key==='Enter' && event.ctrlKey)) {
@@ -933,13 +1016,14 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     onDraftPage(structuredClone({...page,items:textItems(typing,typing.lastDraft)}));
   }
 
-  function finishText(cancel=false) {
+  function finishText(cancel=false,{keepTool=false}={}) {
     if (!typing) return;
     const editing=typing;
     const {field,item,drafted}=editing;
     typing=null;
     const items=cancel?page.items:textItems(editing,field.value);
     field.remove();
+    if (editing.returnToSelect && !keepTool) mode='select';
     for (const node of art.querySelectorAll('[data-id]')) node.style.removeProperty('visibility');
     if (items!==page.items) {
       selectedIds=new Set([item.id]);
@@ -1429,7 +1513,18 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       options.partText.select();
       return;
     }
-    startText(getPoint(event),item?.kind==='text'?item:undefined);
+    const existing=item?.kind==='text'?item:undefined;
+    // 새 텍스트를 넣는 동안만 텍스트 도구로 표시하고, 입력을 마치면 선택 도구로 돌아온다.
+    if (!existing) {
+      mode='text';
+      paper.dataset.mode=mode;
+      activateOptions?.();
+    }
+    startText(getPoint(event),existing);
+    if (!existing) {
+      typing.returnToSelect=true;
+      syncControls();
+    }
   });
   function copyEvent(event) {
     if (!page || event.defaultPrevented || isInput(event.target) || !event.clipboardData) return;
@@ -1467,8 +1562,14 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const toolKey=/^\p{Script=Hangul}$/u.test(key)?event.code.slice(3).toLowerCase():key;
     const tool=!event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && !event.repeat
       ?toolsByKey.get(toolKey):undefined;
+    // 파트 도장 도구에서는 글자 키가 도구 전환 대신 현재 표기의 도장 글자를 고른다. 표기에 없는 글자는 무시한다.
+    const partKey=mode==='part' && symbolMenu.hidden && /^[a-z]$/.test(toolKey) &&
+      !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
     let handled=true;
-    if (!symbolMenu.hidden) {
+    if (partKey) {
+      const choice=partTexts[defaults.part.notation].find(([text])=>text[0].toLowerCase()===toolKey);
+      if (choice && choice[0]!==defaults.part.text) editPart({text:choice[0]});
+    } else if (!symbolMenu.hidden) {
       if (key==='escape') closeSymbols(true);
       else if (symbolTools.includes(tool)) changeMode(tool,symbolButton);
       else handled=event.ctrlKey && ['c','v','z','y'].includes(key);

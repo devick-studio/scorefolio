@@ -44,6 +44,19 @@
   padding-left: 8px;
   border-left: 1px solid var(--edit-border);
 }
+/* 빠른 속성: 도구 모음 바로 아래 높이를 고정한 한 줄. 아이콘 툴팁이 막대 아래로 나와야 하므로 넘침을 자르지 않는다. */
+.score-editor__quick {
+  flex-wrap: nowrap;
+  gap: 10px;
+  height: 42px;
+  padding-block: 4px;
+  overflow: visible;
+  box-sizing: border-box;
+  background: var(--surface, #f7f8fa);
+}
+.score-editor__quick > * { flex: none; }
+.score-editor__quick .color-palette:not([hidden]) { margin-inline-end: 0; }
+.score-editor__quick input[type=number] { width: 4.5em; }
 .score-editor__bar--tools { gap: 5px; }
 .score-editor__bar--tools .score-editor__cluster { gap: 2px; }
 :is(.score-editor,.score-editor__detached) button,

@@ -754,7 +754,8 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await stamp.waitFor();
       const stampBox=()=>stamp.locator('rect').boundingBox();
       const first=await stampBox();
-      await viewport.press('v');
+      // 파트 도장 도구에서 글자 키는 도장 글자이므로 Esc로 선택 도구에 돌아온다.
+      await viewport.press('Escape');
       await click(260,290);
       const beforeStretch=(await current()).items;
       await drag(300,240,500,240);
@@ -775,6 +776,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       const newStamp=await markNode();
       const added=await newStamp.locator('rect').boundingBox();
       assert.ok(Math.abs(first.width/first.height-added.width/added.height)<0.04);
+      await viewport.press('Escape');
       await viewport.press('t');
       await click(245,230);
       const fontAxes=async locator=>locator.evaluate(node=>{
@@ -1631,6 +1633,47 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.ok(Math.abs(box.x+box.width/2-target.x)<2 && Math.abs(box.y+box.height/2-target.y)<2,JSON.stringify({box,target}));
     });
 
+    await t.test('선택 도구에서 두 번 클릭해 새 텍스트를 넣는 동안 텍스트 도구를 표시하고 마치면 선택으로 돌아온다',async()=>{
+      await show({...initial,id:'dblclick-text-tool'});
+      const pressed=name=>button(name).getAttribute('aria-pressed');
+      await click(520,600,2);
+      await field.waitFor();
+      assert.equal(await pressed('텍스트'),'true');
+      assert.equal(await pressed('선택'),'false');
+      await field.fill('메모');
+      await field.press('Control+Enter');
+      assert.equal(await pressed('선택'),'true');
+      await click(520,700,2);
+      await field.waitFor();
+      assert.equal(await pressed('텍스트'),'true');
+      await field.press('Escape');
+      assert.equal(await pressed('선택'),'true','입력을 취소해도 선택 도구로 돌아온다');
+    });
+
+    await t.test('파트 도장 도구에서는 글자 키가 현재 표기의 도장 글자를 고르고 다른 키는 무시한다',async()=>{
+      await show({...initial,id:'part-keys',items:[]});
+      const stampText=async(x,y)=>{await click(x,y);return (await current()).items.at(-1).text;};
+      await viewport.press('p');
+      await button('순서').click();
+      await viewport.press('c');
+      assert.equal(await stampText(100,100),'C');
+      // B는 펜 도구 단축키지만 파트 도장 도구에서는 도장 글자다.
+      await viewport.press('b');
+      assert.equal(await button('파트 도장').getAttribute('aria-pressed'),'true');
+      assert.equal(await stampText(200,100),'B');
+      // 순서 표기에 없는 V는 표기를 바꾸지도 선택 도구로 바꾸지도 않는다.
+      await viewport.press('v');
+      assert.equal(await button('파트 도장').getAttribute('aria-pressed'),'true');
+      assert.equal(await stampText(300,100),'B');
+      await button('곡 구조').click();
+      await viewport.press('t');
+      assert.equal(await stampText(100,300),'Tag');
+      await viewport.press('a');
+      assert.equal(await stampText(200,300),'Tag');
+      await viewport.press('Escape');
+      assert.equal(await button('선택').getAttribute('aria-pressed'),'true');
+    });
+
     await t.test('텍스트는 클릭점이 첫 줄의 세로 가운데가 되도록 만든다',async()=>{
       await show({...initial,id:'text-origin'});
       await score.waitFor();
@@ -2066,6 +2109,64 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal(await properties.isHidden(),true);
       await win.evaluate(()=>editor.destroy());
       assert.equal(await properties.isHidden(),true);
+    });
+
+    await t.test('빠른 속성 막대는 도구 아래에서 속성 패널과 같은 값을 보여 주고 바꾼다',async()=>{
+      await win.evaluate(()=>{
+        document.querySelector('#editor-options')?.remove();
+        const optionsHost=document.createElement('aside');
+        optionsHost.id='editor-options';
+        optionsHost.style.cssText='position:absolute;right:0;top:48px;width:200px';
+        document.body.append(optionsHost);
+        window.editor=mountTestEditor({optionsHost});
+        window.snapshot={id:'quick',form:'',key:'',items:[
+          {id:'text',kind:'text',text:'텍스트',x:210,y:180,size:24,parentId:null},
+        ]};
+        editor.show(snapshot);
+      });
+      const quick=win.getByRole('group',{name:'빠른 속성',exact:true});
+      const properties=win.locator('#editor-options');
+      const quickSize=quick.getByRole('spinbutton',{name:'크기',exact:true});
+      // 선택이 없으면 내용을 비우되 막대 자리는 유지해 도구를 바꿀 때 캔버스 크기가 바뀌지 않게 한다.
+      assert.equal(await quick.isVisible(),true);
+      assert.equal(await quick.locator('button:visible, input:visible, select:visible').count(),0);
+      const canvasHeight=async()=>(await viewport.boundingBox()).height;
+      const emptyHeight=await canvasHeight();
+      // 더블클릭으로 연 빈 입력에서 속성을 누르면 텍스트 도구를 유지해 그 클릭이 사라지지 않는다.
+      await click(400,600,2);
+      await field.waitFor();
+      await quick.getByRole('button',{name:'가운데 맞춤',exact:true}).click();
+      assert.equal(await button('텍스트').getAttribute('aria-pressed'),'true');
+      assert.equal(await properties.getByRole('button',{name:'가운데 맞춤',exact:true}).getAttribute('aria-pressed'),'true');
+      await quick.getByRole('button',{name:'왼쪽 맞춤',exact:true}).click();
+      assert.equal(await quick.getByRole('combobox',{name:'글꼴',exact:true}).isVisible(),true);
+      assert.equal(await quick.getByRole('group',{name:'글자 정렬',exact:true}).isVisible(),true);
+      assert.equal(await canvasHeight(),emptyHeight);
+      await quickSize.fill('30');
+      await quickSize.press('Tab');
+      assert.equal(await properties.getByRole('spinbutton',{name:'크기',exact:true}).inputValue(),'30','패널과 같은 기본값을 바꾼다');
+      await quick.getByRole('button',{name:'가운데 맞춤',exact:true}).click();
+      assert.equal(await properties.getByRole('button',{name:'가운데 맞춤',exact:true}).getAttribute('aria-pressed'),'true');
+      await button('형광펜').click();
+      assert.equal(await quickSize.isVisible(),true);
+      assert.equal(await quick.getByRole('combobox',{name:'글꼴',exact:true}).isHidden(),true);
+      await button('파트 도장').click();
+      assert.equal(await quickSize.isHidden(),true);
+      await quick.getByRole('button',{name:'곡 구조',exact:true}).click();
+      assert.equal(await properties.getByRole('button',{name:'곡 구조',exact:true}).getAttribute('aria-pressed'),'true');
+      await quick.getByRole('button',{name:/^C/}).click();
+      assert.equal(await properties.getByRole('textbox',{name:'도장 글자'}).inputValue(),'C');
+      // 마킹을 선택하면 그 마킹을 바꾼다.
+      await button('선택').click();
+      await canvas.locator('[data-id="text"] text').click();
+      assert.equal(await quickSize.inputValue(),'24');
+      await quickSize.fill('28');
+      await quickSize.press('Tab');
+      assert.equal((await current()).items[0].size,28);
+      const before=(await current()).items[0].color;
+      await quick.getByRole('group',{name:'빠른 색상',exact:true}).getByRole('button').nth(2).click();
+      assert.notEqual((await current()).items[0].color,before);
+      await win.evaluate(()=>{editor.destroy();document.querySelector('#editor-options').remove();});
     });
 
     await t.test('너비 맞춤은 세로 스크롤을 유지하고 보기 버튼은 페이지 맞춤을 복원한다',async()=>{
