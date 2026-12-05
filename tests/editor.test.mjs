@@ -619,3 +619,22 @@ test('constrainAxis는 더 많이 움직인 축으로만 이동을 남긴다',as
   assert.deepEqual(constrainAxis({x:10,y:10},{x:60,y:30}),{x:60,y:10});
   assert.deepEqual(constrainAxis({x:10,y:10},{x:20,y:-50}),{x:10,y:-50});
 });
+
+test('placementOrigin은 텍스트 첫 줄의 세로 가운데와 도장의 가운데를 클릭점에 맞춘다',async()=>{
+  const {placementOrigin}=await import('../domain/editor.mjs');
+  assert.deepEqual(placementOrigin('text',{x:100,y:200},16),{x:100,y:190});
+  // 도장 폭은 높이(1.5×크기)와 글자 폭+여백 중 큰 값이다.
+  assert.deepEqual(placementOrigin('part',{x:100,y:200},20,10),{x:85,y:185});
+  assert.deepEqual(placementOrigin('part',{x:100,y:200},20,40),{x:74,y:185});
+  assert.deepEqual(placementOrigin('pen',{x:100,y:200},20),{x:100,y:200});
+});
+
+test('stampPoints는 클릭만 한 기호를 클릭점 가운데에 놓고 끌면 시작점부터 그린다',()=>{
+  const center=points=>{
+    const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+    return [(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2];
+  };
+  for (const kind of ['slash','cross','arrow']) assert.deepEqual(center(stampPoints(kind,{x:50,y:60},{x:51,y:61})),[50,60],kind);
+  assert.deepEqual(stampPoints('slash',{x:50,y:60},{x:70,y:90}),[[50,90],[70,60]]);
+  assert.deepEqual(stampPoints('arrow',{x:50,y:60},{x:90,y:60}).slice(0,2),[[50,60],[90,60]]);
+});

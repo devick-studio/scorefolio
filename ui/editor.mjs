@@ -1,6 +1,6 @@
 import {
   alignItems, canChangeParent, cropScore, cropScoreHandle, editorHistory, handleCursor, localPoint, pagePoint, pasteItems, prepareSelectionMove,
-  limitResize, marqueeSelection, resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent, constrainAxis, snapAngle,
+  limitResize, marqueeSelection, resizeMask, resizeScore, restoreScore, scoreAt, stampKind, stampPoints, switchParent, constrainAxis, snapAngle, placementOrigin,
 } from '../domain/editor.mjs';
 import { A4, MIN_HEADER_WIDTH, clampHeaderLayout, fontName, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, toScoreSpace, validPartText } from '../domain/geometry.mjs';
 import { pageAfterEditingItems } from '../domain/document.mjs';
@@ -871,13 +871,19 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   function newMark(kind,p,base=defaults[kind]) {
     const parent=linked?scoreAt(page.items,p,kind==='part'?PART_LINK_DISTANCE:0):undefined;
     const item={id:nextId(),kind,parentId:parent?.id ?? null,color:base.color,opacity:base.opacity};
+    // 연결 대상은 클릭점으로 찾고, 텍스트와 도장은 클릭점이 글줄·도장의 가운데가 되도록 원점을 옮긴다.
+    // 연결한 객체는 기준점을 클릭점에 두고 악보 좌표계(회전 포함) 안에서 원점을 옮겨야 회전한 악보에서도 가운데가 맞는다.
     if (parent) item.anchor=localPoint(parent,p);
     if (parent && (kind==='mask' || kind==='highlight')) item.scoreSpace=true;
     if (kind!=='mask') item.size=base.size/markingScale(parent);
-    if (kind==='text') Object.assign(item,parent?{x:0,y:0}:p,{font:base.font,text:''},base.align?{align:base.align}:{});
+    const origin=()=>{
+      const width=kind==='part'?measureMarkText({kind,size:item.size},base.text)?.width ?? item.size*0.6*base.text.length:0;
+      return placementOrigin(kind,parent?{x:0,y:0}:p,item.size,width);
+    };
+    if (kind==='text') Object.assign(item,origin(),{font:base.font,text:''},base.align?{align:base.align}:{});
     if (kind==='part') {
       const {text,notation,stampStyle}=base;
-      Object.assign(item,parent?{x:0,y:0}:p,{text,notation,stampStyle});
+      Object.assign(item,origin(),{text,notation,stampStyle});
     }
     return item;
   }
@@ -1064,9 +1070,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       if (distance<=6) preview={...item};
     } else if (type==='draw') {
       if (item.kind==='mask') {
-        let target=p;
-        if (distance<3) target={x:from.x+28,y:from.y+12};
-        preview={...item,...bounds(localPoint(parent,from,item),localPoint(parent,target,item))};
+        // 클릭만 하면 기본 크기 상자를 클릭점 가운데에 놓는다.
+        const [start,target]=distance<3?[{x:from.x-14,y:from.y-6},{x:from.x+14,y:from.y+6}]:[from,p];
+        preview={...item,...bounds(localPoint(parent,start,item),localPoint(parent,target,item))};
       } else {
         let path;
         if (item.kind==='line') path=stampPoints(mode,from,p).map(([x,y])=>({x,y}));

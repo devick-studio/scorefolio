@@ -614,3 +614,23 @@ test('텍스트 마킹의 글자 정렬은 left·center·right만 허용한다',
   for(const align of ['left','center','right'])assert.doesNotThrow(()=>checkDocument(withText(align)));
   assert.throws(()=>checkDocument(withText('justify')),{message});
 });
+
+test('sortFilesByName은 파일 이름을 숫자 크기 순으로 정렬하고 원래 배열은 두지 않는다',()=>{
+  const files=[{name:'곡 10.pdf'},{name:'곡 2.pdf'},{name:'곡 1.png'}];
+  assert.deepEqual(document.sortFilesByName(files).map(file=>file.name),['곡 1.png','곡 2.pdf','곡 10.pdf']);
+  assert.equal(files[0].name,'곡 10.pdf');
+});
+
+test('combinedSourcePages는 첫 파일을 기준 원본으로, 나머지 파일을 같은 곡의 페이지로 잇는다',()=>{
+  const entry=createEntry('합친 곡','first');
+  const pages=document.combinedSourcePages(entry,[
+    {assetId:'first',sizes:[{width:100,height:140},{width:100,height:140}]},
+    {assetId:'second',sizes:[{width:200,height:280}]},
+  ]);
+  assert.deepEqual(pages.map(page=>page.items[0].assetId),['first','first','second']);
+  assert.ok(pages.every(page=>page.items[0].entryId===entry.id));
+  assert.deepEqual(pages.map(page=>page.items[0].sourcePage),[0,1,0]);
+  const doc={...newService(),entries:[entry],pages};
+  assert.doesNotThrow(()=>checkDocument(doc));
+  assert.equal(extractPages(doc,entry.id).length,3);
+});

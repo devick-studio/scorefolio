@@ -240,7 +240,7 @@ test('F2로 곡명을 고치는 중 다른 곡 행을 누르면 이름을 적용
 
 test('조옮김 계산기는 코드 없이 키만 골라도 장·단조 불일치를 알린다',()=>withApp(async ({win})=>{
   await command(win,'도구','조옮김 계산기');
-  const modal=win.locator('#modal');
+  const modal=win.getByRole('dialog',{name:'조옮김 계산기',exact:true});
   await win.getByLabel('코드 진행').fill('');
   await win.getByLabel('시작 키').fill('Am');
   await win.getByLabel('목표 키').fill('C');
@@ -251,7 +251,7 @@ test('조옮김 계산기는 코드 없이 키만 골라도 장·단조 불일�
 
 test('조옮김 계산기는 경고와 오류를 창 안에 보이고 결과를 믿을 수 없으면 비운다',()=>withApp(async ({win})=>{
   await command(win,'도구','조옮김 계산기');
-  const modal=win.locator('#modal');
+  const modal=win.getByRole('dialog',{name:'조옮김 계산기',exact:true});
   const message=modal.locator('.dialog-message');
   const copy=modal.getByRole('button',{name:'결과 복사',exact:true});
   const result=win.getByLabel('계산 결과');
@@ -280,6 +280,35 @@ test('조옮김 계산기는 경고와 오류를 창 안에 보이고 결과를 
   await message.getByText('조와 음이름을 확인하세요.',{exact:true}).waitFor();
   assert.equal(await result.inputValue(),'');
   assert.equal(await copy.isDisabled(),true);
+}));
+
+test('조옮김 계산기는 떠 있는 창이라 열린 채로 뒤 화면을 쓰고, 옮기고 접고 다시 열 수 있다',()=>withApp(async ({win,button})=>{
+  await command(win,'도구','조옮김 계산기');
+  const panel=win.getByRole('dialog',{name:'조옮김 계산기',exact:true});
+  await win.getByLabel('코드 진행').fill('C G');
+  assert.equal(await win.locator('#modal').evaluate(node=>node.open),false,'모달 대화상자를 쓰지 않습니다.');
+  // 창이 열린 채로 뒤의 메뉴를 쓸 수 있다.
+  await command(win,'도구','조옮김 계산기');
+  assert.equal(await panel.isVisible(),true);
+  await button('곡 라이브러리').click();
+  await win.locator('#library-view').waitFor();
+  assert.equal(await panel.isVisible(),true,'다른 화면으로 옮겨도 창이 남습니다.');
+  const header=panel.locator('header');
+  const before=await panel.boundingBox(),grip=await header.boundingBox();
+  await win.mouse.move(grip.x+40,grip.y+grip.height/2);
+  await win.mouse.down();
+  await win.mouse.move(grip.x-160,grip.y+grip.height/2+120,{steps:5});
+  await win.mouse.up();
+  const after=await panel.boundingBox();
+  assert.ok(after.x<before.x-100 && after.y>before.y+80,JSON.stringify({before,after}));
+  await panel.getByRole('button',{name:'접기',exact:true}).click();
+  assert.equal(await win.getByLabel('코드 진행').isVisible(),false);
+  await panel.getByRole('button',{name:'펼치기',exact:true}).click();
+  await win.getByLabel('코드 진행').press('Escape');
+  await panel.waitFor({state:'hidden'});
+  assert.notEqual(await win.evaluate(()=>document.activeElement?.tagName),'BODY','닫으면 초점을 연 자리로 돌려줍니다.');
+  await command(win,'도구','조옮김 계산기');
+  assert.equal(await win.getByLabel('코드 진행').inputValue(),'C G','다시 열면 입력값을 유지합니다.');
 }));
 
 test('상태 영역의 오류는 초안 자동 저장 뒤에도 다음 사용자 동작까지 유지된다',()=>withApp(async ({win,button})=>{

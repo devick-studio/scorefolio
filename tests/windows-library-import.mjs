@@ -50,6 +50,13 @@ try {
   await button('즐겨찾기').click();
   await pick([first,second]);
   await button('파일 가져오기').click();
+  // 파일이 여럿이면 묶는 방법을 묻고, 기본값은 파일마다 새 곡이다.
+  assert.equal(await win.getByLabel(/파일마다 새 곡으로/).isChecked(),true);
+  // 합치기에서 이름을 비운 뒤 파일마다로 돌아가도 숨은 이름 칸이 가져오기를 막지 않는다.
+  await win.getByLabel(/한 곡으로 합치기/).check();
+  await win.getByLabel('곡 이름',{exact:true}).fill('');
+  await win.getByLabel(/파일마다 새 곡으로/).check();
+  await button('가져오기').click();
   await button('곡 선택 성가대').waitFor();
   assert.equal(await win.locator('#library-view').isVisible(),true);
   assert.equal(await button('모든 곡').getAttribute('aria-pressed'),'true');

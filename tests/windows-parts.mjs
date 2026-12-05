@@ -137,7 +137,8 @@ try {
         if(item.str!==part.text)return false;
         const [left,baseline]=item.transform.slice(4);
         const top=A4.height-baseline;
-        return left>=x && left<=x+28 && top>=y && top<=y+28;
+        // 도장 가운데가 클릭점에 놓이므로 글자는 클릭점을 둘러싼 도장 상자(약 27pt) 안에 있다.
+        return left>=x-16 && left<=x+14 && top>=y-16 && top<=y+14;
       });
       assert.ok(atStamp,'악보의 구간 시작 위치에 출력한 PDF 표기 '+part.text);
     }

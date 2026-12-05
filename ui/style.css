@@ -236,3 +236,13 @@ dialog .row { margin-top: 8px; }
 .missing-glyph-row { display: flex; align-items: center; gap: 10px; }
 .missing-glyph-chip { min-width: 30px; height: 30px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--control-line); border-radius: var(--control-radius); background: var(--paper); font-size: 16px; }
 .missing-glyph-link { height: auto; min-height: 0; border: 0; background: none; color: var(--accent-ink); text-decoration: underline; padding: 2px 4px; }
+.floating-panel { position: fixed; top: 72px; right: 24px; z-index: 50; width: min(380px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; box-sizing: border-box; border: 1px solid var(--control-line); border-radius: var(--dialog-radius); background: var(--paper); box-shadow: 0 8px 24px var(--shadow-color); }
+.floating-panel[hidden] { display: none; }
+.floating-panel__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--line); cursor: move; user-select: none; }
+.floating-panel__header h2 { margin: 0; font-size: 15px; }
+.floating-panel__header .row { margin: 0; }
+.floating-panel__body { padding: 12px 14px; }
+.floating-panel__body .field { margin-bottom: 9px; }
+.floating-panel__body textarea { min-height: 4.5em; }
+.import-grouping { display: grid; gap: 6px; margin: 0 0 10px; border: 1px solid var(--line); border-radius: var(--control-radius); padding: 8px 12px; }
+.import-grouping-files { margin: 6px 0 10px; padding-left: 22px; color: var(--muted); max-height: 160px; overflow: auto; }

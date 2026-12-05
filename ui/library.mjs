@@ -2,7 +2,8 @@ import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status,lock
 import {mountEditor} from './editor.mjs';
 import {enableArrowInput} from './arrow-input.mjs';
 import {assetReader,pagePlacementArea,renderPage} from './scene.mjs';
-import {clonePage,emptyPage,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
+import {clonePage,emptyPage,fitDefaultScoreBelowHeader,prepareImportedPages} from '../domain/document.mjs';
+import {readImportFile} from './import-files.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
 import {dialogError,versionFields} from './version-settings.mjs';
 
@@ -221,7 +222,52 @@ function editPages({api,song,a,source,versionSaved,closeGuards}) {
     rebuildThumbnails();
     showPage();
   });
-  tools.append(row(button('빈 페이지 추가',()=>insert(false)),copy,earlier,later,remove));
+  // 가져온 원본은 창을 닫을 때 보류를 푼다. 저장했다면 버전 페이지가 참조하므로 원본이 남고, 취소했다면 회수된다.
+  const heldTokens=[];
+  let closed=false;
+  onModalClose(()=>{closed=true;for(const token of heldTokens.splice(0))api.cancelImport(token).catch(()=>{});});
+  async function addFiles(files) {
+    if(!files.length)return;
+    feedback.textContent='';
+    try {
+      const read=[];
+      for(const file of files)read.push(await readImportFile(file));
+      const imported=[];
+      for(const file of read){
+        const token=crypto.randomUUID();
+        const asset=await api.putAsset(file.bytes,file.mime,token);
+        // 저장 중에 창을 닫았으면(다른 창이 열렸어도) 이 창의 보류는 이미 풀렸으므로 바로 해제한다.
+        if(closed){await api.cancelImport(token);return;}
+        heldTokens.push(token);
+        imported.push({assetId:asset.id,sizes:file.sizes});
+      }
+      editor.flush();
+      const pages=prepareImportedPages(work.entries[0].id,imported);
+      const at=work.pages.length?index+1:0;
+      work.pages.splice(at,0,...pages);
+      index=at;
+      touch();
+      rebuildThumbnails();
+      showPage();
+      hint.textContent='파일에서 '+pages.length+'페이지를 추가했습니다.';
+    } catch(error) {
+      feedback.textContent=error.message;
+    }
+  }
+  // 악보집 편집 화면의 파일 놓기는 대화상자가 열려 있으면 받지 않으므로, 이 창이 직접 받는다.
+  stage.addEventListener('dragover',event=>{
+    if(!event.dataTransfer?.types.includes('Files'))return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect='copy';
+  });
+  stage.addEventListener('drop',event=>{
+    const files=[...(event.dataTransfer?.files??[])];
+    if(!files.length)return;
+    event.preventDefault();
+    addFiles(files);
+  });
+  tools.append(row(button('빈 페이지 추가',()=>insert(false)),button('파일에서 페이지 추가',async()=>addFiles(await api.pickFiles())),
+    copy,earlier,later,remove));
   async function save(mode) {
     editor.flush();
     feedback.textContent='';

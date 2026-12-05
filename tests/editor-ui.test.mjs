@@ -658,7 +658,8 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.deepEqual(stamps.map(({kind,text,stampStyle,notation,parentId,color})=>({kind,text,stampStyle,notation,parentId,color})),
         ['sample','sample','sample',null].map(parentId=>({kind:'part',text:'B',stampStyle:'outline',notation:'letters',parentId,color:'#1e3a8a'})));
       assert.equal(stamps[3].size,18);
-      assert.ok(Math.abs(stamps[3].x-40)<2);
+      // 클릭점이 도장(18pt, 폭·높이 27pt) 가운데가 된다.
+      assert.ok(Math.abs(stamps[3].x+13.5-40)<2 && Math.abs(stamps[3].y+13.5-260)<2,JSON.stringify(stamps[3]));
       assert.equal(await button('파트 도장').getAttribute('aria-pressed'),'true');
       await win.keyboard.press('Control+z');
       assert.deepEqual((await current()).items.slice(1),stamps.slice(0,3));
@@ -747,7 +748,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await show({...initial,id:'mark-aspect',items:[piece,legacy]});
       await score.waitFor();
       await viewport.press('p');
-      await click(130,180);
+      await click(145,180);
       const markNode=async()=>canvas.locator(`[data-id="${(await current()).items.at(-1).id}"]`);
       const stamp=await markNode();
       await stamp.waitFor();
@@ -1616,6 +1617,30 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       const moved=(await current()).items.find(item=>item.id==='sample');
       assert.ok(Math.abs(moved.x-200)<1.5,String(moved.x));
       assert.equal(moved.y,140);
+    });
+
+    await t.test('회전한 악보에 찍은 도장도 클릭점이 도장 가운데가 된다',async()=>{
+      await show({...initial,id:'rotated-stamp',items:[{...initial.items[0],angle:90}]});
+      await score.waitFor();
+      await viewport.press('p');
+      await click(280,340);
+      const id=(await current()).items.at(-1).id;
+      const rect=canvas.locator(`[data-id="${id}"] rect`);
+      await rect.waitFor();
+      const box=await rect.boundingBox(),target=await at(280,340);
+      assert.ok(Math.abs(box.x+box.width/2-target.x)<2 && Math.abs(box.y+box.height/2-target.y)<2,JSON.stringify({box,target}));
+    });
+
+    await t.test('텍스트는 클릭점이 첫 줄의 세로 가운데가 되도록 만든다',async()=>{
+      await show({...initial,id:'text-origin'});
+      await score.waitFor();
+      await button('텍스트').click();
+      await click(520,600);
+      await field.fill('가');
+      await win.keyboard.press('Control+Enter');
+      const text=(await current()).items.at(-1);
+      assert.equal(text.kind,'text');
+      assert.ok(Math.abs(text.x-520)<1 && Math.abs(text.y+text.size*0.625-600)<1,JSON.stringify(text));
     });
 
     await t.test('텍스트 상자의 글자 정렬을 속성 막대에서 바꾸고 줄을 상자 안에서 맞춘다',async()=>{

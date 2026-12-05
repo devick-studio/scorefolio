@@ -116,6 +116,16 @@ function importedSourcePages(entryId,assetId,sizes) {
   return pages;
 }
 
+// 여러 파일을 한 곡으로 합칠 때의 순서. 탐색기처럼 숫자는 크기 순으로 비교한다.
+export function sortFilesByName(files) {
+  return [...files].sort((a,b)=>String(a.name??'').localeCompare(String(b.name??''),'ko',{numeric:true}));
+}
+
+// 한 곡으로 합친 페이지. 첫 파일이 곡의 기준 원본이고, 나머지 파일은 원본만 다른 같은 곡의 페이지가 된다.
+export function combinedSourcePages(entry,[first,...rest]) {
+  return [...sourcePages(entry,first.sizes),...prepareImportedPages(entry.id,rest)];
+}
+
 export function prepareImportedPages(entryId,files) {
   return files.flatMap(({assetId,sizes})=>importedSourcePages(entryId,assetId,sizes));
 }

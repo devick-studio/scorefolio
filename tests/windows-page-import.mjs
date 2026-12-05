@@ -168,6 +168,8 @@ try {
 
   await chooseFiles(first,second);
   await importSong(win);
+  // 파일이 여럿이면 묶는 방법을 묻는다. 기본값(파일마다 새 곡)으로 가져온다.
+  await button('가져오기').click();
   record=await draft(record=>record.entries.length===3);
   assert.deepEqual(record.entries.map(entry=>entry.title),['직접 만든 곡','첫 파일','다음 파일']);
   assert.equal(record.pages.length,3);
@@ -476,6 +478,7 @@ try {
 
   await outline(win,'곡 순서');
   await (await nativeDrag('#add-song',.5,first,multi))();
+  await button('가져오기').click();
   const standaloneWithSongs=await draft(next=>next.id===standalone.id&&next.entries.length===2);
   assert.deepEqual(standaloneWithSongs.entries.map(entry=>entry.title),['첫 파일','세 장']);
   assert.deepEqual(standaloneWithSongs.pages.slice(0,4),standalone.pages);

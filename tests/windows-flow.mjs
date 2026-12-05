@@ -292,7 +292,8 @@ try {
   await win.getByLabel('악보집 이름',{exact:true}).fill('다음 예배');
   await btn('악보집 저장').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('악보집 저장됨'));
   await command(win,'도구','조옮김 계산기');await win.getByLabel('코드 진행').fill('C G/B Am F');
-  assert.equal(await win.getByLabel('계산 결과').inputValue(),'D A/C♯ Bm G');await btn('닫기').click();
+  assert.equal(await win.getByLabel('계산 결과').inputValue(),'D A/C♯ Bm G');
+  await win.getByRole('dialog',{name:'조옮김 계산기',exact:true}).getByRole('button',{name:'닫기',exact:true}).click();
   await command(win,'파일','백업 및 복원');await btn('전체 라이브러리 백업').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('백업 및 무결성'));
   catalogAtBackup=await win.evaluate(()=>window.folio.list());
   foldersAtBackup=await win.evaluate(()=>window.folio.listFolders());

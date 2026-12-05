@@ -296,27 +296,29 @@ export function handleCursor(handle,angle=0) {
   return handleCursors[((steps%4)+4)%4];
 }
 
+// 끌지 않고 클릭만 하면 기본 크기의 기호를 클릭점 가운데에 놓고, 끌면 시작점부터 그린다.
 export function stampPoints(kind,from,to) {
-  const start=[from.x,from.y];
   const dx=to.x-from.x;
   const dy=to.y-from.y;
   const distance=Math.hypot(dx,dy);
+  const clicked=Math.abs(dx)<4 && Math.abs(dy)<4;
   if (kind==='cross') {
     const width=Math.abs(dx)<4?14:dx;
     const height=Math.abs(dy)<4?14:dy;
-    const end=[from.x+width,from.y+height];
-    return [start,end,[from.x+width/2,from.y+height/2],[from.x+width,from.y],[from.x,from.y+height]];
+    const x=clicked?from.x-7:from.x,y=clicked?from.y-7:from.y;
+    return [[x,y],[x+width,y+height],[x+width/2,y+height/2],[x+width,y],[x,y+height]];
   }
   if (kind==='slash') {
     const w=Math.abs(dx)<4?12:Math.abs(dx);
     const h=Math.abs(dy)<4?18:Math.abs(dy);
-    const x=Math.min(from.x,to.x);
-    const y=Math.min(from.y,to.y);
+    const x=clicked?from.x-6:Math.min(from.x,to.x);
+    const y=clicked?from.y-9:Math.min(from.y,to.y);
     return [[x,y+h],[x+w,y]];
   }
-  const end=distance<4?[from.x+27,from.y]:[to.x,to.y];
-  const angle=Math.atan2(end[1]-from.y,end[0]-from.x);
-  const length=Math.min(11,Math.hypot(end[0]-from.x,end[1]-from.y)*0.42);
+  const start=distance<4?[from.x-13.5,from.y]:[from.x,from.y];
+  const end=distance<4?[from.x+13.5,from.y]:[to.x,to.y];
+  const angle=Math.atan2(end[1]-start[1],end[0]-start[0]);
+  const length=Math.min(11,Math.hypot(end[0]-start[0],end[1]-start[1])*0.42);
   const tip=turn=>[end[0]-length*Math.cos(angle+turn),end[1]-length*Math.sin(angle+turn)];
   return [start,end,tip(-Math.PI/6),end,tip(Math.PI/6)];
 }
@@ -401,6 +403,14 @@ export function limitResize(original,parent,apply,from,to,measureText,children=[
     else ({point,best}=search(point,end,best));
   }
   return best;
+}
+
+// 클릭으로 만드는 마킹의 원점(x,y)이다. 텍스트는 I자 커서처럼 첫 줄(줄 높이 1.25배)의 세로 가운데를,
+// 파트 도장은 도장 가운데를 클릭점에 맞춘다. size는 페이지 기준 글자 크기, textWidth는 도장 글자 폭이다.
+export function placementOrigin(kind,point,size,textWidth=0) {
+  if (kind==='text') return {x:point.x,y:point.y-size*0.625};
+  if (kind==='part') return {x:point.x-Math.max(size*1.5,textWidth+size*0.6)/2,y:point.y-size*0.75};
+  return {...point};
 }
 
 // Shift 직선의 방향 단위(도). 수평·수직·45도에 더해 15도 간격으로 완만한 기울기도 그릴 수 있게 한다.

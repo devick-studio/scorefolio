@@ -1,9 +1,7 @@
-import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,applyBookHeader,pageHeaderSettings,setBookHeader,setPageHeader,setHeaderCustom,headerState,restoreHeaderState} from '../domain/document.mjs';
+import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,combinedSourcePages,sortFilesByName,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,applyBookHeader,pageHeaderSettings,setBookHeader,setPageHeader,setHeaderCustom,headerState,restoreHeaderState} from '../domain/document.mjs';
 import {documentAssets} from '../domain/store-document.mjs';
 import {DEFAULT_HEADER_LAYOUT,alignHeaderLayout,bookPageLayout} from '../domain/geometry.mjs';
-import {isMinorKey,keyModeMismatch,transpose} from '../domain/chords.mjs';
-import {assetMime} from '../domain/asset-mime.mjs';
-import {inspectAsset,pageHeaderBox,pagePlacementArea,prepareHeaderFont,renderPage} from './scene.mjs';
+import {pageHeaderBox,pagePlacementArea,prepareHeaderFont,renderPage} from './scene.mjs';
 import {alignCommands,mountEditor} from './editor.mjs';
 import {editorIcon} from './editor-icons.mjs';
 import {enableArrowInput} from './arrow-input.mjs';
@@ -11,6 +9,8 @@ import {PageSequence} from '../domain/page-sequence.mjs';
 import {mountPageList} from './page-list.mjs';
 import {mountEntryList} from './entry-list.mjs';
 import {headerStyleFields} from './header-styles.mjs';
+import {chooseImportGrouping,readImportFile} from './import-files.mjs';
+import {openChordPanel} from './chord-panel.mjs';
 import {createSongbooks} from './songbooks.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
 import {arrangementsFor,createLibrary,versionName} from './library.mjs';
@@ -546,15 +546,22 @@ async function importFiles(files,target){
   status('악보를 가져오는 중…');
   const prepared=[];
   for(const file of files){
-    const bytes=new Uint8Array(typeof file.arrayBuffer==='function'?await file.arrayBuffer():file.bytes);
-    const mime=assetMime(bytes);
-    if(!mime)throw new Error('PDF, PNG 또는 JPEG 파일을 선택하세요.');
-    const sizes=await inspectAsset(bytes,mime);
-    if(!sizes.length || sizes.some(({width,height})=>![width,height].every(size=>Number.isFinite(size)&&size>0)))
-      throw new Error('파일에 읽을 수 있는 페이지가 없습니다.');
-    const title=target.song?.title||file.name?.replace(/\.[^.]+$/,'')||'클립보드 악보';
+    const {name,bytes,mime,sizes}=await readImportFile(file);
+    const title=target.song?.title||name?.replace(/\.[^.]+$/,'')||'클립보드 악보';
     const entry=target.mode==='song'||toLibrary?createEntry(title,'',target.songId??target.song?.id):null;
-    prepared.push({bytes,mime,sizes,entry,token:entry?.versionId??crypto.randomUUID()});
+    prepared.push({name,bytes,mime,sizes,entry,token:entry?.versionId??crypto.randomUUID()});
+  }
+  // 새 곡을 만드는 가져오기에서 파일이 여럿이면 파일마다 새 곡으로 할지 한 곡으로 합칠지 묻는다.
+  let combine=false;
+  if(prepared.length>1&&(target.mode==='song'||toLibrary)){
+    const choice=await chooseImportGrouping(prepared.map(file=>({name:file.name,pages:file.sizes.length})),{fixedTitle:target.song?.title});
+    if(!choice){status('가져오기를 취소했습니다.');return;}
+    if(choice.combine){
+      combine=true;
+      prepared.splice(0,prepared.length,...sortFilesByName(prepared));
+      prepared[0].entry.title=choice.title;
+      for(const file of prepared.slice(1))file.entry=null;
+    }
   }
   checkDestination(target);
   const pending=new Set();
@@ -567,14 +574,16 @@ async function importFiles(files,target){
     for(const file of prepared){
       if(!file.entry)continue;
       file.entry.assetId=file.assetId;
-      file.pages=sourcePages(file.entry,file.sizes);
+      file.pages=combine?combinedSourcePages(file.entry,prepared):sourcePages(file.entry,file.sizes);
     }
+    const songs=prepared.filter(file=>file.entry);
     const reused=prepared.some(file=>file.duplicate)?' 이미 등록한 파일의 원본을 재사용했습니다.':'';
     if(toLibrary){
-      const imported={id:crypto.randomUUID(),entries:prepared.map(file=>file.entry),pages:prepared.flatMap(file=>file.pages)};
+      const imported={id:crypto.randomUUID(),entries:songs.map(file=>file.entry),pages:songs.flatMap(file=>file.pages)};
       const saved=await api.importLibrary(imported,target.songId);
-      pending.clear();
-      const message='라이브러리에 악보 '+prepared.length+'개를 가져왔습니다.';
+      // 곡의 기준 원본 보류는 저장에서 소비된다. 합친 나머지 원본의 보류는 버전이 참조하므로 아래에서 해제해도 남는다.
+      for(const file of songs)pending.delete(file.token);
+      const message='라이브러리에 악보 '+songs.length+'개를 가져왔습니다.'+(combine?' 파일 '+prepared.length+'개를 한 곡으로 합쳤습니다.':'');
       try{await refresh({importedLibrary:saved});}
       catch(error){status(message+' 목록 새로 고침 실패 · '+error.message,true);return;}
       status(message+reused);
@@ -606,18 +615,23 @@ async function importFiles(files,target){
       changed();
       message='페이지 목록에 '+pages.length+'페이지를 추가했습니다.';
     }else{
-      for(const {entry,pages} of prepared){
+      for(const {entry,pages} of songs){
         pages.forEach(admitPage);
         doc.entries.push(entry);doc.pages.push(...pages);
         entryId=entry.id;pageId=pages[0].id;
       }
+      // 합친 곡의 나머지 원본은 페이지 목록 삽입처럼 열린 문서가 보관한다.
+      for(const {assetId,token,entry} of prepared){
+        if(entry||assetId===songs[0].assetId||heldPageAssets.has(assetId))continue;
+        heldPageAssets.set(assetId,token);pending.delete(token);
+      }
       changed();
-      message='악보를 추가했습니다. 파일마다 새 곡으로 담았습니다.';
+      message=combine?'악보를 추가했습니다. 파일 '+prepared.length+'개를 한 곡으로 담았습니다.':'악보를 추가했습니다. 파일마다 새 곡으로 담았습니다.';
     }
     drawOutline();drawPage();
     if(target.mode==='pages')pageList.focus();
-    // 새 곡의 보류 토큰은 초안/악보집의 원자적 저장에서 소비한다.
-    if(target.mode==='song')pending.clear();
+    // 새 곡의 보류 토큰은 초안/악보집의 원자적 저장에서 소비한다. 합친 나머지 중 원본이 같은 파일의 토큰은 아래에서 해제한다.
+    if(target.mode==='song')for(const file of songs)pending.delete(file.token);
     const revision=session.generation;
     await session.flushPending();
     if(revision!==session.generation||session.failedDraftRevision===revision)return;
@@ -1091,29 +1105,7 @@ const closeGuards=[];
 const library=createLibrary({api,refresh,catalog:()=>catalog,getBookName:()=>doc?serviceDisplayName(doc):'',addVersion,closeGuards,
   importSong:song=>withLibraryOperation(()=>pickFiles(song,'library')),exportPages,
   history:showBooks});
-function chords(){
-  const box=dialog('조옮김 계산기'),from=field('시작 키','C'),to=field('목표 키','D'),input=field('코드 진행','',{multi:true}),output=field('계산 결과','',{multi:true});
-  input.control.placeholder='C  G/B  Am  F';output.control.readOnly=true;
-  // 경고와 오류는 입력 아래 같은 상자에 보인다. 오류로 결과를 믿을 수 없으면 결과를 비우고 복사를 막는다.
-  const message=el('p',null,'dialog-message');message.setAttribute('aria-live','polite');
-  const copy=button('결과 복사',async()=>{if(output.control.value){await navigator.clipboard.writeText(output.control.value);status('코드 진행을 복사했습니다.');}});
-  const mode=key=>isMinorKey(key)?'단조':'장조';
-  const show=()=>{
-    const start=from.control.value.trim(),end=to.control.value.trim();
-    let result='',notice='';
-    try{
-      // 코드를 입력하기 전에도 두 키만으로 장·단조 불일치를 알린다. 계산과 복사는 코드가 있을 때만 채운다.
-      // 장·단조가 다르면 계산은 하되, 시작 키와 같은 종류의 목표 키를 예로 든다.
-      if(keyModeMismatch(start,end))notice='시작 키는 '+mode(start)+', 목표 키는 '+mode(end)+'입니다. 같은 종류의 키를 고르세요. 예: '+
-        start+' → '+end.replace(/m$/,'')+(isMinorKey(start)?'m':'');
-      if(input.control.value.trim())result=transpose(input.control.value,start,end);
-    }catch(e){result='';notice=e.message;}
-    output.control.value=result;copy.disabled=!result;message.textContent=notice;
-  };
-  for(const f of [from,to,input])f.control.oninput=show;
-  show();
-  box.append(row(from.wrap,to.wrap),input.wrap,message,output.wrap,copy,el('p','계산 결과는 코드에만 적용됩니다. 오선의 음표와 조표는 원본을 유지합니다.','muted'));input.control.focus();
-}
+function chords(){openChordPanel({status});}
 function settings(){
   const box=dialog('백업 및 복원'),loc=el('p',null,'muted'),feedback=dialogError();
   api.location().then(p=>loc.textContent=p);
