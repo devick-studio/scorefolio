@@ -308,7 +308,18 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (!selected() && mode==='crop') mode='select';
   }
   function owner(item) { return item?.kind==='score'?item:itemById(item?.parentId); }
-  function hit(target) { return itemById(target?.closest?.('[data-id]')?.dataset.id); }
+  // 상자 텍스트의 투명 판정 영역은 어디까지나 대비책이라, 그 아래에 다른 객체가 그려져 있으면 그 객체를 우선한다.
+  function hit(target,event) {
+    const id=target?.closest?.('[data-id]')?.dataset.id;
+    if (event && target.dataset?.hitArea!==undefined) {
+      const under=document.elementsFromPoint(event.clientX,event.clientY).find(node=>{
+        const owner=art.contains(node) && node.dataset?.hitArea===undefined && node.closest('[data-id]');
+        return owner && owner.dataset.id!==id;
+      });
+      if (under) return itemById(under.closest('[data-id]').dataset.id);
+    }
+    return itemById(id);
+  }
   // 악보를 포함하지 않은 선택만 마킹 속성 편집 대상으로 본다.
   function modelMarks() {
     const items=mode==='select'?[...selectedIds].map(itemById).filter(Boolean):[];
@@ -1288,7 +1299,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (typing) {
       finishText();
       // 입력을 확정한 뒤 클릭한 다른 객체가 있으면 그 객체를 선택한다.
-      const other=hit(event.target);
+      const other=hit(event.target,event);
       if (other) {
         mode='select';
         paper.dataset.mode=mode;
@@ -1300,7 +1311,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       return;
     }
     const p=getPoint(event);
-    const item=hit(event.target);
+    const item=hit(event.target,event);
     const handle=event.target.dataset.handle;
     let inside;
     viewport.focus({preventScroll:true});
@@ -1322,7 +1333,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         drag={type,item:obj,handle,from:p,offset:{x:exact.x-p.x,y:exact.y-p.y},layout:obj.kind==='text'?textLayout(obj):undefined};
       } else if ((!item || (item.kind==='score' && !selectedIds.has(item.id))) && (inside=insideSelected(p))) {
         // 선택한 마킹의 윤곽 안이지만 글자·도형이 아닌 곳은 대상이 작업대나 뒤의 악보라, 그대로 두면 범위 선택이 된다. 선택을 옮긴다.
-        drag={type:'move',item:inside,from:p,clientX:event.clientX,clientY:event.clientY};
+        // 끌지 않고 떼면 범위 선택의 클릭처럼 포인터 아래 악보를 고르거나 선택을 푼다.
+        drag={type:'move',item:inside,from:p,clientX:event.clientX,clientY:event.clientY,click:item??null};
       } else if (!item || (item.kind==='score' && !selectedIds.has(item.id))) {
         // 선택되지 않은 악보는 클릭해 선택한 뒤 끌어야 옮겨지고, 바로 끌면 범위 선택이 된다.
         drag={type:'marquee',from:p,click:item,base:new Set()};
@@ -1485,7 +1497,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
           selectedIds.delete(marquee.toggle.id);
           syncControls();
           redrawOverlay();
-        } else if (event && mode==='text') startText(from,item);
+        } else if (event && Object.hasOwn(marquee,'click')) select(marquee.click);
+        else if (event && mode==='text') startText(from,item);
         else if (event && selectedIds.size>1) select(item);
         return;
       }
@@ -1724,6 +1737,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
 
   function closeContext(restoreFocus=false) {
     if (contextMenu.hidden) return;
+    // 메뉴 안에 있던 초점은 숨기면 body로 떨어지므로, 어떤 경로로 닫아도 캔버스로 돌려준다.
+    restoreFocus ||= contextMenu.contains(document.activeElement);
     contextMenu.hidden=true;
     if (restoreFocus) viewport.focus({preventScroll:true});
   }
@@ -1745,7 +1760,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     event.preventDefault();
     if (!contextAvailable() || !paper.contains(event.target)) return;
     const point=getPoint(event);
-    const item=hit(event.target) ?? insideSelected(point);
+    const item=hit(event.target,event) ?? insideSelected(point);
     if (!item) return;
     if (!selectedIds.has(item.id)) select(item);
     openContext(event.clientX,event.clientY);
@@ -1770,10 +1785,13 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       closeContext(true);
     }
   });
-  document.addEventListener('pointerdown',event=>{
+  // 편집기를 닫을 때 destroy()가 함께 떼도록 이름을 둔다.
+  const dismissContext=event=>{
     if (!contextMenu.hidden && !contextMenu.contains(event.target)) closeContext();
-  },true);
-  window.addEventListener('blur',()=>closeContext());
+  };
+  const closeContextOnBlur=()=>closeContext();
+  document.addEventListener('pointerdown',dismissContext,true);
+  window.addEventListener('blur',closeContextOnBlur);
   viewport.addEventListener('scroll',()=>closeContext());
   actions.restore.addEventListener('click',()=>{if (selected()?.kind==='score') updateItem(restoreScore(selected(),page.defaultHeaderBottom,pageLayout.height),'악보 배치를 복원했습니다.');});
   actions.rotateLeft.addEventListener('click',()=>rotate((selected()?.angle ?? 0)-90));
@@ -1887,7 +1905,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         return;
       }
       // 송폼·키 영역 안에 놓인 마킹은 기존처럼 그 마킹을 고친다.
-      const under=hit(document.elementFromPoint(event.clientX,event.clientY));
+      const under=hit(document.elementFromPoint(event.clientX,event.clientY),event);
       if (inside && (!under || under.kind==='score')) {
         onHeaderEdit();
         return;
@@ -1895,7 +1913,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     }
     if (!page || drag || typing || mode!=='select' || spaceHeld || event.ctrlKey || event.shiftKey) return;
     // 포인터 캡처를 사용하므로 더블클릭의 이벤트 타깃 대신 화면 아래 객체를 찾는다.
-    const item=hit(document.elementFromPoint(event.clientX,event.clientY));
+    const item=hit(document.elementFromPoint(event.clientX,event.clientY),event);
     if (item?.kind==='part') {
       select(item);
       revealOptions?.();
@@ -2112,6 +2130,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     document.removeEventListener('pointerdown',dismissSymbols,true);
     document.removeEventListener('keydown',dismissTooltip,true);
     window.removeEventListener('blur',windowBlur);
+    document.removeEventListener('pointerdown',dismissContext,true);
+    window.removeEventListener('blur',closeContextOnBlur);
     window.removeEventListener('keyup',releasePanKey);
     window.removeEventListener('keyup',endNudge);
     window.removeEventListener('keydown',trackShift);

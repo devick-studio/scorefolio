@@ -335,7 +335,7 @@ async function paintItem(item, getAsset, screenScale, hitArea) {
     if (!hasTextBox(item) && !hit) return node;
     // 상자는 글자 아래에 그리고 마킹 불투명도를 함께 적용한다.
     const group = element('g');
-    if (hit) group.append(element('rect', { x: box.x, y: box.y, width: box.width, height: box.height, fill: 'transparent' }));
+    if (hit) group.append(element('rect', { x: box.x, y: box.y, width: box.width, height: box.height, fill: 'transparent', 'data-hit-area': '' }));
     if (hasTextBox(item)) group.append(element('rect', {
       x: box.x, y: box.y, width: box.width, height: box.height, opacity,
       fill: item.boxFill ?? 'none', stroke: item.boxStroke ?? 'none', 'stroke-width': TEXT_BOX_BORDER

@@ -2892,6 +2892,94 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await field.press('Escape');
     });
 
+    await t.test('편집기를 닫으면 우클릭 메뉴의 문서·창 리스너도 사라진다',async()=>{
+      const items=[initial.items[0],{id:'low',kind:'text',text:'아래',x:150,y:620,size:16,parentId:null}];
+      await show({id:'listener-leak',form:'',key:'',items});
+      await canvas.locator('[data-id="low"] text').click({button:'right'});
+      await win.getByRole('menu',{name:'순서',exact:true}).waitFor();
+      const leaked=await win.evaluate(()=>{
+        const menu=document.querySelector('.score-editor__context-menu');
+        editor.destroy();
+        document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+        window.dispatchEvent(new Event('blur'));
+        const closed=menu.hidden;
+        window.editor=mountTestEditor();
+        return closed;
+      });
+      assert.equal(leaked,false,'닫힌 편집기의 메뉴를 포인터·창 이벤트가 건드리지 않는다');
+    });
+
+    await t.test('창 초점 이탈로 우클릭 메뉴가 닫히면 초점이 캔버스로 돌아온다',async()=>{
+      const items=[initial.items[0],{id:'low',kind:'text',text:'아래',x:150,y:620,size:16,parentId:null}];
+      await show({id:'menu-blur',form:'',key:'',items});
+      const menu=win.getByRole('menu',{name:'순서',exact:true});
+      await canvas.locator('[data-id="low"] text').click({button:'right'});
+      await menu.waitFor();
+      await win.evaluate(()=>window.dispatchEvent(new Event('blur')));
+      assert.equal(await menu.isVisible(),false);
+      assert.equal(await win.evaluate(()=>document.activeElement.getAttribute('aria-label')),'악보 편집 캔버스');
+    });
+
+    await t.test('선택한 마킹의 윤곽 안을 끌지 않고 누르면 아래 악보를 고르거나, 아무것도 없으면 선택을 푼다',async()=>{
+      const pen={id:'wide',kind:'pen',parentId:null,size:40,points:[[150,400],[420,620]]};
+      await show({id:'inside-click',form:'',key:'',items:[initial.items[0],pen]});
+      const outline=win.locator('.score-editor__overlay .score-editor__outline');
+      await click(285,510);
+      assert.equal(await outline.count(),1,'펜 획을 눌러 선택한다');
+      assert.ok((await outline.boundingBox()).width<300,'펜 윤곽이다');
+      await click(200,600);
+      assert.equal(await outline.count(),0,'윤곽 안이지만 아무것도 없는 곳을 눌러 떼면 선택이 풀린다');
+      await click(285,510);
+      await click(400,430);
+      const [mark,sheet]=await Promise.all([outline.boundingBox(),canvas.locator('[data-id="sample"]').boundingBox()]);
+      assert.equal(await outline.count(),1);
+      assert.ok(Math.abs(mark.width-sheet.width)<10 && Math.abs(mark.height-sheet.height)<10,'윤곽 안에서 눌러 아래 악보를 선택한다: '+JSON.stringify({mark,sheet}));
+      await click(285,510);
+      await drag(400,430,420,470);
+      const moved=(await current()).items.find(item=>item.id==='wide');
+      assert.ok(moved.points[0][1]>400+10,'끌면 선택한 펜이 움직인다: '+JSON.stringify(moved));
+    });
+
+    await t.test('상자 텍스트의 투명 판정 영역은 아래 마킹을 가리지 않고 지우개에는 걸리지 않는다',async()=>{
+      const items=[initial.items[0],
+        {id:'hl',kind:'highlight',parentId:null,size:20,points:[[160,670],[330,670]]},
+        {id:'tb',kind:'text',text:'가',x:150,y:620,size:20,width:200,height:100,parentId:null}];
+      await show({id:'hit-priority',form:'',key:'',items});
+      const ids=async()=>(await current()).items.map(item=>item.id).join();
+      await click(250,670);
+      await win.keyboard.press('Delete');
+      assert.equal(await ids(),'sample,tb','틀 안에서 보이는 형광펜을 누르면 형광펜이 선택된다');
+      await win.keyboard.press('Control+z');
+      await click(300,710);
+      await win.keyboard.press('Delete');
+      assert.equal(await ids(),'sample,hl','아래에 아무것도 없는 틀 안 빈 곳은 텍스트를 선택한다');
+      await win.keyboard.press('Control+z');
+      await button('지우개').click();
+      await click(250,670);
+      assert.equal(await ids(),'sample,tb','지우개는 형광펜만 지운다');
+      await click(300,710);
+      assert.equal(await ids(),'sample,tb','지우개는 투명 틀 안 빈 곳의 텍스트를 지우지 않는다');
+      await win.keyboard.press('Control+z');
+      await button('선택').click();
+    });
+
+    await t.test('내장 속성 막대는 텍스트를 골라도 두 줄이 모두 스크롤 없이 보인다',async()=>{
+      await show({id:'bar-fit',form:'',key:'',items:[initial.items[0],{id:'tx',kind:'text',text:'가',x:150,y:620,size:20,width:200,height:60,parentId:null}]});
+      await canvas.locator('[data-id="tx"] text').click();
+      const fit=()=>win.evaluate(()=>{
+        const bar=document.querySelector('.score-editor__bar--options');
+        const bottom=Math.max(...[...bar.querySelectorAll('[data-row]')].map(row=>row.getBoundingClientRect().bottom));
+        return {scroll:bar.scrollHeight,client:bar.clientHeight,overflow:bottom-bar.getBoundingClientRect().bottom};
+      });
+      try {
+        for (const [width,height] of [[1024,800],[1024,690]]) {
+          await setWindow(width,height);
+          const size=await fit();
+          assert.ok(size.scroll<=size.client && size.overflow<=0,width+'x'+height+': '+JSON.stringify(size));
+        }
+      } finally { await setWindow(1000,940); }
+    });
+
     assert.deepEqual(errors,[]);
   } finally {
     await app?.close();
