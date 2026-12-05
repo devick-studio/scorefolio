@@ -358,3 +358,96 @@ export function editorHistory() {
     redo(items) {return replay(future,past,items,'redo');},
   };
 }
+
+// 보이는 모양의 페이지 좌표 경계다. 글꼴이 준비되지 않아 측정할 수 없으면 undefined다.
+export function itemBounds(item,parent,measureText) {
+  const bounds={left:Infinity,top:Infinity,right:-Infinity,bottom:-Infinity};
+  return extendMoveBounds(bounds,item,parent,measureText)?bounds:undefined;
+}
+
+// 끄는 끝점을 from에서 to로 옮기며 apply 결과가 내용 영역을 넘지 않는 가장 먼 지점에서 멈춘다.
+// 이동과 같이, 이미 넘친 변은 원래 넘친 만큼까지만 허용한다. 자유 조절은 막힌 뒤 남은 축을 따로 따라간다.
+export function limitResize(original,parent,apply,from,to,measureText) {
+  const before=itemBounds(original,parent,measureText);
+  const first=apply(to);
+  if (!before) return first;
+  const allowed={left:Math.min(0,before.left),top:Math.min(0,before.top),
+    right:Math.max(A4.width,before.right),bottom:Math.max(A4.height,before.bottom)};
+  const tolerance=1e-9;
+  function fits(item) {
+    const b=itemBounds(item,parent,measureText);
+    return !b || (b.left>=allowed.left-tolerance && b.top>=allowed.top-tolerance &&
+      b.right<=allowed.right+tolerance && b.bottom<=allowed.bottom+tolerance);
+  }
+  if (fits(first)) return first;
+  function search(start,end,best) {
+    let low=0,high=1,point=start;
+    for (let step=0;step<24;step++) {
+      const mid=(low+high)/2;
+      const candidate={x:start.x+(end.x-start.x)*mid,y:start.y+(end.y-start.y)*mid};
+      const result=apply(candidate);
+      if (fits(result)) {low=mid;point=candidate;best=result;}
+      else high=mid;
+    }
+    return {point,best};
+  }
+  let {point,best}=search(from,to,original);
+  for (const axis of ['x','y']) {
+    const end={...point,[axis]:to[axis]};
+    const extended=apply(end);
+    if (fits(extended)) ({point,best}={point:end,best:extended});
+    else ({point,best}=search(point,end,best));
+  }
+  return best;
+}
+
+const ALIGN_SPACE_ERROR='송폼·키 영역을 피해 놓을 공간보다 큽니다. 크기를 줄인 뒤 정렬하세요.';
+
+// 선택한 객체를 서로(selection) 또는 페이지의 사용 가능 영역(page)에 맞춘다.
+// 부모 악보가 함께 선택된 연결 마킹은 악보를 따라가므로 따로 옮기지 않는다.
+export function alignItems(items,ids,command,reference,area,measureText) {
+  const selection=new Set(ids);
+  const byId=new Map(items.map(item=>[item.id,item]));
+  const units=[];
+  for (const item of items) {
+    if (!selection.has(item.id) || selection.has(item.parentId)) continue;
+    const bounds=itemBounds(item,byId.get(item.parentId),measureText);
+    if (!bounds) return {error:'글꼴을 준비하는 중입니다. 잠시 후 다시 시도하세요.'};
+    units.push({item,bounds});
+  }
+  if (!units.length) return {items};
+  const group={left:Math.min(...units.map(u=>u.bounds.left)),top:Math.min(...units.map(u=>u.bounds.top)),
+    right:Math.max(...units.map(u=>u.bounds.right)),bottom:Math.max(...units.map(u=>u.bounds.bottom))};
+  const vertical=['top','vcenter','bottom'].includes(command);
+  const target=reference==='page'?{left:0,right:A4.width,top:area.top,bottom:area.bottom}:group;
+  if (reference==='page' && vertical && group.bottom-group.top>area.bottom-area.top) return {error:ALIGN_SPACE_ERROR};
+  function offset(b) {
+    if (command==='left') return {x:target.left-b.left,y:0};
+    if (command==='right') return {x:target.right-b.right,y:0};
+    if (command==='hcenter') return {x:(target.left+target.right-b.left-b.right)/2,y:0};
+    if (command==='top') return {x:0,y:target.top-b.top};
+    if (command==='bottom') return {x:0,y:target.bottom-b.bottom};
+    return {x:0,y:(target.top+target.bottom-b.top-b.bottom)/2};
+  }
+  const shared=reference==='page'?offset(group):undefined;
+  const moves=new Map(units.map(({item,bounds})=>[item.id,shared ?? offset(bounds)]));
+  return {items:items.map(item=>{
+    const move=moves.get(item.id);
+    return move && (move.x || move.y)?moveItem(item,byId.get(item.parentId),{x:0,y:0},move):item;
+  })};
+}
+
+// 범위 사각형 판정: 악보는 경계 전체가 들어올 때, 나머지 객체는 겹칠 때 고른다.
+export function marqueeSelection(items,rect,measureText) {
+  const byId=new Map(items.map(item=>[item.id,item]));
+  const hits=new Set();
+  for (const item of items) {
+    const b=itemBounds(item,byId.get(item.parentId),measureText);
+    if (!b) continue;
+    const hit=item.kind==='score'
+      ?b.left>=rect.left && b.right<=rect.right && b.top>=rect.top && b.bottom<=rect.bottom
+      :b.left<=rect.right && b.right>=rect.left && b.top<=rect.bottom && b.bottom>=rect.top;
+    if (hit) hits.add(item.id);
+  }
+  return hits;
+}

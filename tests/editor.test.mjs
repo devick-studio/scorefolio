@@ -477,3 +477,117 @@ test('악보 각도에 맞춰 45도 단위로 회전한 크기 조절 커서를 
   assert.equal(handleCursor('w',180),'ew');
   assert.equal(handleCursor('nw',0),'nwse');
 });
+
+const A4W=595.28,A4H=841.89;
+const plainScore=(id,props)=>({id,kind:'score',sourcePage:0,assetId:'a',nativeWidth:150,nativeHeight:200,
+  x:0,y:0,w:150,h:200,angle:0,crop:{x:0,y:0,w:150,h:200},...props});
+const stamp=(id,x,y,props)=>({id,kind:'part',parentId:null,x,y,text:'A',size:18,stampStyle:'outline',notation:'letters',...props});
+
+test('limitResize는 비율 유지 모서리 확대를 내용 영역 경계에서 멈춘다',async()=>{
+  const {limitResize,itemBounds}=await import('../domain/editor.mjs');
+  const piece=plainScore('s',{x:400,y:600});
+  const result=limitResize(piece,undefined,to=>resizeScore(piece,'se',to,true),{x:550,y:800},{x:700,y:900});
+  const box=itemBounds(result);
+  assert.ok(box.right<=A4W+1e-6 && box.bottom<=A4H+1e-6,JSON.stringify(box));
+  assert.ok(result.w>150);
+  assert.ok(Math.abs(result.w/result.h-150/200)<1e-6);
+});
+
+test('이미 넘친 악보는 넘친 방향으로만 막히고 다른 방향 조절은 허용한다',async()=>{
+  const {limitResize}=await import('../domain/editor.mjs');
+  const piece=plainScore('s',{x:500,y:100});
+  const result=limitResize(piece,undefined,to=>resizeScore(piece,'sw',to,false),{x:500,y:300},{x:400,y:400});
+  assert.ok(Math.abs(result.x+result.w-650)<1e-6);
+  assert.ok(Math.abs(result.x-400)<1e-6);
+});
+
+test('자유 조절은 넘친 축만 멈추고 다른 축은 끝까지 따른다',async()=>{
+  const {limitResize}=await import('../domain/editor.mjs');
+  const piece=plainScore('s',{x:400,y:100});
+  const result=limitResize(piece,undefined,to=>resizeScore(piece,'se',to,false),{x:550,y:300},{x:800,y:500});
+  assert.ok(Math.abs(result.x+result.w-A4W)<1e-3);
+  assert.ok(Math.abs(result.y+result.h-500)<1e-6);
+});
+
+test('회전한 악보도 실제 모서리로 판정한다',async()=>{
+  const {limitResize,itemBounds}=await import('../domain/editor.mjs');
+  const piece=plainScore('s',{x:350,y:300,angle:30});
+  const from=pagePoint(piece,{x:150,y:200});
+  const result=limitResize(piece,undefined,to=>resizeScore(piece,'se',to,true),from,{x:900,y:900});
+  assert.ok(itemBounds(result).right<=A4W+1e-6);
+  assert.ok(result.w>150);
+});
+
+test('limitResize는 가림 상자와 Shift 자르기 복원에도 쓰인다',async()=>{
+  const {limitResize,itemBounds}=await import('../domain/editor.mjs');
+  const mask={id:'m',kind:'mask',x:500,y:700,w:50,h:50};
+  const grown=limitResize(mask,undefined,to=>resizeMask(mask,undefined,'se',to),{x:550,y:750},{x:800,y:1000});
+  assert.ok(grown.x+grown.w<=A4W+1e-6 && grown.y+grown.h<=A4H+1e-6);
+  const cropped=plainScore('c',{nativeWidth:200,x:480,y:100,w:100,crop:{x:0,y:0,w:100,h:200}});
+  const restored=limitResize(cropped,undefined,to=>cropScoreHandle(cropped,'e',to),{x:580,y:200},{x:700,y:200});
+  const box=itemBounds(restored);
+  assert.ok(box.right<=A4W+1e-6 && box.right>580);
+});
+
+test('선택한 객체끼리 왼쪽 정렬은 가장 왼쪽 경계에, 가로 가운데 정렬은 전체 가운데에 맞춘다',async()=>{
+  const {alignItems,itemBounds}=await import('../domain/editor.mjs');
+  const stamps=[stamp('a',50,100),stamp('b',80,150),stamp('c',120,200,{text:'C'})];
+  const ids=new Set(['a','b','c']);
+  const left=alignItems(stamps,ids,'left','selection',{top:0,bottom:A4H},measureText).items;
+  const lefts=left.map(item=>itemBounds(item,undefined,measureText).left);
+  assert.ok(lefts.every(value=>Math.abs(value-lefts[0])<1e-9));
+  assert.ok(Math.abs(lefts[0]-itemBounds(stamps[0],undefined,measureText).left)<1e-9);
+  assert.deepEqual(left.map(item=>item.y),[100,150,200]);
+  const before=stamps.map(item=>itemBounds(item,undefined,measureText));
+  const middle=(Math.min(...before.map(b=>b.left))+Math.max(...before.map(b=>b.right)))/2;
+  const centered=alignItems(stamps,ids,'hcenter','selection',{top:0,bottom:A4H},measureText).items;
+  for(const item of centered){
+    const b=itemBounds(item,undefined,measureText);
+    assert.ok(Math.abs((b.left+b.right)/2-middle)<1e-9);
+  }
+});
+
+test('페이지 위쪽 정렬은 사용 가능 영역 위에 붙이고 묶음의 상대 위치를 유지한다',async()=>{
+  const {alignItems,itemBounds}=await import('../domain/editor.mjs');
+  const pieces=[plainScore('s1',{x:40,y:300,w:150,h:200}),plainScore('s2',{x:250,y:350,w:150,h:200})];
+  const result=alignItems(pieces,new Set(['s1','s2']),'top','page',{top:80,bottom:A4H},measureText).items;
+  assert.ok(Math.abs(Math.min(...result.map(item=>itemBounds(item).top))-80)<1e-9);
+  assert.ok(Math.abs((result[1].y-result[0].y)-50)<1e-9);
+  assert.deepEqual(result.map(item=>item.x),[40,250]);
+  const centered=alignItems(pieces,new Set(['s1','s2']),'hcenter','page',{top:80,bottom:A4H},measureText).items;
+  const boxes=centered.map(item=>itemBounds(item));
+  assert.ok(Math.abs((Math.min(...boxes.map(b=>b.left))+Math.max(...boxes.map(b=>b.right)))/2-A4W/2)<1e-9);
+});
+
+test('연결 도장은 부모가 선택되면 따라가고, 아니면 스스로 정렬한다',async()=>{
+  const {alignItems,itemBounds}=await import('../domain/editor.mjs');
+  const parent=plainScore('s',{nativeWidth:100,nativeHeight:100,x:200,y:200,w:100,h:100,crop:{x:0,y:0,w:100,h:100}});
+  const child=stamp('p',0,0,{parentId:'s',anchor:{x:30,y:20}});
+  const free=stamp('q',60,500);
+  const items=[parent,child,free];
+  const followed=alignItems(items,new Set(['s','p','q']),'left','selection',{top:0,bottom:A4H},measureText).items;
+  assert.deepEqual(followed[1],child);
+  const own=alignItems(items,new Set(['p','q']),'left','selection',{top:0,bottom:A4H},measureText).items;
+  assert.notDeepEqual(own[1].anchor,child.anchor);
+  assert.ok(Math.abs(itemBounds(own[1],parent,measureText).left-itemBounds(free,undefined,measureText).left)<1e-9);
+  assert.deepEqual(own[0],parent);
+});
+
+test('사용 가능 영역보다 큰 묶음은 세로 정렬을 거부하고 가로 정렬은 한다',async()=>{
+  const {alignItems}=await import('../domain/editor.mjs');
+  const pieces=[plainScore('s1',{x:40,y:100,h:300}),plainScore('s2',{x:40,y:450,h:300})];
+  const ids=new Set(['s1','s2']);
+  assert.deepEqual(alignItems(pieces,ids,'top','page',{top:200,bottom:A4H},measureText),
+    {error:'송폼·키 영역을 피해 놓을 공간보다 큽니다. 크기를 줄인 뒤 정렬하세요.'});
+  assert.ok(alignItems(pieces,ids,'left','page',{top:200,bottom:A4H},measureText).items);
+});
+
+test('범위 선택은 악보를 완전히 담을 때만, 도장은 겹치면 고른다',async()=>{
+  const {marqueeSelection}=await import('../domain/editor.mjs');
+  const inside=plainScore('in',{x:100,y:100,w:100,h:100});
+  const partial=plainScore('part',{x:250,y:100,w:100,h:100});
+  const touched=stamp('st',290,280);
+  const away=stamp('far',500,700);
+  const hits=marqueeSelection([inside,partial,touched,away],{left:90,top:90,right:300,bottom:290},measureText);
+  assert.deepEqual([...hits].sort(),['in','st']);
+});
