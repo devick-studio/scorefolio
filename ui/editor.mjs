@@ -1516,7 +1516,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (event.key!=='Enter' && event.key!=='Escape') return;
     event.preventDefault();
     if (event.key==='Escape') {
-      options.partText.value=currentStyle().text;
+      // 여러 도장은 글자가 모두 같을 때만 그 글자로, 다르면 '여러 값' 빈 칸으로 되돌린다.
+      const texts=new Set(modelMarks().map(mark=>mark.text));
+      options.partText.value=texts.size>1?'':currentStyle().text;
       draftPartText();
     }
     viewport.focus({preventScroll:true});

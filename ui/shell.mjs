@@ -1,4 +1,4 @@
-import {newService,defaultServiceTitle,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,combinedSourcePages,sortFilesByName,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,applyBookHeader,pageHeaderSettings,setBookHeader,setPageHeader,setHeaderCustom,headerState,restoreHeaderState} from '../domain/document.mjs';
+import {newService,defaultServiceTitle,titleHasDate,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,combinedSourcePages,sortFilesByName,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,applyBookHeader,pageHeaderSettings,setBookHeader,setPageHeader,setHeaderCustom,headerState,restoreHeaderState} from '../domain/document.mjs';
 import {documentAssets} from '../domain/store-document.mjs';
 import {DEFAULT_HEADER_LAYOUT,alignHeaderLayout,bookPageLayout} from '../domain/geometry.mjs';
 import {pageHeaderBox,pagePlacementArea,prepareHeaderFont,renderPage} from './scene.mjs';
@@ -228,7 +228,8 @@ function drawService(){
   };
   $('document-date').textContent=doc.date;
   const metaField=(key,label,options)=>field(label,doc[key],{...options,oninput:value=>{doc[key]=value;metadataChanged();}});
-  const name=metaField('title','악보집 이름');
+  // 칸을 비운 채 저장해도 이름이 비지 않게, 빈 입력은 기본 이름으로 저장하고 칸은 나갈 때 채운다.
+  const name=field('악보집 이름',doc.title,{oninput:value=>{doc.title=value.trim()?value:defaultServiceTitle(doc.date);metadataChanged();}});
   name.wrap.classList.add('service-name');
   name.control.setAttribute('aria-label','악보집 이름');
   name.control.required=true;
@@ -1057,7 +1058,7 @@ const releaseHolds=tokens=>Promise.all(tokens.map(token=>api.cancelImport(token)
 async function deleteBook(id){
   const book=catalog.services.find(item=>item.id===id);
   if(!book)return false;
-  const targetName=[book.title?.trim()&&book.date,book.time,serviceDisplayName(book)].filter(Boolean).join(' · ');
+  const targetName=[book.title?.trim()&&!titleHasDate(book)&&book.date,book.time,serviceDisplayName(book)].filter(Boolean).join(' · ');
   if(!await confirmDialog({title:'「'+targetName+'」 악보집을 삭제할까요?',confirm:'삭제',
     message:'곡 라이브러리의 악보는 보존됩니다. 삭제한 뒤 화면 아래쪽의 되돌리기 또는 편집 > 실행 취소(Ctrl+Z)로 복구할 수 있습니다.'}))return false;
   // 되돌리기는 저장본만 복구하므로 편집 중인 변경은 삭제 전에 저장 여부를 정한다.
@@ -1118,8 +1119,14 @@ const books=createSongbooks($('songbooks'),{
   },
   async renameBook(id,title){
     await session.flushPending();
-    const saved=await api.renameService(id,title);
-    if(doc?.id===id)doc.title=saved;
+    let saved;
+    try{saved=await api.renameService(id,title);}
+    catch(error){status(error.message,true);return;}
+    if(doc?.id===id){
+      doc.title=saved;
+      // 저장하지 않은 수정이 있으면 초안에도 새 이름을 남긴다.
+      if(session.dirty)changed();
+    }
     await refresh();
     status('악보집 이름을 바꿨습니다.');
   },

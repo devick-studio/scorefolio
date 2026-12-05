@@ -26,14 +26,17 @@ export function serviceDisplayName(doc) {
 export function servicePdfName(doc) {
   if(!doc.title?.trim())return serviceDisplayName(doc);
   // 기본 이름처럼 이미 날짜로 시작하는 이름에는 날짜를 다시 붙이지 않는다.
-  return doc.date&&!doc.title.startsWith(doc.date)?doc.date+' '+doc.title:doc.title;
+  return doc.date&&!titleHasDate(doc)?doc.date+' '+doc.title:doc.title;
+}
+export function titleHasDate(doc) {
+  return Boolean(doc.date)&&(doc.title===doc.date||doc.title?.startsWith(doc.date+' '));
 }
 export function emptyPage() { return {id:uid(),form:'',key:'',items:[]}; }
 export function createCover(doc) {
   const page={...emptyPage(),kind:'cover'};
   const title=doc.title?.trim() || '악보집';
   page.items.push({id:uid(),kind:'text',x:48,y:230,size:30,font:'나눔고딕 굵게',color:'#29364b',text:title});
-  if(doc.date)page.items.push({id:uid(),kind:'text',x:50,y:302,size:16,color:'#56647a',text:doc.date});
+  if(doc.date&&!titleHasDate(doc))page.items.push({id:uid(),kind:'text',x:50,y:302,size:16,color:'#56647a',text:doc.date});
   return page;
 }
 export function createEntry(title,assetId,songId=uid()) {

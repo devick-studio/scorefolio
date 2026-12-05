@@ -96,6 +96,9 @@
 }
 .book-results[data-view=list] .book-open:hover { background: var(--hover); }
 .book-rename { min-width: 0; margin: 6px 8px; }
+.book-results[data-view=covers] .book-rename {
+  position: absolute; top: 0; left: 0; z-index: 1; box-sizing: border-box; width: 100%; margin: calc(141.43% + 3px) 0 0;
+}
 .book-results[data-view=list] .book-context { display: contents; }
 .book-results[data-view=list] .book-context-separator { display: none; }
 .book-results[data-view=covers] {

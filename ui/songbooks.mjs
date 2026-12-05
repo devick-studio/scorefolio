@@ -263,13 +263,15 @@ export function createSongbooks(host,{catalog,openBook,editClassification,duplic
     const open=item.querySelector('.book-open'),name=serviceDisplayName(doc);
     const input=el('input',null,'book-rename');
     input.type='text';input.value=name;input.setAttribute('aria-label','악보집 이름');
-    open.hidden=true;item.prepend(input);
+    // 표지 보기는 표지를 남겨 카드 모양을 유지하고 제목 줄 위에 입력 칸을 겹친다.
+    if(view==='covers'){open.inert=true;item.append(input);}
+    else{open.hidden=true;item.prepend(input);}
     let done=false;
     const finish=async(apply,refocus)=>{
       if(done)return;
       done=true;
       const title=input.value.trim();
-      input.remove();open.hidden=false;
+      input.remove();open.hidden=false;open.inert=false;
       if(apply&&title&&title!==name) {
         await renameBook(doc.id,title);
         if(refocus)focusMovedBook(doc.id,'.book-open');

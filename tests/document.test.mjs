@@ -96,6 +96,10 @@ test('새 악보집은 날짜와 악보집을 이름으로 미리 채우고, 날
   assert.equal(servicePdfName(doc),'2024-12-01 악보집');
   doc.title='2024-12-01 주일 2부';
   assert.equal(servicePdfName(doc),'2024-12-01 주일 2부');
+  doc.title='2024-12-011부';
+  assert.equal(servicePdfName(doc),'2024-12-01 2024-12-011부','날짜 뒤에 공백이 있을 때만 날짜로 시작한다고 본다');
+  doc.title=defaultServiceTitle(doc.date);
+  assert.deepEqual(createCover(doc).items.map(item=>item.text),['2024-12-01 악보집'],'이름에 날짜가 있으면 표지에 날짜를 다시 쓰지 않는다');
   const copy=duplicateService({...doc,title:defaultServiceTitle(doc.date)});
   assert.equal(copy.title,defaultServiceTitle(today()),'기본 이름의 복제는 새 날짜의 기본 이름을 쓴다');
 });

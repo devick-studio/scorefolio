@@ -289,6 +289,17 @@ try {
   });
   assert.ok(moreWithin,'더보기 버튼은 해당 악보집의 표지와 제목 영역 안에 표시한다.');
   await win.screenshot({path:join(output,'qa-songbooks-covers.png')});
+  // 표지 보기에서도 표지를 남긴 채 그 아래에서 이름을 고친다.
+  await open(updated).press('F2');
+  const coverRename=await rename().evaluate(input=>{
+    const item=input.closest('.book-item'),cover=item.querySelector('.book-page-thumb').getBoundingClientRect(),box=input.getBoundingClientRect();
+    const title=item.querySelector('.book-title').getBoundingClientRect(),card=item.getBoundingClientRect();
+    return {below:box.top>=cover.bottom,inside:box.left>=card.left-1&&box.right<=card.right+1&&box.bottom<=card.bottom,overTitle:box.top<=title.top&&box.bottom>=title.bottom};
+  });
+  assert.deepEqual(coverRename,{below:true,inside:true,overTitle:true});
+  await win.screenshot({path:join(output,'qa-songbooks-cover-rename.png')});
+  await rename().press('Escape');
+  await open(updated).waitFor();
   await button(updated+' 더보기').press('Enter');
   await win.getByRole('dialog',{name:'악보집 작업',exact:true}).waitFor();
   await win.keyboard.press('Escape');
