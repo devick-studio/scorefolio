@@ -5,6 +5,9 @@ import {
   HEADER_FONT,
   headerStyle,
   headerBottom,
+  headerBand,
+  headerBox,
+  usableArea,
   itemCrop,
   itemMatrix,
   pageLabels,
@@ -129,6 +132,15 @@ export function measureMarkText(item, text) {
 
 export function pageHeaderBottom(page) {
   return headerBottom(pageLabels(page, headerMeasure));
+}
+
+export function pageHeaderBox(page) {
+  return headerBox(page, pageLabels(page, headerMeasure));
+}
+
+// 송폼·키 띠를 피한 기본 배치·정렬 영역이다.
+export function pagePlacementArea(page) {
+  return usableArea(headerBand(page, pageLabels(page, headerMeasure)));
 }
 
 // 상한을 적용한 래스터 배율. 상한에 걸린 요청은 같은 캐시 항목을 공유한다.

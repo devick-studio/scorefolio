@@ -1,9 +1,9 @@
-import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
+import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,applyBookHeader} from '../domain/document.mjs';
 import {documentAssets} from '../domain/store-document.mjs';
 import {bookPageLayout} from '../domain/geometry.mjs';
 import {isMinorKey,keyModeMismatch,transpose} from '../domain/chords.mjs';
 import {assetMime} from '../domain/asset-mime.mjs';
-import {inspectAsset,pageHeaderBottom,prepareHeaderFont,renderPage} from './scene.mjs';
+import {inspectAsset,pagePlacementArea,prepareHeaderFont,renderPage} from './scene.mjs';
 import {mountEditor} from './editor.mjs';
 import {enableArrowInput} from './arrow-input.mjs';
 import {PageSequence} from '../domain/page-sequence.mjs';
@@ -300,6 +300,10 @@ function refreshPageIdentity(){
   identity.replaceChildren(el('small',scopeName,'muted'));
   if(related.length)identity.append(el('small',(owner?'함께 수록된 곡':'수록된 곡')+' · '+related.map(entry=>entry.title).join(', '),'muted'));
 }
+// 악보집에 들어오는 페이지에 송폼·키 공통값을 적용하고 기본 배치 악보를 다시 맞춘다.
+function admitPage(page){
+  if(applyBookHeader(doc,page))fitDefaultScoreBelowHeader(page,pagePlacementArea(page));
+}
 function drawPage(){
   editor.setContentScale(bookPageLayout(doc.marginMm).scale);
   const p=currentPage(),bar=$('page-fields');bar.replaceChildren();
@@ -314,7 +318,7 @@ function drawPage(){
   if(p){
     function updateHeader(page,key,value){
       page[key]=value;
-      fitDefaultScoreBelowHeader(page,pageHeaderBottom(page));
+      fitDefaultScoreBelowHeader(page,pagePlacementArea(page));
     }
     function editHeader(key,value){
       editor.flush();updateHeader(currentPage(),key,value);changed();editor.show(currentPage());drawOutline();
@@ -331,7 +335,7 @@ function drawPage(){
         for(const page of doc.pages){
           if(page.id!==active.id && !(all && sameSong(page)))continue;
           page.headerStyles=structuredClone(styles);
-          fitDefaultScoreBelowHeader(page,pageHeaderBottom(page));
+          fitDefaultScoreBelowHeader(page,pagePlacementArea(page));
         }
         changed();drawOutline();drawPage();
       });
@@ -340,7 +344,7 @@ function drawPage(){
       editor.flush();
       const page=currentPage(),song=songOnPage(page);
       if(!song){refreshPageIdentity();return;}
-      for(const item of applyForm(doc,page,song.id,f.control.value,true))fitDefaultScoreBelowHeader(item,pageHeaderBottom(item));
+      for(const item of applyForm(doc,page,song.id,f.control.value,true))fitDefaultScoreBelowHeader(item,pagePlacementArea(item));
       changed();drawOutline();drawPage();
     });
     const scope=el('div',null,'property-scope');scope.id='form-apply-scope';
@@ -504,12 +508,14 @@ async function importFiles(files,target){
     if(target.mode==='page'){
       const page=currentPage(),index=doc.pages.indexOf(page);
       const {items,following}=preparePageInsertion(page,target.owner,prepared,target.point);
+      following.forEach(admitPage);
       doc.pages.splice(index+1,0,...following);
       editor.insertScores(items,replayInsertedPages(following));
       message='현재 페이지에 파일을 삽입했습니다.';
     }else if(target.mode==='pages'){
       const index=checkDestination(target);
       const pages=prepareImportedPages(target.owner,prepared);
+      pages.forEach(admitPage);
       sequence.insert(index,pages,target.owner);
       pageId=sequence.pageId;entryId=sequence.entryId;
       const primary=currentEntry()?.assetId;
@@ -522,6 +528,7 @@ async function importFiles(files,target){
       message='페이지 목록에 '+pages.length+'페이지를 추가했습니다.';
     }else{
       for(const {entry,pages} of prepared){
+        pages.forEach(admitPage);
         doc.entries.push(entry);doc.pages.push(...pages);
         entryId=entry.id;pageId=pages[0].id;
       }
@@ -568,6 +575,7 @@ async function addBlankSong(){
   try{checkDestination(target);}catch(error){await api.cancelImport(entry.versionId);throw error;}
   editor.flush();entry.assetId=asset.id;
   const page={...emptyPage(),entryId:entry.id};
+  admitPage(page);
   doc.entries.push(entry);doc.pages.push(page);
   entryId=entry.id;pageId=page.id;changed();drawOutline();drawPage();
   layout.setTab('both',{open:true});entryList.startRename(entry.id);
@@ -633,6 +641,7 @@ function addBlankPage({pageId:anchorId=pageId,after=true}={}){
   const page=emptyPage();
   if(owner)page.entryId=owner;
   else page.shared=true;
+  admitPage(page);
   const boundary=index<0?doc.pages.length:index+Number(after);
   editSequence(()=>{sequence.insert(boundary,[page],owner);return true;});
 }
@@ -853,7 +862,7 @@ function chooseVersion(entry){
     const listed=liveSong.arrangements.flatMap(item=>item.versions).find(version=>version.id===entry.versionId);
     const attached=listed?.summary?await api.version(listed.id).catch(()=>null):listed;
     if(doc!==target||!doc.entries.includes(entry))throw new Error('곡 또는 버전이 변경됐습니다. 버전 선택을 다시 열어 주세요.');
-    if(!entryMatchesVersion(doc,entry.id,attached)&&!await confirmDialog({title:'「'+entry.title+'」 버전을 바꿀까요?',
+    if(!entryMatchesVersion(doc,entry.id,attached,doc.header?admitPage:undefined)&&!await confirmDialog({title:'「'+entry.title+'」 버전을 바꿀까요?',
       message:'「'+entry.title+'」의 페이지가 「'+versionName(liveSong,group)+'」으로 바뀝니다. 지금 버전에 넣은 마킹과 수정은 새 버전으로 옮겨지지 않습니다. 바꾼 뒤 편집 > 실행 취소(Ctrl+Z)로 되돌릴 수 있습니다.',
       confirm:'버전 바꾸기'}))return false;
     const token=crypto.randomUUID(),assetId=entry.assetId;
@@ -867,6 +876,8 @@ function chooseVersion(entry){
     clearDocumentUndo();
     const entries=structuredClone(doc.entries),pages=structuredClone(doc.pages),previousPage=pageId;
     const nextPage=replaceEntryVersion(doc,entry.id,bookVersion(liveSong,group,group.versions[0]));
+    const previousIds=new Set(pages.map(page=>page.id));
+    for(const page of doc.pages)if(!previousIds.has(page.id))admitPage(page);
     editor.show(null);
     entryId=entry.id;pageId=nextPage;
     sequence.sync(doc,pageId,entryId,{opening:true});
@@ -888,6 +899,7 @@ async function addVersion(song,a,v,{keepDialog=false}={}){
   editor.flush();
   const first=doc.pages.length;
   const e=attachVersion(doc,bookVersion(song,a,v));
+  doc.pages.slice(first).forEach(admitPage);
   e.title=song.title;
   entryId=e.id;pageId=doc.pages[first]?.id;
   if(!keepDialog)closeDialog();

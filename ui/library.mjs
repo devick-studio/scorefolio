@@ -1,7 +1,7 @@
 import {$,el,button,field,row,dialog,closeDialog,pagePreviewKeys,svg,status,lockCommand,createContextMenu,hideContextMenu,moreIcon,confirmDialog,onModalEscape,onModalClose,guardModalInput,withDialogSave} from './controls.mjs';
 import {mountEditor} from './editor.mjs';
 import {enableArrowInput} from './arrow-input.mjs';
-import {assetReader,pageHeaderBottom,renderPage} from './scene.mjs';
+import {assetReader,pagePlacementArea,renderPage} from './scene.mjs';
 import {clonePage,emptyPage,fitDefaultScoreBelowHeader} from '../domain/document.mjs';
 import {versionKey} from '../domain/library-metadata.mjs';
 import {dialogError,versionFields} from './version-settings.mjs';
@@ -192,7 +192,7 @@ function editPages({api,song,a,source,versionSaved,closeGuards}) {
       const page=work.pages[index];
       page[property]=control.value;
       touch();
-      fitDefaultScoreBelowHeader(page,pageHeaderBottom(page));
+      fitDefaultScoreBelowHeader(page,pagePlacementArea(page));
       editor.show(page);
       refreshThumbnail();
     };
