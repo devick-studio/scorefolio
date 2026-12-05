@@ -651,15 +651,17 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await button('B').click();
       await click(110,170);
       await click(85,235);
-      await click(60,260);
+      // 악보 왼쪽 여백에 40pt 떨어져 놓은 도장도 연결하고, 48pt보다 멀면 페이지에 둔다.
+      await click(60,300);
+      await click(40,260);
       const stamps=(await current()).items.slice(1);
       assert.deepEqual(stamps.map(({kind,text,stampStyle,notation,parentId,color})=>({kind,text,stampStyle,notation,parentId,color})),
-        ['sample','sample',null].map(parentId=>({kind:'part',text:'B',stampStyle:'outline',notation:'letters',parentId,color:'#1e3a8a'})));
-      assert.equal(stamps[2].size,18);
-      assert.ok(Math.abs(stamps[2].x-60)<2);
+        ['sample','sample','sample',null].map(parentId=>({kind:'part',text:'B',stampStyle:'outline',notation:'letters',parentId,color:'#1e3a8a'})));
+      assert.equal(stamps[3].size,18);
+      assert.ok(Math.abs(stamps[3].x-40)<2);
       assert.equal(await button('파트 도장').getAttribute('aria-pressed'),'true');
       await win.keyboard.press('Control+z');
-      assert.deepEqual((await current()).items.slice(1),stamps.slice(0,2));
+      assert.deepEqual((await current()).items.slice(1),stamps.slice(0,3));
     });
 
     await t.test('파트 표기와 모양을 따로 고르고 선택한 도장의 글자·크기·색·모양을 수정한다',async()=>{
@@ -669,7 +671,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await win.locator('[data-notation="sections"]').click();
       await button('V 벌스').click();
       await button('채움').click();
-      await click(500,170);
+      await click(520,170);
       const placed=(await current()).items.at(-1);
       assert.deepEqual([placed.text,placed.stampStyle,placed.notation],['V','filled','sections']);
       const stamp=win.locator(`.score-editor__art [data-id="${placed.id}"]`);
@@ -1598,6 +1600,24 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.deepEqual((await current()).headerStyles,headerStyles);
       assert.equal((await current()).items.length,2);
       assert.equal(await header.getAttribute('fill'),'#102030');
+    });
+
+    await t.test('텍스트 상자의 글자 정렬을 속성 막대에서 바꾸고 줄을 상자 안에서 맞춘다',async()=>{
+      const text={id:'aligned',kind:'text',x:120,y:600,text:'가나다라마바\n가',size:20,font:'나눔고딕',parentId:null};
+      await show({...initial,id:'text-align',items:[...initial.items,text]});
+      const spans=canvas.locator('[data-id="aligned"] tspan');
+      await spans.first().waitFor();
+      await click(135,612);
+      assert.equal(await button('왼쪽 맞춤').getAttribute('aria-pressed'),'true');
+      await button('오른쪽 맞춤').click();
+      assert.equal((await current()).items.find(item=>item.id==='aligned').align,'right');
+      await win.waitForFunction(()=>document.querySelector('[data-id="aligned"] text')?.getAttribute('text-anchor')==='end');
+      const [long,short]=await spans.evaluateAll(nodes=>nodes.map(node=>{const {x,width}=node.getBBox();return {x,width};}));
+      assert.ok(Math.abs(long.x-120)<1,'긴 줄의 왼쪽 끝은 그대로다');
+      assert.ok(Math.abs(long.x+long.width-short.x-short.width)<1,'두 줄의 오른쪽 끝이 같다');
+      assert.equal(await button('오른쪽 맞춤').getAttribute('aria-pressed'),'true');
+      await win.keyboard.press('Control+z');
+      assert.equal((await current()).items.find(item=>item.id==='aligned').align,undefined);
     });
 
     const layoutScore=props=>({id:'layout-score',kind:'score',entryId:'sample-entry',sourcePage:0,assetId:'a',nativeWidth:100,nativeHeight:100,

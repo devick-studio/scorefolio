@@ -145,8 +145,17 @@ export function headerStyle(page, part) {
   return {
     font: Object.hasOwn(FONTS, style.font) ? style.font : HEADER_FONT,
     size: Number.isFinite(style.size) && style.size >= 6 && style.size <= 96 ? style.size : defaultSize,
-    color: /^#[0-9a-f]{6}$/i.test(style.color) ? style.color : '#111111'
+    color: /^#[0-9a-f]{6}$/i.test(style.color) ? style.color : '#111111',
+    align: TEXT_ALIGNS.includes(style.align) ? style.align : 'left'
   };
+}
+
+export const TEXT_ALIGNS = ['left', 'center', 'right'];
+
+// 여러 줄 글자의 줄별 x 오프셋이다. 상자 폭은 boxWidth가 없으면 가장 긴 줄이라 왼쪽 끝(x)은 정렬과 무관하게 유지된다.
+export function alignedLineOffsets(align, widths, boxWidth = Math.max(0, ...widths)) {
+  const ratio = align === 'center' ? 0.5 : align === 'right' ? 1 : 0;
+  return widths.map(width => (boxWidth - width) * ratio);
 }
 
 export function markStyle(item) {
@@ -235,6 +244,18 @@ export function clampHeaderLayout({ x, y, w }) {
   };
 }
 
+// 송폼·키 블록을 내용 영역의 가장자리나 가운데로 옮긴다. h는 편집 상자 높이다.
+export function alignHeaderLayout(layout, h, command) {
+  const next = { ...layout };
+  if (command === 'left') next.x = 0;
+  else if (command === 'hcenter') next.x = (A4.width - layout.w) / 2;
+  else if (command === 'right') next.x = A4.width - layout.w;
+  else if (command === 'top') next.y = 0;
+  else if (command === 'vcenter') next.y = (A4.height - h) / 2;
+  else if (command === 'bottom') next.y = A4.height - h;
+  return clampHeaderLayout(next);
+}
+
 export function pageLabels(page, measure) {
   const labels = [];
   const block = headerLayout(page);
@@ -256,7 +277,8 @@ export function pageLabels(page, measure) {
       size = Math.max(MIN_HEADER_SIZE, size * 0.9);
       lines = wrapHeader(text, width, size, measureText);
     }
-    labels.push({ kind: 'text', text: lines.join('\n'), x, y, ...style, size });
+    // width는 송폼·키 칸의 폭이라 글자 정렬이 칸 안에서 일어난다.
+    labels.push({ kind: 'text', text: lines.join('\n'), x, y, ...style, size, width });
   }
   add(page.key, left, top + (page.form ? Math.max(0, form.size - key.size) : 0), keyWidth, key);
   add(page.form, formX, top + (page.key ? Math.max(0, key.size - form.size) : 0), right - formX, form);

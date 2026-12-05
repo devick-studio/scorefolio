@@ -556,3 +556,54 @@ test('headerBand와 headerBox는 블록 위치와 라벨 아래 끝을 쓴다', 
   assert.equal(headerBand({}, []), null);
   assert.deepEqual(headerBox({}, []), { x: 24, y: 28, w: 595.28 - 48, h: 32 });
 });
+test('alignedLineOffsets는 상자 폭 안에서 줄을 왼쪽·가운데·오른쪽으로 맞춘다', async () => {
+  const { alignedLineOffsets } = await import('../domain/geometry.mjs');
+  assert.deepEqual(alignedLineOffsets(undefined, [40, 20]), [0, 0]);
+  assert.deepEqual(alignedLineOffsets('center', [40, 20]), [0, 10]);
+  assert.deepEqual(alignedLineOffsets('right', [40, 20]), [0, 20]);
+  assert.deepEqual(alignedLineOffsets('right', [40, 20], 100), [60, 80]);
+});
+test('송폼·키 서식의 글자 정렬은 라벨과 칸 폭으로 전달되고 잘못된 값은 왼쪽이다', async () => {
+  const { headerStyle, pageLabels } = await import('../domain/geometry.mjs');
+  assert.equal(headerStyle({ headerStyles: { form: { align: 'center' } } }, 'form').align, 'center');
+  assert.equal(headerStyle({ headerStyles: { form: { align: 'justify' } } }, 'form').align, 'left');
+  const labels = pageLabels({ form: '후렴', headerStyles: { form: { align: 'right' } }, headerLayout: { x: 60, y: 300, w: 200 } },
+    (t, s) => t.length * s);
+  assert.equal(labels[0].align, 'right');
+  assert.equal(labels[0].width, 200);
+});
+test('alignHeaderLayout은 블록을 내용 영역 가장자리와 가운데에 맞춘다', async () => {
+  const { alignHeaderLayout, A4 } = await import('../domain/geometry.mjs');
+  const layout = { x: 24, y: 28, w: 300 };
+  assert.deepEqual(alignHeaderLayout(layout, 40, 'left'), { x: 0, y: 28, w: 300 });
+  assert.deepEqual(alignHeaderLayout(layout, 40, 'hcenter'), { x: (A4.width - 300) / 2, y: 28, w: 300 });
+  assert.deepEqual(alignHeaderLayout(layout, 40, 'right'), { x: A4.width - 300, y: 28, w: 300 });
+  assert.deepEqual(alignHeaderLayout(layout, 40, 'top'), { x: 24, y: 0, w: 300 });
+  assert.deepEqual(alignHeaderLayout(layout, 40, 'vcenter'), { x: 24, y: (A4.height - 40) / 2, w: 300 });
+  assert.deepEqual(alignHeaderLayout(layout, 40, 'bottom'), { x: 24, y: A4.height - 40, w: 300 });
+});
+test('PDF는 텍스트 마킹과 송폼의 글자 정렬을 보존한다', async () => {
+  const items = [{ kind: 'text', x: 100, y: 100, text: '가나다라마\n가', size: 20, align: 'right' }];
+  const { bytes } = await exportPdf([{ form: '후렴', headerStyles: { form: { align: 'center' } }, items }], async () => null);
+  const pdf = await getDocument({ data: bytes }).promise;
+  try {
+    const found = (await (await pdf.getPage(1)).getTextContent()).items.filter(i => i.str.trim());
+    const right = i => i.transform[4] + i.width;
+    const [long, short] = ['가나다라마', '가'].map(s => found.find(i => i.str === s));
+    assert.ok(short.transform[4] > long.transform[4] + 1, '짧은 줄이 오른쪽으로 밀린다');
+    assert.ok(Math.abs(right(long) - right(short)) < 0.5, '두 줄의 오른쪽 끝이 같다');
+    const form = found.find(i => i.str === '후렴');
+    assert.ok(Math.abs(form.transform[4] + form.width / 2 - 595.28 / 2) < 0.5, '송폼이 블록 가운데에 놓인다');
+  } finally { await pdf.loadingTask.destroy(); }
+});
+test('PDF는 CRLF로 나뉜 텍스트도 화면처럼 줄을 나누고 정렬한다', async () => {
+  const items = [{ kind: 'text', x: 100, y: 100, text: '가나다라마\r\n가', size: 20, align: 'right' }];
+  const { bytes } = await exportPdf([{ items }], async () => null);
+  const pdf = await getDocument({ data: bytes }).promise;
+  try {
+    const found = (await (await pdf.getPage(1)).getTextContent()).items.filter(i => i.str.trim());
+    const [long, short] = ['가나다라마', '가'].map(s => found.find(i => i.str === s));
+    assert.ok(long && short, '두 줄이 따로 그려진다');
+    assert.ok(Math.abs(long.transform[4] + long.width - short.transform[4] - short.width) < 0.5, '두 줄의 오른쪽 끝이 같다');
+  } finally { await pdf.loadingTask.destroy(); }
+});

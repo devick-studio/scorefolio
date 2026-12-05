@@ -1,5 +1,5 @@
 import { checkVersionFields } from './library-metadata.mjs';
-import { A4, bookPageLayout, sourceCrop, validPartText } from './geometry.mjs';
+import { A4, TEXT_ALIGNS, bookPageLayout, sourceCrop, validPartText } from './geometry.mjs';
 
 const idPresent = id => typeof id === 'string' && id.length > 0;
 const positive = number => Number.isFinite(number) && number > 0;
@@ -30,7 +30,8 @@ function validMark(item) {
   const positioned = Number.isFinite(item.x) && Number.isFinite(item.y);
   if (item.kind === 'part') return positioned && item.points == null && validPartText(item.text) &&
     ['outline','filled','plain'].includes(item.stampStyle) && ['letters','sections'].includes(item.notation);
-  if (item.kind === 'text') return positioned && (item.text == null || typeof item.text === 'string');
+  if (item.kind === 'text') return positioned && (item.text == null || typeof item.text === 'string') &&
+    (item.align === undefined || TEXT_ALIGNS.includes(item.align));
   if (item.kind === 'mask') return positioned && positive(item.w) && positive(item.h);
   if (!['line', 'pen', 'highlight'].includes(item.kind)) return false;
   if (item.points == null) return positioned;

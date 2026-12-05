@@ -603,3 +603,14 @@ test('송폼·키 편집 이력 복원은 서식·블록·예외만 되돌리고
   assert.ok(restored.includes(page));
   assert.equal(doc.pages[3].headerCustom,true);
 });
+
+test('텍스트 마킹의 글자 정렬은 left·center·right만 허용한다',()=>{
+  const message='마킹의 종류, 좌표 또는 스타일을 확인해 주세요.';
+  const withText=align=>{
+    const doc=scoreSpaceDocument();
+    doc.pages[0].items.push({id:'text',kind:'text',x:0,y:0,text:'가사',align});
+    return doc;
+  };
+  for(const align of ['left','center','right'])assert.doesNotThrow(()=>checkDocument(withText(align)));
+  assert.throws(()=>checkDocument(withText('justify')),{message});
+});

@@ -270,10 +270,16 @@ async function paintItem(item, getAsset, screenScale) {
       'font-family': name,
       'xml:space': 'preserve'
     });
-    for (const [index, line] of String(item.text ?? '')
-      .split(/\r?\n/)
-      .entries()) {
-      const span = element('tspan', { x: item.x, y: item.y + size + index * size * 1.25 });
+    const lines = String(item.text ?? '').split(/\r?\n/);
+    // 정렬한 글자는 text-anchor로 상자 가운데나 오른쪽 끝에 맞춰 줄마다 다시 재지 않는다.
+    let x = item.x;
+    if (item.align === 'center' || item.align === 'right') {
+      const box = item.width ?? Math.max(0, ...lines.map(line => measureMarkText(item, line)?.width ?? 0));
+      x += item.align === 'center' ? box / 2 : box;
+      node.setAttribute('text-anchor', item.align === 'center' ? 'middle' : 'end');
+    }
+    for (const [index, line] of lines.entries()) {
+      const span = element('tspan', { x, y: item.y + size + index * size * 1.25 });
       span.textContent = line;
       node.append(span);
     }

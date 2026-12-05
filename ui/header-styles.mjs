@@ -18,6 +18,10 @@ export function headerStyleFields(styles,onChange){
     const font=field('글꼴',style.font,{choices:Object.keys(FONTS)});
     const size=field('크기 (pt)',style.size,{type:'number'});
     size.control.min='6'; size.control.max='96'; size.control.required=true;
+    // 글자 정렬은 송폼·키 칸 안에서 줄을 맞춘다. 블록 정렬과는 별개다.
+    const align=field('글자 정렬',style.align,{choices:['left','center','right']});
+    for(const option of align.control.options)option.textContent={left:'왼쪽',center:'가운데',right:'오른쪽'}[option.value];
+    align.control.addEventListener('change',()=>{style.align=align.control.value;commit();});
     font.control.addEventListener('change',()=>{style.font=font.control.value;commit();});
     size.control.addEventListener('change',()=>{
       if(!size.control.reportValidity())return;
@@ -26,7 +30,7 @@ export function headerStyleFields(styles,onChange){
     const kind=part==='form'?'headerForm':'headerKey';
     const palette=createColorPalette(value=>{style.color=value;palette.update(kind,value);commit();});
     palette.update(kind,style.color);
-    group.append(el('legend',label),row(font.wrap,size.wrap),palette.element);
+    group.append(el('legend',label),row(font.wrap,size.wrap,align.wrap),palette.element);
     box.append(group);
   }
   return box;

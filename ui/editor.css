@@ -436,3 +436,5 @@
   .score-editor__bar--options { height: 48px; }
   .score-editor__viewport { padding: 12px; }
 }
+.score-editor__text-align { display: inline-flex; gap: 2px; }
+.score-editor__text-align[hidden] { display: none; }

@@ -142,7 +142,7 @@ label.field :is(input,select,textarea) { font-size: 14px; font-weight: 400; colo
 .editing { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #editor { display: flex; flex: 1; min-height: 0; }
 #editor>.score-editor { flex: 1; height: auto; }
-#page-fields :is(input,textarea) { min-width: 0; width: 100%; }
+#page-fields :is(input:not([type=checkbox]),textarea) { min-width: 0; width: 100%; }
 #page-fields textarea { min-height: 5.5em; resize: vertical; }
 @media (max-height: 700px) {
   #metadata { max-height: 20%; overflow: auto; }
@@ -178,6 +178,9 @@ dialog .row { margin-top: 8px; }
 .header-style-group legend { font-weight: 700; }
 .header-style-group select { min-width: 8rem; }
 .header-style-group input[type=number] { width: 5rem; }
+.header-align { gap: 4px; }
+.header-align button { display: inline-grid; place-items: center; padding: 4px; }
+.header-align svg { width: 18px; height: 18px; }
 .preview-page { background: var(--paper); max-height: 64vh; width: 100%; border: 1px solid var(--line); }
 .thumb { width: 66px; height: 94px; background: var(--paper); border: 1px solid var(--line); }
 .version-row { display: flex; gap: 10px; align-items: center; margin: 10px 0; }

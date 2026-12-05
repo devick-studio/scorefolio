@@ -21,8 +21,11 @@ const partTexts={letters:[['A'],['B'],['C'],['D'],['E'],['F']],sections:[
   ['V','벌스'],['P','프리코러스'],['C','코러스'],['B','브리지'],['I','인트로'],['Tag','태그'],['Outro','아웃트로'],
 ]};
 const partStyles={outline:'테두리',filled:'채움',plain:'글자만'};
-const alignCommands=[['left','왼쪽 정렬'],['hcenter','가로 가운데 정렬'],['right','오른쪽 정렬'],
+export const alignCommands=[['left','왼쪽 정렬'],['hcenter','가로 가운데 정렬'],['right','오른쪽 정렬'],
   ['top','위쪽 정렬'],['vcenter','세로 가운데 정렬'],['bottom','아래쪽 정렬']];
+const textAligns=[['left','왼쪽 맞춤'],['center','가운데 맞춤'],['right','오른쪽 맞춤']];
+// 악보 여백에 둔 파트 도장도 악보에 붙도록 가장자리에서 이 거리(pt)까지는 가장 가까운 악보에 연결한다.
+const PART_LINK_DISTANCE=48;
 const paletteKinds={slash:'symbol',cross:'symbol',arrow:'symbol',line:'symbol'};
 const toolShortcuts={select:'V',text:'T',part:'P',mask:'M',pen:'B',highlight:'H',erase:'E',
   slash:'S',cross:'X',arrow:'A',symbol:'U',crop:'C'};
@@ -136,6 +139,10 @@ function buildEditor(host) {
         <label>크기 <input data-opt="size" type="number" min="0.25" max="400" step="any"></label>
         <label>불투명도 (%) <input data-opt="opacity" type="number" min="0" max="100" step="1"></label>
         <label>글꼴 <select data-opt="font"><option>나눔고딕</option><option>나눔명조</option></select></label>
+        <span class="score-editor__text-align" data-text-aligns role="group" aria-label="글자 정렬">
+          ${textAligns.map(([key,label])=>`<button type="button" class="score-editor__icon-button" data-text-align="${key}"
+            aria-label="${label}" data-tooltip="${label}" aria-pressed="false">${editorIcon('text-'+key)}</button>`).join('')}
+        </span>
       </div>
       <div class="score-editor__cluster score-editor__align" data-options="align" role="group" aria-label="정렬" hidden>
         <span>정렬 기준</span>
@@ -185,6 +192,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   const styleButtons=Array.from(partOptions.querySelectorAll('[data-stamp-style]'));
   const markOptions=root.querySelector('[data-options="mark"]');
   const alignOptions=root.querySelector('[data-options="align"]');
+  const textAlignGroup=root.querySelector('[data-text-aligns]');
+  const textAlignButtons=[...textAlignGroup.querySelectorAll('[data-text-align]')];
   const alignReferences=Array.from(alignOptions.querySelectorAll('[data-align-reference]'));
   const alignButtons=Array.from(alignOptions.querySelectorAll('[data-align]'));
   const tools=Object.fromEntries(Array.from(root.querySelectorAll('[data-tool]'),node=>[node.dataset.tool,node]));
@@ -335,6 +344,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     options.opacity.placeholder=sharedOpacity?'':'여러 값';
     options.font.parentElement.hidden=kind!=='text' || mixed;
     options.font.value=fontName(style);
+    textAlignGroup.hidden=kind!=='text' || mixed;
+    for (const button of textAlignButtons) button.setAttribute('aria-pressed',String(button.dataset.textAlign===(style.align ?? 'left')));
     if (kind==='part') {
       options.partText.value=style.text;
       for (const button of notationButtons) button.setAttribute('aria-pressed',String(button.dataset.notation===style.notation));
@@ -550,6 +561,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     field.style.fontFamily=JSON.stringify(fontName(item))+', "Malgun Gothic", sans-serif';
     field.style.fontSize=style.size+'px';
     field.style.color=style.color;
+    field.style.textAlign=item.align ?? 'left';
   }
 
   // 화면 맞춤은 최종 상태에 스크롤바가 없다고 보고 계산해야 하므로, 이전 종이가 남긴 스크롤바를 제외할 수 있다.
@@ -857,12 +869,12 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   }
 
   function newMark(kind,p,base=defaults[kind]) {
-    const parent=linked?scoreAt(page.items,p,kind==='part'?24:0):undefined;
+    const parent=linked?scoreAt(page.items,p,kind==='part'?PART_LINK_DISTANCE:0):undefined;
     const item={id:nextId(),kind,parentId:parent?.id ?? null,color:base.color,opacity:base.opacity};
     if (parent) item.anchor=localPoint(parent,p);
     if (parent && (kind==='mask' || kind==='highlight')) item.scoreSpace=true;
     if (kind!=='mask') item.size=base.size/markingScale(parent);
-    if (kind==='text') Object.assign(item,parent?{x:0,y:0}:p,{font:base.font,text:''});
+    if (kind==='text') Object.assign(item,parent?{x:0,y:0}:p,{font:base.font,text:''},base.align?{align:base.align}:{});
     if (kind==='part') {
       const {text,notation,stampStyle}=base;
       Object.assign(item,parent?{x:0,y:0}:p,{text,notation,stampStyle});
@@ -1149,7 +1161,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   }
 
   function editStyle(property,value) {
-    if (property==='color' || property==='font' || Number.isFinite(value)) {
+    if (property==='color' || property==='font' || property==='align' || Number.isFinite(value)) {
       const marks=modelMarks();
       if (marks.length>1) {
         // 색과 불투명도는 모든 종류에 적용하고, 크기와 글꼴은 같은 종류일 때만 적용해 한 번의 실행 취소 단계로 묶는다.
@@ -1218,7 +1230,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (next) {
       const point=item.points?.length?{x:item.points[0][0],y:item.points[0][1]}
         :{x:item.x+(item.kind==='mask'?item.w/2:0),y:item.y+(item.kind==='mask'?item.h/2:0)};
-      target=scoreAt(page.items,point,item.kind==='part'?24:0);
+      target=scoreAt(page.items,point,item.kind==='part'?PART_LINK_DISTANCE:0);
       if (!target) {
         report('연결할 악보 위에 마킹을 놓으세요.');
         syncControls();
@@ -1312,6 +1324,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   options.proportional.addEventListener('change',()=>{proportional=options.proportional.checked;});
   options.linked.addEventListener('change',editLink);
   options.font.addEventListener('change',()=>editStyle('font',options.font.value));
+  for (const button of textAlignButtons) button.addEventListener('click',()=>editStyle('align',button.dataset.textAlign));
   options.size.addEventListener('change',()=>{
     const v=options.size.valueAsNumber;
     editStyle('size',Number.isFinite(v)?Math.min(400,Math.max(0.25,v)):v);

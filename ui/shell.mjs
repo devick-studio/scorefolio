@@ -1,10 +1,11 @@
 import {newService,bookLabels,serviceDisplayName,servicePdfName,createCover,pageHasEntry,createEntry,sourcePages,importOwner,pageImportTarget,pageImportIndex,prepareImportedPages,preparePageInsertion,emptyPage,attachVersion,replaceEntryVersion,entryMatchesVersion,duplicateService,clonePage,applyForm,fitDefaultScoreBelowHeader,applyBookHeader,pageHeaderSettings,setBookHeader,setPageHeader,setHeaderCustom,headerState,restoreHeaderState} from '../domain/document.mjs';
 import {documentAssets} from '../domain/store-document.mjs';
-import {DEFAULT_HEADER_LAYOUT,bookPageLayout} from '../domain/geometry.mjs';
+import {DEFAULT_HEADER_LAYOUT,alignHeaderLayout,bookPageLayout} from '../domain/geometry.mjs';
 import {isMinorKey,keyModeMismatch,transpose} from '../domain/chords.mjs';
 import {assetMime} from '../domain/asset-mime.mjs';
-import {inspectAsset,pagePlacementArea,prepareHeaderFont,renderPage} from './scene.mjs';
-import {mountEditor} from './editor.mjs';
+import {inspectAsset,pageHeaderBox,pagePlacementArea,prepareHeaderFont,renderPage} from './scene.mjs';
+import {alignCommands,mountEditor} from './editor.mjs';
+import {editorIcon} from './editor-icons.mjs';
 import {enableArrowInput} from './arrow-input.mjs';
 import {PageSequence} from '../domain/page-sequence.mjs';
 import {mountPageList} from './page-list.mjs';
@@ -371,9 +372,19 @@ function headerControls(p){
     });
     return f.wrap;
   };
+  // 블록 정렬은 객체 정렬처럼 내용 영역 가장자리와 가운데를 기준으로 한다.
+  const aligns=el('div',null,'row header-align');aligns.setAttribute('role','group');aligns.setAttribute('aria-label','블록 정렬');
+  for(const [command,label] of alignCommands){
+    const b=button('',()=>{
+      const current=pageHeaderSettings(currentPage());
+      changeHeader({...current,layout:alignHeaderLayout(current.layout,pageHeaderBox(currentPage()).h,command)});
+    });
+    b.innerHTML=editorIcon('align-'+command);b.setAttribute('aria-label',label);b.title=label;
+    aligns.append(b);
+  }
   const reset=button('기본 위치로',()=>changeHeader({...pageHeaderSettings(currentPage()),layout:{...DEFAULT_HEADER_LAYOUT}}));
   const close=button('편집 닫기',exitHeaderMode,'primary');
-  return {top:[notice,ownLabel],bottom:[styles,el('h4','블록 위치'),row(position('X (pt)','x'),position('Y (pt)','y'),position('폭 (pt)','w')),row(reset,close)]};
+  return {top:[notice,ownLabel],bottom:[styles,el('h4','블록 위치'),row(position('X (pt)','x'),position('Y (pt)','y'),position('폭 (pt)','w')),aligns,row(reset,close)]};
 }
 // 악보집에 들어오는 페이지에 송폼·키 공통값을 적용하고 기본 배치 악보를 다시 맞춘다.
 function admitPage(page){

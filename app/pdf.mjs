@@ -26,6 +26,7 @@ import {
   fontName,
   markStyle,
   partStampLayout,
+  alignedLineOffsets,
   pageLayers,
   itemMatrix,
   itemCrop,
@@ -253,15 +254,17 @@ async function paintMark(page, item, getFont, fit) {
       textColor = ink(stamp.textColor);
     }
     page.pushOperators(matrix(1, 0, 0, -1, x, baseline));
-    page.drawText(text, {
-      x: 0,
-      y: 0,
+    // 줄마다 정렬 오프셋을 주려고 한 줄씩 그린다. 줄 간격은 화면과 같은 1.25배다.
+    const lines = text.split(/\r\n|\r|\n/);
+    const offsets = alignedLineOffsets(item.align, lines.map(line => font.widthOfTextAtSize(line, size)), item.width);
+    lines.forEach((line, index) => page.drawText(line, {
+      x: offsets[index],
+      y: -index * size * 1.25,
       font,
       size,
-      lineHeight: size * 1.25,
       color: textColor,
       opacity
-    });
+    }));
     return;
   }
   const blendMode = item.kind === 'highlight' ? BlendMode.Multiply : undefined;
