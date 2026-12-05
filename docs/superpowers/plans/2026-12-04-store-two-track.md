@@ -366,7 +366,6 @@
 - 미검증
   - 실제 Windows 고대비 테마: 강제 색은 `emulateMedia` 에뮬레이션으로만 봤다.
   - `quitAndInstall` 실제 교체: 릴리스가 필요하다.
-  - 원격 CI 첫 실행: 원격 푸시 승인이 필요하다.
 - 후속 과제(병합을 막지 않음)
   - 강제 색 모드에서는 `box-shadow`가 `none`으로 덮인다. `ui/workspace.css` forced-colors 블록의 `inset … Highlight` 링은 효과가 없고 테두리색만 남는다. 대상 요소마다 테두리 너비가 보이는지 점검해야 한다. `windows-library.mjs`의 기존 비교도 함께 본다.
   - D6: 강제 색 모드에서 Primary·Danger 버튼이 일반 버튼과 똑같아 보인다. 실제 고대비 테마에서 확인해야 한다.
@@ -379,4 +378,4 @@
 ### 남은 일
 
 - Partner Center 등록 뒤 `identityName`·`publisher`·`publisherDisplayName`을 실제 값으로 바꾼다.
-- 원격 푸시와 원격 CI 첫 실행은 별도 승인을 받은 뒤 한다.
+- 원격 푸시(2026-12-05, `f7622d8..e1de5d9`)와 원격 CI 첫 실행(run 47458211940, verify 통과: Windows 회귀 테스트·정적 분석)을 마쳤다.
