@@ -96,6 +96,7 @@ Partner Center 계정 등록과 신원 확인, 이름 예약, 제출은 사용�
 1. 앱 이름을 예약한다.
 2. 위 표의 값을 `package.json`에 반영한다.
 3. `npm run dist:store`로 서명 없이 빌드한다.
-4. 패키지를 올려 제출한다. 개인정보 처리방침 URL은 저장소가 공개된 뒤의 [`docs/privacy.md`](../privacy.md) 주소를 쓴다.
+4. Store 목록에는 [목록 문구](store-listing/listing-ko.md)와 `store-listing/screenshots/`의 스크린샷을 쓴다.
+5. 패키지를 올려 제출한다. 개인정보 처리방침 URL은 저장소가 공개된 뒤의 [`docs/privacy.md`](../privacy.md) 주소를 쓴다.
 
 CI에서 MSIX를 만드는 일은 Partner Center 값이 정해진 뒤 따로 정한다.
