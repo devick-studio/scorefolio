@@ -63,6 +63,7 @@ export function magnetPoint(drag,to,layout,options) {
   const target=drag.movePlan?.constrain(point) ?? point;
   for (const axis of ['x','y']) {
     if (Math.abs(target[axis]-point[axis])<1e-6)continue;
+    drag.snap[axis]=target[axis]-from[axis];
     delete drag.snap.held[axis];
     drag.snap.guides=drag.snap.guides.filter(guide=>guide.axis!==axis);
   }

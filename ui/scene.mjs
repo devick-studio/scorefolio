@@ -117,6 +117,7 @@ function loadFont(name) {
 
 export async function prepareHeaderFont(page = {}) {
   const fonts = new Set(['key', 'form'].map(part => headerStyle(page, part).font));
+  for (const box of page.format ?? []) fonts.add(box.font);
   await Promise.all([...fonts].map(loadFont));
 }
 
@@ -128,7 +129,7 @@ function measureText(text, size, font, kerning, style = '') {
   return measureContext.measureText(text);
 }
 
-function headerMeasure(text, size, font) {
+export function headerMeasure(text, size, font) {
   return measureText(text, size, font, 'none').width;
 }
 
@@ -179,7 +180,16 @@ export function pageHeaderBox(page, pageHeight) {
 }
 
 // 송폼·키 띠를 피한 기본 배치·정렬 영역이다.
-export function pagePlacementArea(page, pageHeight) {
+export function pagePlacementArea(page, pageHeight = A4.height) {
+  if (page.format && !page.formatLegacy) {
+    let top = 0, bottom = pageHeight;
+    for (const item of pageLabels(page, headerMeasure, pageHeight)) {
+      const box = textLayout(item)?.box ?? item;
+      if (box.y + box.height / 2 < pageHeight / 2) top = Math.max(top, box.y + box.height + 12);
+      else bottom = Math.min(bottom, box.y - 12);
+    }
+    return { top, bottom };
+  }
   return usableArea(headerBand(page, pageLabels(page, headerMeasure, pageHeight)), pageHeight);
 }
 
@@ -366,9 +376,14 @@ export async function renderPage(svg, page, getAsset, options = {}) {
   const clips = new Map();
   const viewScale = (svg.getBoundingClientRect().width || A4.width) / A4.width;
   const screenScale = (options.scale ?? viewScale) * window.devicePixelRatio;
-  if (page.form || page.key) await prepareHeaderFont(page);
+  if (page.form || page.key || page.format) await prepareHeaderFont(page);
   const layout = bookPageLayout(options.marginMm);
-  for (const { item, owner } of pageLayers(page, pageLabels(page, headerMeasure, layout.height))) {
+  const labels = pageLabels(page, headerMeasure, layout.height);
+  if (page.formatLegacy) {
+    const visible = page.format.filter(box => page[box.field]);
+    labels.forEach((label, i) => { label.formatId = visible[i]?.id; });
+  }
+  for (const { item, owner } of pageLayers(page, labels)) {
     if (options.signal?.aborted || pendingRender.get(svg) !== revision) return;
     const group = element('g');
     if (item.kind === 'highlight') group.style.mixBlendMode = 'multiply';
@@ -386,6 +401,7 @@ export async function renderPage(svg, page, getAsset, options = {}) {
       group.setAttribute('clip-path', 'url(#' + clips.get(key) + ')');
     }
     if (item.id) group.dataset.id = item.id;
+    if (item.formatId) group.dataset.formatId = item.formatId;
     const painted = await paintItem(item, getAsset, screenScale, options.hitArea);
     group.append(painted);
     // 얇은 선도 화면 기준 10px 폭으로 선택·삭제할 수 있도록 편집기에서만 투명 복제본을 둔다.

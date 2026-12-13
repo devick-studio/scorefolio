@@ -109,6 +109,14 @@ try {
     await requestClose(app);
     await prompt.waitFor();
     await prompt.getByRole('button',{name:'저장',exact:true}).click();
+    const choices=win.locator('.save-choices');
+    await choices.waitFor();
+    await win.keyboard.press('Escape');
+    await choices.waitFor({state:'hidden'});
+    await win.locator('.score-editor__art').getByText(kept,{exact:true}).waitFor();
+    await requestClose(app);
+    await prompt.getByRole('button',{name:'저장',exact:true}).click();
+    await choices.locator('button[type=submit]').click();
     await within(session.exited,15000,'저장을 고른 뒤 앱이 종료되어야 합니다.');
   }
 

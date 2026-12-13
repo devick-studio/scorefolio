@@ -4,8 +4,29 @@ import {createPageDropPreview,pageDragType} from './page-list.mjs';
 
 const dragType='application/x-scorefolio-entry';
 
-export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemove,onUndo,canSwitch,onSwitch,canMovePages,onMovePages}) {
+// entryStatus(entry)는 등록 상태 또는 이름이 비어 있는 연결 버전의 기본 표시를 돌려준다.
+// libraryActions(entry): 곡 메뉴에 보일 라이브러리 동작 목록('new'·'version'·'update'). onLibrary(entry,action): 선택한 동작 실행.
+export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemove,onUndo,canSwitch,onSwitch,canMovePages,onMovePages,entryStatus=()=>null,libraryActions=()=>[],onLibrary=()=>{}}) {
   let rows=[],selected,dragged,marker;
+
+  function describe(row){
+    const key=versionKey(row.entry,row.entry.originalKey),label=row.entry.label?.trim(),state=entryStatus(row.entry);
+    let badge=row.select.querySelector('.entry-registration');
+    if(state){
+      if(!badge){
+        badge=el('span',null,'entry-registration');
+        const name=row.select.querySelector('.entry-version-name');
+        if(name)name.before(badge);else row.select.append(badge);
+      }
+      badge.textContent=state.text;badge.dataset.state=state.state;
+      badge.title=state.reason??'';
+    }else badge?.remove();
+    const description=[key&&'키 '+key,label&&'버전 '+label,state&&state.text+(state.reason?' · '+state.reason:'')].filter(Boolean).join(', ');
+    if(description)row.select.setAttribute('aria-description',description);
+    else row.select.removeAttribute('aria-description');
+  }
+  // 저장이나 라이브러리 변경으로 등록 상태가 바뀌면 목록을 다시 그리지 않고 표시만 고친다.
+  const refreshStatus=()=>rows.forEach(describe);
 
   const focus=id=>(rows.find(row=>row.entry.id===id)?.select??host).focus();
   function select(id) {
@@ -52,9 +73,13 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
   // 곡 메뉴는 열 때마다 항목을 만들고, 실행·Esc·Tab 뒤에는 곡 행으로 초점을 돌린다.
   function openMenu(row,event){
     selectRow(row);
+    const library=libraryActions(row.entry);
     createContextMenu(row.more,[
       {label:'이름 변경',action:()=>rename(row)},
       {label:'곡 설정',action:()=>onSettings(row)},
+      {label:'라이브러리에 새 곡으로 등록',action:()=>onLibrary(row.entry,'new'),hidden:!library.includes('new'),haspopup:'dialog'},
+      {label:'기존 곡에 새 버전 추가',action:()=>onLibrary(row.entry,'version'),hidden:!library.includes('version'),haspopup:'dialog'},
+      {label:'현재 버전 업데이트',action:()=>onLibrary(row.entry,'update'),hidden:!library.includes('update'),haspopup:'dialog'},
       {label:'버전 선택',action:()=>onSwitch(row.entry),hidden:!canSwitch(row.entry),haspopup:'dialog'},
       {label:'제거',action:()=>onRemove(row.entry.id),style:'danger'}
     ],{returnFocus:row.select,label:'곡 작업',event});
@@ -90,9 +115,8 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
       if(label){
         const name=el('span',label,'entry-version-name');name.title=label;select.append(name);
       }
-      const description=[key&&'키 '+key,label&&'버전 '+label].filter(Boolean).join(', ');
-      if(description)select.setAttribute('aria-description',description);
       const row={node,select,more,entry};
+      describe(row);
       select.ondblclick=handle(()=>{selectRow(row);onSettings();});
       node.oncontextmenu=handle(event=>{
         if(event.target.matches('input'))return;
@@ -200,5 +224,5 @@ export function mountEntryList(host,{onSelect,onRename,onSettings,onMove,onRemov
     const row=rows.find(row=>row.entry.id===id);
     if(row)rename(row);
   }
-  return {draw,select,focus,startRename,relabel};
+  return {draw,select,focus,startRename,relabel,refreshStatus};
 }

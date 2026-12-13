@@ -1,3 +1,4 @@
+import { checkFormat, checkPageFormat, versionPage } from './format.mjs';
 import { checkVersionFields } from './library-metadata.mjs';
 import { A4, TEXT_ALIGNS, TEXT_VALIGNS, bookPageLayout, sourceCrop, validPartText } from './geometry.mjs';
 
@@ -65,7 +66,23 @@ function requireValue(condition) {
   if (!condition) throw new Error('문서에 존재하지 않거나 중복된 항목이 있습니다.');
 }
 
-export function checkDocument(doc, {libraryVersion=false,legacy=false}={}) {
+// 저장 선택이 현재 라이브러리 상태와 맞지 않을 때 저장소가 던지는 오류의 머리말. 호출부가 재확인 창을 다시 띄우는 기준이다.
+export const reconfirmSaveMessage = '저장 방식을 다시 확인해 주세요.';
+// keep은 악보집 삭제를 되돌릴 때처럼 라이브러리를 건드리지 않고 저장본의 연결을 그대로 두는 선택이다.
+export const saveChoiceModes = ['new', 'version', 'bookOnly', 'keep'];
+
+// 수록곡을 악보집에만 저장할 때는 bookOnly만 두고 곡·편곡·버전 연결 ID를 두지 않는다. 둘이 섞인 문서는 어느 쪽이 맞는지 알 수 없다.
+function checkEntryLinks(entry, allowBookOnly, libraryVersion) {
+  if (entry.bookOnly !== undefined) {
+    requireValue(allowBookOnly && !libraryVersion && entry.bookOnly === true &&
+      [entry.id, entry.assetId].every(idPresent) &&
+      [entry.songId, entry.arrangementId, entry.versionId].every(id => id == null));
+    return;
+  }
+  requireValue([entry.id, entry.songId, entry.arrangementId, entry.versionId, entry.assetId].every(idPresent));
+}
+
+export function checkDocument(doc, {libraryVersion=false,legacy=false,allowBookOnly=true}={}) {
   requireValue(doc && idPresent(doc.id) && Array.isArray(doc.entries) && Array.isArray(doc.pages));
   if (doc.marginMm !== undefined) bookPageLayout(doc.marginMm);
   // 날짜 입력을 비우면 빈 문자열이 저장된다.
@@ -75,11 +92,16 @@ export function checkDocument(doc, {libraryVersion=false,legacy=false}={}) {
   }
   if (doc.folderId != null && !idPresent(doc.folderId)) throw new Error('악보집 폴더를 확인해 주세요.');
   if (doc.labels !== undefined && !validTags(doc.labels)) throw new Error('악보집 라벨은 문자열 목록이어야 합니다.');
+  if (doc.format !== undefined) {
+    requireValue(allowBookOnly && !libraryVersion);
+    checkFormat(doc.format);
+  }
   const headerError = () => new Error('송폼·키 위치를 확인해 주세요.');
   if (doc.header !== undefined && !(doc.header && validHeaderLayout(doc.header.layout))) throw headerError();
   const entries = new Map();
   for (const entry of doc.entries) {
-    requireValue([entry.id, entry.songId, entry.arrangementId, entry.versionId, entry.assetId].every(idPresent));
+    requireValue(entry && typeof entry === 'object');
+    checkEntryLinks(entry, allowBookOnly, libraryVersion);
     requireValue(!entries.has(entry.id) && (entry.tags == null || validTags(entry.tags)));
     checkVersionFields(entry);
     entries.set(entry.id, entry);
@@ -88,6 +110,8 @@ export function checkDocument(doc, {libraryVersion=false,legacy=false}={}) {
   for (const page of doc.pages) {
     requireValue(idPresent(page.id) && !pageIds.has(page.id) && Array.isArray(page.items));
     pageIds.add(page.id);
+    if (doc.format && page.kind !== 'cover') checkPageFormat(page);
+    else requireValue(['format','formatValues','formatLegacy','formatFit','formatSource'].every(key => page[key] === undefined));
     if (!validHeaderLayout(page.headerLayout) || (page.headerCustom !== undefined && typeof page.headerCustom !== 'boolean')) {
       throw headerError();
     }
@@ -165,8 +189,7 @@ export function extractPages(doc, entryId) {
     }
     if (scores.length === selected.size && !page.shared) {
       // 예외 표시는 악보집 맥락이라 버전에 저장하지 않는다.
-      const { headerCustom, ...rest } = page;
-      pages.push(liftScores(Object.hasOwn(page, 'headerCustom') ? rest : page));
+      pages.push(liftScores(page.format || Object.hasOwn(page, 'headerCustom') ? versionPage(page) : page));
     } else {
       // 메들리의 공통 지시와 페이지에 직접 놓은 객체는 예배에 속한다.
       const items=structuredClone(page.items.filter(item=>selected.has(item.id)||selected.has(item.parentId)));

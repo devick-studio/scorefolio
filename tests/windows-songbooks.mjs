@@ -1,3 +1,4 @@
+import {confirmSongSave} from './windows-redesign-helpers.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,mkdtemp} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -51,7 +52,8 @@ async function newFolder(name){
 
 async function save(name){
   await button('악보집 저장').click();
-  await win.getByRole('status').getByText('악보집 저장됨 · '+name,{exact:true}).waitFor();
+  await confirmSongSave(win);
+  await win.getByRole('status').getByText('악보집 저장됨 · '+name).waitFor();
   await win.locator('#save:enabled').waitFor();
 }
 

@@ -7,7 +7,7 @@ import {createCanvas} from '@napi-rs/canvas';
 import {PDFDocument,rgb} from 'pdf-lib';
 import {_electron as electron} from 'playwright-core';
 import {A4} from '../domain/geometry.mjs';
-import {command,importSong,inspector,outline} from './windows-redesign-helpers.mjs';
+import {confirmSongSave,command,importSong,inspector,outline} from './windows-redesign-helpers.mjs';
 
 const dir=await mkdtemp(join(tmpdir(),'scorefolio-page-import-'));
 const env={...process.env,SCOREFOLIO_DATA_DIR:join(dir,'data'),SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
@@ -418,6 +418,7 @@ try {
   assert.deepEqual(await readDraft(),record,'잘못된 파일을 탐색기에 놓아도 부분 삽입하지 않습니다.');
 
   await button('악보집 저장').click();
+  await confirmSongSave(win);
   await status('악보집 저장됨');
   await Promise.all([...files.values()].map(file=>rm(file)));
   await app.close();

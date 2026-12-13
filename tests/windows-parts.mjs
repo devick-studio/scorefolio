@@ -1,4 +1,4 @@
-import {importSong,outline,inspector} from './windows-redesign-helpers.mjs';
+import {confirmSongSave,importSong,outline,inspector} from './windows-redesign-helpers.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -82,8 +82,18 @@ try {
   for(const letter of ['A','B','C','D'])assert.equal(await choice(letter).count(),1);
   await choice('A').click();
   await place('A',50,160);
+  await win.keyboard.press('b');
+  await place('B',110,160);
+  assert.equal(await art().getByText('A',{exact:true}).count(),1);
+  await art().getByText('A',{exact:true}).click();
+  await win.keyboard.press('d');
+  await art().getByText('D',{exact:true}).waitFor();
+  assert.equal(await art().getByText('B',{exact:true}).count(),1);
+  await win.locator('.score-editor__viewport').press('Control+z');
+  await win.locator('.score-editor__viewport').press('Control+z');
   await win.locator('.score-editor__viewport').press('Control+z');
   await art().getByText('A',{exact:true}).waitFor({state:'detached'});
+  await button('파트 도장').click();
   await win.locator('#editor-options [data-notation="sections"]').click();
   for(const letter of ['V','P','C','B'])assert.equal(await choice(letter).count(),1);
 
@@ -100,6 +110,7 @@ try {
     await place(text,x,y);
   }
   await button('악보집 저장').click();
+  await confirmSongSave(win);
   await status('악보집 저장됨');
   const saved=await win.evaluate(async()=>{
     const {services}=await window.folio.list();

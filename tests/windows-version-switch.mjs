@@ -88,6 +88,10 @@ try {
   assert.equal(await menuItem('버전 선택').count(),0);
   await win.keyboard.press('End');
   await win.keyboard.press('ArrowUp');
+  assert.equal(await menuItem('현재 버전 업데이트').evaluate(node=>node===document.activeElement),true);
+  await win.keyboard.press('ArrowUp');
+  assert.equal(await menuItem('기존 곡에 새 버전 추가').evaluate(node=>node===document.activeElement),true);
+  await win.keyboard.press('ArrowUp');
   assert.equal(await menuItem('곡 설정').evaluate(node=>node===document.activeElement),true);
   await win.keyboard.press('Escape');
   assert.equal(await btn(thirdTitle).evaluate(node=>node===document.activeElement),true);

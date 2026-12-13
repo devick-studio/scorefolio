@@ -1,4 +1,4 @@
-import {importSong} from './windows-redesign-helpers.mjs';
+import {confirmSongSave,importSong} from './windows-redesign-helpers.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -21,6 +21,7 @@ const viewport=()=>win.locator('.score-editor__viewport');
 
 async function saved(){
   await button('악보집 저장').click();
+  await confirmSongSave(win);
   await status('악보집 저장됨');
   const doc=await win.evaluate(async()=>{
     const {services}=await window.folio.list();
@@ -55,7 +56,7 @@ try {
   await win.getByLabel('이 페이지 송폼',{exact:true}).fill('2절');
   await art().getByText('2절',{exact:true}).waitFor();
 
-  await button('송폼·키 편집').click();
+  await button('악보집 서식 편집').click();
   // 블록은 내용 영역 안에만 놓이므로 폭을 줄인 뒤 옮긴다.
   await setNumber('폭 (pt)',300);
   await setNumber('X (pt)',100);
@@ -92,7 +93,7 @@ try {
   assert.equal(pages.find(page=>page.form==='2절').headerLayout.y,500,'모드 안 실행 취소는 마지막 변경만 되돌립니다.');
 
   await button('편집 닫기').click();
-  await button('송폼·키 편집').waitFor();
+  await button('악보집 서식 편집').waitFor();
   await art().getByText('2절',{exact:true}).dblclick();
   await win.getByLabel('이 페이지만 다르게',{exact:true}).waitFor();
   // 송폼 영역을 두 번 클릭하면 송폼 칸으로 커서를 옮겨 바로 고칠 수 있다.
@@ -101,7 +102,7 @@ try {
     return [active?.closest('label')?.firstChild?.textContent,active?.selectionStart,active?.value.length];
   }),['이 페이지 송폼',2,2]);
   await viewport().press('Escape');
-  await button('송폼·키 편집').waitFor();
+  await button('악보집 서식 편집').waitFor();
   assert.deepEqual(errors,[]);
   console.log('Windows 송폼·키 편집 모드 공통 위치·예외·실행 취소·진입과 종료 검증 통과');
 } finally {

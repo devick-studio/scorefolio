@@ -119,6 +119,15 @@ main:has(#workspace:not([hidden]))>#service-view { overflow: hidden; }
   padding: 0; border: 0; background: transparent;
 }
 #page-fields .field { width: 100%; }
+#page-fields:has(.format-panel) { grid-template-columns: minmax(0,1fr); }
+.format-panel { display: grid; align-items: center; width: 100%; min-width: 0; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.format-panel .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.format-panel .row > :is(.field,select,strong) { min-width: 0; flex: 1 1 70px; }
+.format-panel select { max-width: 100%; }
+.format-panel p { margin: 0; }
+.format-panel summary { cursor: pointer; }
+.format-panel details button { margin: 4px 4px 0 0; }
+.format-panel button[aria-pressed=true] { color: var(--accent); border-color: currentColor; }
 #page-identity { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 #page-fields h3 { font-size: 13px; margin: 0 0 2px; }
 #page-fields .property-scope { border-top: 1px solid var(--line); padding-top: 10px; width: 100%; }

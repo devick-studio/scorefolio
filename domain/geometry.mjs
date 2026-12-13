@@ -289,7 +289,17 @@ export function alignHeaderLayout(layout, h, command, pageHeight = A4.height) {
   return clampHeaderLayout(next, pageHeight);
 }
 
+export function formatLabel(page, box) {
+  const { id, field, hidden, ...style } = box;
+  const text = field === 'text' ? box.text : (page[field] ?? page.formatValues?.[field] ?? '');
+  const item = { ...style, kind: 'text', text, formatId: id };
+  if (box.bold || box.italic) item.formats = [{ from: 0, to: text.length, bold: box.bold, italic: box.italic }];
+  return item;
+}
+
 export function pageLabels(page, measure, pageHeight = A4.height) {
+  if (page.format && !page.formatLegacy) return page.format.filter(box => !box.hidden)
+    .map(box => formatLabel(page, box)).filter(item => item.text.trim());
   const labels = [];
   const block = headerLayout(page);
   const left = block.x,

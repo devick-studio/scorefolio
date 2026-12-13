@@ -402,6 +402,7 @@ try {
     await window.folio.updateArrangement(song.arrangements[0].id,{key:'A'});
   });
   await btn('현재 버전 업데이트').click();
+  await btn('업데이트').click();
   await modal.getByRole('alert').filter({hasText:'새 버전'}).waitFor();
   assert.equal(await memo.inputValue(),'저장 충돌 뒤 다시 시도');
   assert.notEqual((await state()).draft.entries[0].memo,'저장 충돌 뒤 다시 시도');
@@ -456,6 +457,12 @@ try {
     input.value=title;
     input.dispatchEvent(new InputEvent('input',{bubbles:true}));
   },changedTitle);
+  const choices=win.locator('.save-choices');
+  const mode=choices.getByRole('combobox',{name:'저장 방식'});
+  assert.equal(await mode.inputValue(),'bookOnly');
+  await mode.selectOption('version');
+  await choices.getByRole('combobox',{name:'대상 곡',exact:true}).selectOption(beforeReregister.songId);
+  await choices.getByRole('button',{name:'저장',exact:true}).click();
   await win.waitForFunction(async({title,versionId})=>{
     const saved=await window.folio.loadDraft();
     return saved?.title===title&&saved.entries[0].versionId!==versionId;

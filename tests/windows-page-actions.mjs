@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {_electron as electron} from 'playwright-core';
 import {createCover,createEntry,emptyPage,newService,sourcePages} from '../domain/document.mjs';
-import {outline} from './windows-redesign-helpers.mjs';
+import {confirmSongSave,outline} from './windows-redesign-helpers.mjs';
 
 async function withBook(run,configure=()=>{}){
   const dir=await mkdtemp(join(tmpdir(),'scorefolio-page-actions-'));
@@ -143,6 +143,7 @@ test('여러 장을 곡 목록 빈 영역과 기존 곡 행으로 드롭하고 �
   await button('2. 빈 곡').click();
   assert.deepEqual(await selected(),[a,b]);
   await button('악보집 저장').click();
+  await confirmSongSave(win);
   await win.getByRole('status').filter({hasText:'악보집 저장됨'}).waitFor();
   const saved=await win.evaluate(async()=>{const list=await window.folio.list();return window.folio.service(list.services[0].id);});
   assert.deepEqual(saved.entries.map(entry=>entry.id),[first.id,second.id,id]);
@@ -175,6 +176,7 @@ test('악보 객체 없는 장으로 만든 곡을 저장하고 다시 실행한
   await button('3. 옮긴 곡').waitFor();
   assert.deepEqual(await selected(),[blank]);
   await button('악보집 저장').click();
+  await confirmSongSave(win);
   await win.getByRole('status').filter({hasText:'악보집 저장됨'}).waitFor();
   await win.reload();
   await win.getByRole('status').filter({hasText:'준비됨'}).waitFor();

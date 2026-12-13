@@ -10,7 +10,7 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { _electron as electron } from 'playwright-core';
 import { A4, scoreMatrix, transformPoint } from '../domain/geometry.mjs';
 import { createEntry, newService, sourcePages } from '../domain/document.mjs';
-import {command,outline} from './windows-redesign-helpers.mjs';
+import {confirmSongSave,command,outline} from './windows-redesign-helpers.mjs';
 
 const firstSong='시작 악보';
 const nextSong='연결 악보';
@@ -159,6 +159,7 @@ try {
   await pages.nth(3).waitFor();
   await status('악보를 추가했습니다');
   await button('악보집 저장').click();
+  await confirmSongSave(win);
   await status('악보집 저장됨');
   const imported=await win.evaluate(async()=>{
     const {services}=await window.folio.list();
@@ -201,7 +202,9 @@ try {
   // 선택되지 않은 악보를 끌면 범위 선택이 되므로 먼저 클릭해 선택한 뒤 끈다.
   const pick=await point(grab.x,grab.y);
   await win.mouse.click(pick.x,pick.y);
+  await win.keyboard.down('Alt');
   await drag(grab.x,grab.y,130+piece.w*.4,520+piece.h*.35);
+  await win.keyboard.up('Alt');
   edited=await draftAfter(doc=>doc.pages[2].items[1].y>510);
   const positioned=edited.pages[2].items[1];
   assert.ok(Math.abs(positioned.x-130)<3 && Math.abs(positioned.y-520)<3);
@@ -284,6 +287,7 @@ try {
   await win.locator('#modal').waitFor({state:'hidden'});
   assert.equal(await countArrangements(),beforeCount+1);
   await button('악보집 저장').click();
+  await confirmSongSave(win);
   await status('악보집 저장됨');
   await button('악보집 목록으로').click();
   await button(serviceName+' 열기').click();

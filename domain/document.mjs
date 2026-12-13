@@ -1,4 +1,5 @@
 import {A4,MAX_HEADER_BOTTOM,bookPageLayout,clampHeaderLayout,headerLayout,headerStyle,sourceCrop} from './geometry.mjs';
+import {scoreRect} from './format.mjs';
 import {extractPages} from './store-document.mjs';
 
 const uid = () => crypto.randomUUID();
@@ -30,6 +31,19 @@ export function servicePdfName(doc) {
 }
 export function titleHasDate(doc) {
   return Boolean(doc.date)&&(doc.title===doc.date||doc.title?.startsWith(doc.date+' '));
+}
+export function refreshFormatValues(doc){
+  if(!doc?.format)return;
+  const entries=new Map(doc.entries.map(entry=>[entry.id,entry]));
+  for(const [index,page] of doc.pages.entries()){
+    if(page.kind==='cover')continue;
+    page.format ??= structuredClone(doc.format);
+    const owners=new Set(page.items.filter(item=>item.kind==='score').map(item=>item.entryId));
+    const owner=page.entryId ?? (!page.shared && owners.size===1?[...owners][0]:undefined);
+    const entry=entries.get(owner);
+    page.formatValues={title:entry?.title ?? '',bpm:String(entry?.bpm ?? ''),book:serviceDisplayName(doc),
+      date:doc.date ?? '',number:String(index+1)};
+  }
 }
 export function emptyPage() { return {id:uid(),form:'',key:'',items:[]}; }
 export function createCover(doc) {
@@ -76,7 +90,12 @@ export function fitDefaultScoreBelowHeader(page,area,pageHeight=A4.height,previo
     return Object.keys(previous).every(key=>Math.abs(score[key]-previous[key])<=1e-6);
   });
   if(score.angle||!isDefault)return;
-  Object.assign(score,defaultPlacement(score.nativeWidth,score.nativeHeight,headerBottom,pageHeight));
+  const placement=defaultPlacement(score.nativeWidth,score.nativeHeight,headerBottom,pageHeight);
+  if(page.format){
+    page.formatFit ??= {base:scoreRect(score),area:previousHeader};
+    page.formatFit.auto=placement;
+  }
+  Object.assign(score,placement);
   page.defaultHeaderBottom=headerBottom;
 }
 
@@ -258,12 +277,15 @@ export function entryMatchesVersion(doc,entryId,version,normalize) {
     normalize(copy);
     return copy;
   }):version.pages;
-  const shape=pages=>JSON.stringify(pages.map(page=>{
+  return JSON.stringify(versionShape(extractPages(doc,entryId)))===JSON.stringify(versionShape(versionPages));
+}
+
+export function versionShape(pages){
+  return pages.map(page=>{
     const order=new Map(page.items.map((item,index)=>[item.id,index]));
     return {...page,id:undefined,entryId:undefined,headerCustom:undefined,items:page.items.map(item=>({...item,id:undefined,entryId:undefined,
       parentId:item.parentId==null?item.parentId:order.get(item.parentId)}))};
-  }));
-  return shape(extractPages(doc,entryId))===shape(versionPages);
+  });
 }
 export function pageHasEntry(page,entryId) {
   if(!entryId||page.kind==='cover')return false;
@@ -288,7 +310,14 @@ function writeHeader(page,{styles,layout}) {
 
 // 악보집에 들어오는 페이지에 공통값을 기록한다. 공통값이 없거나 표지면 바꾸지 않는다.
 export function applyBookHeader(doc,page) {
-  if(!doc.header||page.kind==='cover')return false;
+  if(page.kind==='cover')return false;
+  if(doc.format){
+    page.format=structuredClone(doc.format);
+    delete page.headerCustom;
+    delete page.formatLegacy;
+    return true;
+  }
+  if(!doc.header)return false;
   writeHeader(page,doc.header);
   delete page.headerCustom;
   return true;
@@ -313,21 +342,39 @@ export function setPageHeader(page,{styles,layout},pageHeight=A4.height) {
   writeHeader(page,{styles,layout:clampHeaderLayout(layout,pageHeight)});
 }
 
-const HEADER_STATE_KEYS=['headerStyles','headerLayout','headerCustom'];
+const HEADER_STATE_KEYS=['headerStyles','headerLayout','headerCustom','format','formatLegacy','formatFit','formatValues','formatSource'];
 
 // 송폼·키 편집 모드 실행 취소용 상태. 글자와 악보 배치는 담지 않는다(복원 뒤 현재 글자 기준으로 다시 맞춘다).
 export function headerState(doc) {
-  return structuredClone({header:doc.header,pages:doc.pages.map(page=>Object.fromEntries(
+  return structuredClone({header:doc.header,...(doc.format?{format:doc.format}:{}),pages:doc.pages.map(page=>Object.fromEntries(
     [['id',page.id],...HEADER_STATE_KEYS.filter(key=>Object.hasOwn(page,key)).map(key=>[key,page[key]])]))});
 }
 
 // 상태를 되돌리고 되돌린 페이지를 돌려준다. 호출한 쪽이 기본 배치 악보를 다시 맞춘다.
 export function restoreHeaderState(doc,state) {
+  if(state.format)doc.format=structuredClone(state.format);else delete doc.format;
   if(state.header)doc.header=structuredClone(state.header);else delete doc.header;
   const restored=[];
+  for(const page of doc.pages){
+    if(page.kind==='cover' || state.pages.some(saved=>saved.id===page.id))continue;
+    if(doc.format)page.format=structuredClone(doc.format);
+    else{
+      for(const key of HEADER_STATE_KEYS)if(key.startsWith('format'))delete page[key];
+      applyBookHeader(doc,page);
+    }
+  }
   for(const saved of state.pages){
     const page=doc.pages.find(item=>item.id===saved.id);
     if(!page)continue;
+    if(page.formatFit && !saved.formatFit){
+      const {base,auto,area}=page.formatFit;
+      const scores=page.items.filter(item=>item.kind==='score');
+      if(scores.length===1 && Object.keys(scoreRect(auto)).every(key=>scores[0][key]===auto[key])){
+        Object.assign(scores[0],scoreRect(base));
+        if(area===undefined)delete page.defaultHeaderBottom;
+        else page.defaultHeaderBottom=area;
+      }
+    }
     for(const key of HEADER_STATE_KEYS){
       if(Object.hasOwn(saved,key))page[key]=structuredClone(saved[key]);else delete page[key];
     }

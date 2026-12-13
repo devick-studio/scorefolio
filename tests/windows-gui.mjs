@@ -1,3 +1,4 @@
+import {confirmSongSave} from './windows-redesign-helpers.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -57,7 +58,8 @@ try {
     observer.observe(state,{childList:true,characterData:true,subtree:true});
   });
   await win.keyboard.press('Control+s');
-  await status.getByText('악보집 저장됨 · 통합 검증 예배',{exact:true}).waitFor();
+  await confirmSongSave(win);
+  await status.getByText('악보집 저장됨 · 통합 검증 예배').waitFor();
   assert.equal(await title.isVisible(),true,'저장하면 악보집 편집 화면이 유지되어야 합니다.');
   await saveState('저장됨').waitFor();
   assert.equal(await win.evaluate(()=>window.sawSaving),true,'저장 중 상태를 표시해야 합니다.');
@@ -131,7 +133,8 @@ try {
     db.exec('DROP TRIGGER simulate_save_failure');
   } finally {db.close();}
   await button('악보집 저장').click();
-  await status.getByText('악보집 저장됨 · 편집 중인 악보집',{exact:true}).waitFor();
+  await confirmSongSave(win);
+  await status.getByText('악보집 저장됨 · 편집 중인 악보집').waitFor();
   await saveState('저장됨').waitFor();
   assert.equal(await title.isVisible(),true,'버튼으로 저장한 뒤에도 악보집 편집 화면이 유지되어야 합니다.');
   assert.equal(await title.inputValue(),'편집 중인 악보집');
@@ -156,7 +159,8 @@ try {
   await saveState('변경 사항 있음').waitFor();
   assert.equal(await title.inputValue(),'지난 예배 악보집');
   await button('악보집 저장').click();
-  await status.getByText('악보집 저장됨 · 지난 예배 악보집',{exact:true}).waitFor();
+  await confirmSongSave(win);
+  await status.getByText('악보집 저장됨 · 지난 예배 악보집').waitFor();
   await win.reload();
   await books.nth(1).waitFor();
   const names=()=>books.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')));

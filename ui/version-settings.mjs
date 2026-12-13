@@ -114,13 +114,15 @@ export function openEntrySettings({entry,songs,onApply,onSave,closeGuards=[]}) {
     update.disabled=stale;
     create.textContent=match?'새 버전으로 저장':'새 곡으로 저장';
     create.disabled=!title;
+    // 악보집에만 저장한 곡은 이 창에서 처음 라이브러리에 등록할 수 있다.
+    const only=entry.bookOnly?'이 곡은 악보집에만 저장되어 있습니다. ':'';
     if(!title)target.textContent='곡명을 입력하세요.';
-    else if(!match)target.textContent='「'+title+'」을 새 곡으로 저장합니다.';
+    else if(!match)target.textContent=only+'「'+title+'」을 새 곡으로 저장합니다.';
     else if(stale)target.textContent='「'+match.title+'」의 버전이 바뀌었습니다. 새 버전으로 저장할 수 있습니다.';
     else if(canUpdate){
       const name=versionName(match,linkedVersion);
       target.textContent='「'+match.title+'」의 새 버전을 만들거나 현재 버전 「'+name+'」을 업데이트합니다.';
-    } else target.textContent='「'+match.title+'」에 새 버전을 저장합니다.';
+    } else target.textContent=only+'「'+match.title+'」에 새 버전을 저장합니다.';
   }
   function readPatch() {
     const title=input.value.trim();
@@ -136,8 +138,12 @@ export function openEntrySettings({entry,songs,onApply,onSave,closeGuards=[]}) {
     feedback.textContent='';
     try {
       const patch=readPatch();
-      patch.title=matchingSong()?.title??patch.title;
-      await withDialogSave(panel,async()=>{await onSave(patch,mode);closeDialog();});
+      const match=matchingSong();
+      patch.title=match?.title??patch.title;
+      // 입력한 곡명으로 대상을 다시 찾지 않고 지금 보이는 곡 ID로 저장한다. 그 사이 곡이 삭제되거나 이름이 바뀌면 저장소가 거절한다.
+      const options=mode==='new'&&match?{songId:match.id}:{};
+      // onSave가 false를 돌려주면(확인 창에서 취소) 곡 설정 창을 그대로 둔다.
+      await withDialogSave(panel,async()=>{if(await onSave(patch,mode,options)!==false)closeDialog();});
     } catch(error){feedback.textContent=error.message;}
   }
   const update=button('현재 버전 업데이트',()=>save('update'));
@@ -145,7 +151,8 @@ export function openEntrySettings({entry,songs,onApply,onSave,closeGuards=[]}) {
   // 라이브러리 저장은 부가 동작이므로 접힌 영역에 두고, 창을 열 때마다 접힌 상태로 시작한다.
   const library=el('div',null,'version-save');
   library.id='version-save-region';library.hidden=true;
-  library.append(target,row(update,create));
+  const instant=el('p','라이브러리에는 바로 반영됩니다. 이후 악보집 저장을 취소해도 이 작업은 취소되지 않습니다.','muted version-save-note');
+  library.append(target,instant,row(update,create));
   const disclosure=button('',()=>{
     library.hidden=!library.hidden;
     disclosure.setAttribute('aria-expanded',String(!library.hidden));

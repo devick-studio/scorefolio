@@ -140,6 +140,9 @@ dialog.library-editor-dialog { width: min(1250px,96vw); height: 94vh; max-height
   .library-editor-host .score-editor__bar--options:not(:has([data-options]:not([hidden]),.score-editor__link:not([hidden]))) {
     height: auto; padding-block: 3px;
   }
+  .library-editor-host .score-editor__line:not(:has([data-options]:not([hidden]),.score-editor__link:not([hidden]))) {
+    min-height: 0;
+  }
   .library-editor-footer { gap: 6px; }
   .library-editor-footer > .row { gap: 6px; }
   .library-editor-footer > .muted { order: 1; flex-basis: 100%; text-align: start; }

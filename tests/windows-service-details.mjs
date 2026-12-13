@@ -1,4 +1,4 @@
-import {command,outline,inspector} from './windows-redesign-helpers.mjs';
+import {confirmSongSave,command,outline,inspector} from './windows-redesign-helpers.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -52,7 +52,8 @@ async function verifyMovementMargins(win){
     }
   }
   await btn('악보집 저장').click();
-  await status.getByText('악보집 저장됨 · '+title,{exact:true}).waitFor();
+  await confirmSongSave(win);
+  await status.getByText('악보집 저장됨 · '+title).waitFor();
   await btn('악보집 목록으로').click();
   await btn(title+' 열기').click();
   await rect.waitFor();
@@ -112,7 +113,7 @@ async function verifyEntryOutline(win){
 
   await firstRow.click({button:'right'});
   const menu=win.getByRole('menu',{name:'곡 작업',exact:true});
-  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),['이름 변경','곡 설정','제거']);
+  assert.deepEqual(await menu.getByRole('menuitem').allTextContents(),['이름 변경','곡 설정','라이브러리에 새 곡으로 등록','제거']);
   await win.keyboard.press('Escape');
   await song('첫 번째 악보 더보기').click();
   await menu.getByRole('menuitem',{name:'이름 변경',exact:true}).click();
@@ -184,7 +185,8 @@ try {
   const open=name=>btn(name+' 열기');
   const save=async name=>{
     await btn('악보집 저장').click();
-    await status.getByText('악보집 저장됨 · '+name,{exact:true}).waitFor();
+    await confirmSongSave(win);
+    await status.getByText('악보집 저장됨 · '+name).waitFor();
     await btn('악보집 목록으로').click();
     await open(name).click();
     await btn('악보집 정보').click();

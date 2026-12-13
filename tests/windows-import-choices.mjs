@@ -1,3 +1,4 @@
+import {confirmSongSave} from './windows-redesign-helpers.mjs';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -59,6 +60,7 @@ try {
   await button('가져오기').click();
   await status('한 곡으로 담았습니다');
   await button('악보집 저장').click();
+  await confirmSongSave(win);
   await status('악보집 저장됨');
   const book=await win.evaluate(async()=>{
     const {services}=await window.folio.list();

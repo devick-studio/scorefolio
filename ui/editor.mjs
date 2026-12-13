@@ -5,6 +5,7 @@ import {
 import { A4, MIN_HEADER_WIDTH, bookPageLayout, clampHeaderLayout, fontName, isBoxText, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, toScoreSpace, validPartText } from '../domain/geometry.mjs';
 import { pageAfterEditingItems } from '../domain/document.mjs';
 import { measureMarkText, pageHeaderBox, pagePlacementArea, renderPage, textLayout } from './scene.mjs';
+import { drawBoxes, formatDrag, formatHit, moveFormat } from './format-canvas.mjs';
 import { drawGuides, magnetControls, magnetPoint, moveBoxes } from './magnet.mjs';
 import { editorIcon } from './editor-icons.mjs';
 import { enableArrowInput } from './arrow-input.mjs';
@@ -228,7 +229,7 @@ function buildEditor(host) {
 }
 
 export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,revealOptions,activateOptions,viewHost,onDraftPage=()=>{},onStatus=()=>{},
-  onHeaderEdit,onHeaderLayout,onHeaderExit,onHeaderHistory}) {
+  formatIds,onFormatSelect,onFormatChange,onHeaderEdit,onHeaderLayout,onHeaderExit,onHeaderHistory}) {
   const {root,paper,content,art,overlay,marginGuide}=buildEditor(host);
   // 여백에 따라 늘어난 논리 페이지(bookPageLayout). 종이(paper)는 실제 A4이고 내용(content)이 이 논리 페이지다.
   let marginMm=0,pageLayout=bookPageLayout(0);
@@ -738,7 +739,19 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       return;
     }
     if (headerMode) {
-      drawHeaderBox();
+      if(page.format){
+        drawBoxes(page,drag?.boxes ?? page.format,formatIds,svg,overlay,zoom*pageLayout.scale);
+        if(drag?.boxes){
+          for(const node of art.querySelectorAll('[data-format-id]')){
+            const index=page.format.findIndex(box=>box.id===node.dataset.formatId);
+            if(index<0 || !formatIds.has(node.dataset.formatId))continue;
+            const before=page.format[index],after=drag.boxes[index];
+            node.style.translate=(after.x-before.x)+'px '+(after.y-before.y)+'px';
+            movingNodes.push(node);
+          }
+        }
+      }
+      else drawHeaderBox();
       drawGuides(drag,overlay,svg,pageLayout,zoom);
       return;
     }
@@ -816,8 +829,13 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     else if (key==='escape') drag?cancelDrag():onHeaderExit?.();
     else if (steps[key] && !event.ctrlKey && !event.altKey && !event.metaKey) {
       const [dx,dy]=steps[key].map(value=>value*(event.shiftKey?10:1));
-      const {x,y,w}=pageHeaderBox(page,pageLayout.height);
-      onHeaderLayout?.(clampHeaderLayout({x:x+dx,y:y+dy,w},pageLayout.height));
+      if(page.format){
+        const move=formatDrag(page,formatIds,{x:0,y:0});
+        onFormatChange(moveFormat(page.format,move,{x:dx,y:dy},pageLayout));
+      }else{
+        const {x,y,w}=pageHeaderBox(page,pageLayout.height);
+        onHeaderLayout?.(clampHeaderLayout({x:x+dx,y:y+dy,w},pageLayout.height));
+      }
     } else return;
     event.preventDefault();
   }
@@ -1336,6 +1354,21 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     // 여백 영역은 선택 도구의 범위 선택만 시작할 수 있다.
     if(event.target===paper && content.style.transform && mode!=='select')return;
     if (!page || event.button!==0 || mode==='pan' || pan || event.target.closest('.score-editor__input')) return;
+    if(headerMode && page.format){
+      const p=getPoint(event),id=event.target.dataset?.format ?? formatHit(page,p)?.id;
+      viewport.focus({preventScroll:true});event.preventDefault();
+      if(!id)return;
+      const corner=event.target.dataset.corner;
+      if(event.ctrlKey || event.shiftKey && !formatIds.has(id)){
+        if(formatIds.has(id))formatIds.delete(id);else formatIds.add(id);
+      }else if(!formatIds.has(id)){formatIds.clear();formatIds.add(id);}
+      onFormatSelect();
+      if(formatIds.has(id)){
+        drag=formatDrag(page,formatIds,p,event.pointerId,corner);
+        paper.setPointerCapture(event.pointerId);
+      }
+      return;
+    }
     if (headerMode) {
       const p=getPoint(event),box=pageHeaderBox(page,pageLayout.height);
       const handle=event.target.dataset?.headerHandle;
@@ -1436,6 +1469,14 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const axisPoint=straight?constrainAxis(drag.from,p):p;
     const scale=zoom*pageLayout.scale;
     const options={scale,alt,settings:magnetSettings(),locked:straight?(axisPoint.y===drag.from.y?'y':'x'):undefined};
+    if(drag.type==='format'){
+      drag.to=p;
+      if(Math.hypot(p.x-drag.from.x,p.y-drag.from.y)*scale>=3){
+        drag.boxes=moveFormat(page.format,drag,drag.corner?p:axisPoint,pageLayout,options);
+      }else drag.boxes=drag.snap=undefined;
+      redrawOverlay();
+      return;
+    }
     if (drag.type==='header-move' || drag.type==='header-resize') {
       drag.to=p;
       if(drag.type==='header-move'){
@@ -1513,7 +1554,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
 
   function updateStrokeModifier(event) {
     // 끄는 도중 Shift를 누르거나 떼도 직선·축 고정을 바로 바꾼다.
-    if (['Shift','Alt'].includes(event.key) && drag?.to && ((drag.type==='draw' && (isStroke(drag.item.kind) || drag.item.kind==='line')) || drag.type==='move' || drag.type==='header-move')) {
+    if (['Shift','Alt'].includes(event.key) && drag?.to && ((drag.type==='draw' && (isStroke(drag.item.kind) || drag.item.kind==='line')) || drag.type==='move' || drag.type==='header-move' || drag.type==='format')) {
       updateDragPreview(drag.to,event.shiftKey,event.altKey);
     }
   }
@@ -1535,6 +1576,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const marquee=drag;
     const {type,preview,from,item,moveTo,movePlan}=drag;
     cancelDrag();
+    if(type==='format'){
+      if(marquee.boxes)onFormatChange(marquee.boxes);
+      return;
+    }
     if (type==='header-move' || type==='header-resize') {
       const {header,start}=marquee;
       if (header && (header.x!==start.x || header.y!==start.y || header.w!==start.w)) onHeaderLayout?.(header);
@@ -1964,7 +2009,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     // 송폼·키 영역을 두 번 클릭하면 편집 모드에 들어가고, 편집 중 영역 밖을 두 번 클릭하면 나간다.
     if (page && !drag && !typing && (headerMode || (onHeaderEdit && mode==='select' && page.kind!=='cover' &&
         (page.form || page.key) && !event.ctrlKey && !event.shiftKey))) {
-      const inside=headerInside(getPoint(event));
+      const field=page.format && formatHit(page,getPoint(event))?.field;
+      const inside=page.format?!!field:headerInside(getPoint(event));
       if (headerMode) {
         if (!inside) onHeaderExit?.();
         return;
@@ -1972,7 +2018,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       // 송폼·키 영역 안에 놓인 마킹은 기존처럼 그 마킹을 고친다.
       const under=hit(document.elementFromPoint(event.clientX,event.clientY),event);
       if (inside && (!under || under.kind==='score')) {
-        onHeaderEdit();
+        if(!page.format || field==='key' || field==='form')onHeaderEdit(field);
         return;
       }
     }

@@ -84,6 +84,19 @@
 .workflow-song-sheet > .workflow-paper { inline-size: min(100cqw, 100cqh * 210 / 297); }
 .workflow-actions { justify-content: flex-end; border-block-start: 1px solid var(--line); }
 .workflow-actions .version-error { margin: 0 auto 0 0; }
+.save-choices { display: grid; gap: 12px; max-block-size: min(70dvh, 560px); overflow-y: auto; }
+.save-choices > p { margin: 0; }
+.save-choices-notice { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--control-radius); color: var(--error); }
+.save-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 12px; min-inline-size: 0; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--control-radius); }
+.save-choice-target:not([hidden]) { display: grid; gap: 6px; min-inline-size: 0; }
+.save-choice > legend { padding-inline: 4px; font-weight: 600; overflow-wrap: anywhere; }
+.save-choice .field { min-inline-size: 0; margin: 0; }
+.save-choice .field input,.save-choice .field select { inline-size: 100%; }
+.save-choice-broken,.save-choice-hint { grid-column: 1 / -1; margin: 0; color: var(--muted); }
+.save-choice-broken { color: var(--error); }
+.save-choice-hint[hidden] { display: none; }
+.entry-registration { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+.entry-registration[data-state=broken] { color: var(--error); }
 .workflow-actions .version-error:empty,.book-preview > .version-error:empty { display: none; }
 .song-picker-info { display: grid; gap: 2px; margin-inline-end: auto; min-inline-size: 0; }
 .song-picker-info .version-error,.song-picker-summary { margin: 0; }

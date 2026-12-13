@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {createCanvas} from '@napi-rs/canvas';
 import {_electron as electron} from 'playwright-core';
 import {createEntry,newService,sourcePages} from '../domain/document.mjs';
-import {command,inspector,outline} from './windows-redesign-helpers.mjs';
+import {confirmSongSave,command,inspector,outline} from './windows-redesign-helpers.mjs';
 
 const dir=await mkdtemp(join(tmpdir(),'scorefolio-pages-'));
 const env={...process.env,SCOREFOLIO_DATA_DIR:dir,SCOREFOLIO_TEST_ALLOW_QUIT:'1'};
@@ -91,6 +91,7 @@ try {
   assert.ok(spreadPdf.getPageCount()<5&&spreadPdf.getPageCount()>=3,'두 쪽씩 PDF는 쪽을 묶어 장 수가 줄어듭니다: '+spreadPdf.getPageCount());
   await pages.first().getByText(doc.title,{exact:true}).waitFor();
   await button('악보집 저장').click();
+  await confirmSongSave(win);
   await win.getByRole('status').filter({hasText:'악보집 저장됨'}).waitFor();
   await button('악보집 목록으로').click();
   await button('표지 보기').click();
@@ -127,6 +128,7 @@ try {
   const selectionBeforeSave=await selected();
   const activeBeforeSave=await win.locator('#pages [aria-current=page]').getAttribute('data-page-id');
   await button('악보집 저장').click();
+  await confirmSongSave(win);
   await win.getByRole('status').filter({hasText:'악보집 저장됨'}).waitFor();
   assert.deepEqual(await selected(),selectionBeforeSave);
   assert.equal(await win.locator('#pages [aria-current=page]').getAttribute('data-page-id'),activeBeforeSave);
@@ -176,7 +178,8 @@ try {
   await art.getByText('실행 취소 검증',{exact:true}).waitFor({state:'detached'});
   await pages.nth(1).click();
   await button('페이지 관리').click();await button('앞으로 이동').click();
-  await button('악보집 저장').click();await win.getByRole('status').filter({hasText:'악보집 저장됨'}).waitFor();
+  await button('악보집 저장').click();
+  await confirmSongSave(win);await win.getByRole('status').filter({hasText:'악보집 저장됨'}).waitFor();
   await button('악보집 목록으로').click();
   await button(doc.title+' 열기').click();
   await outline(win,'곡 순서');

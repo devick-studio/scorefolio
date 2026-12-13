@@ -1,3 +1,5 @@
+import { refreshFormatValues, versionShape } from './document.mjs';
+import { checkPresets } from './format.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, copyFileSync, existsSync, fsyncSync, openSync, renameSync, rmSync, statSync } from 'node:fs';
@@ -5,15 +7,17 @@ import { basename, dirname, join, parse } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { assetMime } from './asset-mime.mjs';
 import { normalizeTitle, checkVersionFields, versionKey } from './library-metadata.mjs';
-import { checkDocument, documentAssets, extractPages, validTags } from './store-document.mjs';
+import { checkDocument, documentAssets, extractPages, reconfirmSaveMessage, saveChoiceModes, validTags } from './store-document.mjs';
 
 const APP_ID = 1397116748;
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const retiredSchema = `CREATE TABLE retired_versions (
   id TEXT PRIMARY KEY, song_id TEXT NOT NULL, asset_id TEXT NOT NULL, arrangement_id TEXT NOT NULL
 ) STRICT;`;
 const folderSchema = 'CREATE TABLE book_folders (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE) STRICT;';
 const retiredScoreSchema = 'CREATE TABLE retired_score_assets (asset_id TEXT PRIMARY KEY REFERENCES assets ON DELETE CASCADE) STRICT;';
+// 악보집 서식 보관소. 슬롯 1 한 줄에 서식 목록 문서와 해시를 둔다. 내용 검증과 저장은 서식 기능이 맡는다.
+const presetSchema = 'CREATE TABLE format_presets (slot INTEGER PRIMARY KEY CHECK(slot=1), document TEXT NOT NULL, digest TEXT NOT NULL) STRICT;';
 const importSchema = `CREATE TABLE IF NOT EXISTS pending_imports (
   token TEXT PRIMARY KEY, asset_id TEXT NOT NULL REFERENCES assets
 ) STRICT;
@@ -32,6 +36,7 @@ const schema = `
   CREATE INDEX versions_by_arrangement ON versions(arrangement_id);
   CREATE TABLE services (id TEXT PRIMARY KEY, document TEXT NOT NULL, digest TEXT NOT NULL) STRICT;
   CREATE TABLE draft (slot INTEGER PRIMARY KEY CHECK(slot=1), document TEXT NOT NULL, digest TEXT NOT NULL) STRICT;
+  ${presetSchema}
 `;
 const baseObjects = ['table:assets','index:sqlite_autoindex_assets_1','table:songs','index:sqlite_autoindex_songs_1',
   'table:sources','index:sqlite_autoindex_sources_1','table:arrangements','index:sqlite_autoindex_arrangements_1',
@@ -40,7 +45,8 @@ const baseObjects = ['table:assets','index:sqlite_autoindex_assets_1','table:son
 const addedObjects = {
   2:['table:retired_versions','index:sqlite_autoindex_retired_versions_1'],
   3:['table:book_folders','index:sqlite_autoindex_book_folders_1','index:sqlite_autoindex_book_folders_2'],
-  4:['table:retired_score_assets','index:sqlite_autoindex_retired_score_assets_1']
+  4:['table:retired_score_assets','index:sqlite_autoindex_retired_score_assets_1'],
+  5:['table:format_presets']
 };
 // importSchema는 열 때마다 IF NOT EXISTS로 붙이므로 그 이전에 만든 백업에는 없을 수 있다.
 const importObjects = ['table:pending_imports','index:sqlite_autoindex_pending_imports_1','index:pending_imports_by_asset','index:retired_versions_by_asset'];
@@ -57,6 +63,31 @@ const versionOwner = `SELECT a.song_id, a.asset_id, a.id AS arrangement_id,
 const retiredOwner = 'SELECT song_id,asset_id,arrangement_id FROM retired_versions WHERE id=?';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const flag = value => value == null ? null : Number(Boolean(value));
+
+// 저장 선택은 수록곡 ID별 객체다. 형식만 검사하고, 곡·연결의 현재 상태와 맞는지는 저장 트랜잭션 안에서 다시 확인한다.
+function checkChoices(doc, choices) {
+  if (!choices || typeof choices !== 'object' || Array.isArray(choices)) throw new Error('저장 선택 정보를 확인해 주세요.');
+  const ids = new Set(doc.entries.map(entry => entry.id));
+  for (const [id, choice] of Object.entries(choices)) {
+    if (!choice || typeof choice !== 'object' || !saveChoiceModes.includes(choice.mode) ||
+        ['title', 'label', 'songId'].some(key => choice[key] != null && typeof choice[key] !== 'string') ||
+        (choice.mode === 'version' && !choice.songId)) {
+      throw new Error('저장 선택 정보를 확인해 주세요.');
+    }
+    if (!ids.has(id)) throw reconfirm('선택한 곡이 악보집에 없습니다.');
+  }
+}
+
+const reconfirm = detail => new Error(reconfirmSaveMessage + ' ' + detail);
+
+// 곡을 처음 등록하면 수록곡의 태그를 곡 태그로 옮긴다. 비워 두면 라이브러리 검색에서 태그를 잃는다.
+const songTags = entry => JSON.stringify(validTags(entry.tags) ? entry.tags : []);
+
+// 등록으로 키를 명시하기 전에 지금 보이는 키(원곡 키 포함)를 값으로 굳힌다. 안 그러면 명시 표시만 남고 빈 키가 되어 원곡 키가 사라진다.
+function pinKey(entry) {
+  entry.key = versionKey(entry);
+  entry.keyExplicit = true;
+}
 
 function availableTitle(title, reserved) {
   let candidate=title.trim();
@@ -85,8 +116,8 @@ function checkSchema(db, version) {
 function sameVersion(stored, entry, pages, originalKey) {
   // 저장할 때마다 새로 정하는 versionId와 버전에 보관하지 않는 transition은 비교하지 않는다.
   // 악보집 저장으로 만든 버전에는 keyExplicit이 없으므로 키는 실제로 쓰는 값으로 비교한다.
-  const content = ({versionId, transition, keyExplicit, ...rest}, key, versionPages) =>
-    JSON.parse(JSON.stringify([{...rest, key}, versionPages]));
+  const content = ({id, versionId, transition, keyExplicit, ...rest}, key, versionPages) =>
+    JSON.parse(JSON.stringify([{...rest, key}, versionShape(versionPages)]));
   return isDeepStrictEqual(content(stored.entry, versionKey(stored.entry, originalKey), stored.pages),
     content(entry, versionKey(entry, originalKey), pages));
 }
@@ -103,7 +134,7 @@ function checkHeader(db) {
   const version = db.prepare('PRAGMA user_version').get().user_version;
   const ours = db.prepare('PRAGMA application_id').get().application_id === APP_ID;
   if (ours && version > SCHEMA_VERSION) throw new Error(newerLibraryMessage);
-  if (!ours || ![1, 2, 3, SCHEMA_VERSION].includes(version)) {
+  if (!ours || ![1, 2, 3, 4, SCHEMA_VERSION].includes(version)) {
     throw new Error('지원하는 ScoreFolio 라이브러리 형식이 아닙니다.');
   }
   return version;
@@ -132,11 +163,13 @@ function checkAssets(db,doc) {
   for(const id of documentAssets(doc))if(!exists.get(id))throw new Error('악보 원본을 찾을 수 없습니다.');
 }
 
-function checkReferences(db, doc, {draft=false, libraryVersion=false, legacy=false, includeRetired=true, includeFolders=true}={}) {
-  checkDocument(doc,{libraryVersion,legacy});
+function checkReferences(db, doc, {draft=false, libraryVersion=false, legacy=false, includeRetired=true, includeFolders=true, allowBookOnly=true}={}) {
+  checkDocument(doc,{libraryVersion,legacy,allowBookOnly});
   checkFolderReference(db, doc, includeFolders);
   checkAssets(db,doc);
   for (const entry of doc.entries) {
+    // 악보집에만 저장한 수록곡은 연결된 버전이 없으므로 소유자를 조회하지 않는다.
+    if (entry.bookOnly) continue;
     const owner = db.prepare(versionOwner).get(entry.versionId) ||
       (includeRetired && db.prepare(retiredOwner).get(entry.versionId));
     if (owner || !draft) checkOwner(entry, owner);
@@ -148,9 +181,13 @@ export function validateFile(path) {
   try {
     const version = checkHeader(db);
     checkSchema(db, version);
-    const includeRetired = version >= 2, includeFolders = version >= 3, legacy=version<4;
+    const includeRetired = version >= 2, includeFolders = version >= 3, legacy=version<4, allowBookOnly=version>=5;
     if (includeRetired) db.prepare(retiredOwner);
     if (version>=4) db.prepare('SELECT asset_id FROM retired_score_assets');
+    if (allowBookOnly) for (const row of db.prepare('SELECT slot,document,digest FROM format_presets').iterate()) {
+      if (row.slot !== 1) throw new Error('악보집 서식 보관 위치를 확인해 주세요.');
+      checkPresets(verifiedDocument(row));
+    }
     const integrity = db.prepare('PRAGMA integrity_check').all();
     if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok' ||
         db.prepare('PRAGMA foreign_key_check').get()) {
@@ -181,15 +218,15 @@ export function validateFile(path) {
       if (entry.versionId !== row.id || entry.arrangementId !== row.arrangement_id) {
         throw new Error('보관된 버전 이력을 확인할 수 없습니다.');
       }
-      checkReferences(db, {id:row.id, entries:[entry], pages}, {libraryVersion:true, legacy, includeRetired:false});
+      checkReferences(db, {id:row.id, entries:[entry], pages}, {libraryVersion:true, legacy, includeRetired:false, allowBookOnly});
     }
     for (const row of db.prepare('SELECT id,document,digest FROM services').iterate()) {
       const doc = verifiedDocument(row);
       if (row.id !== doc.id) throw new Error('악보집 식별자가 일치하지 않습니다.');
-      checkReferences(db, doc, {legacy, includeRetired, includeFolders});
+      checkReferences(db, doc, {legacy, includeRetired, includeFolders, allowBookOnly});
     }
     const draft = db.prepare('SELECT document,digest FROM draft WHERE slot=1').get();
-    if (draft) checkReferences(db, verifiedDocument(draft), {draft:true, legacy, includeRetired, includeFolders});
+    if (draft) checkReferences(db, verifiedDocument(draft), {draft:true, legacy, includeRetired, includeFolders, allowBookOnly});
   } finally { db.close(); }
 }
 
@@ -236,7 +273,9 @@ export class Store {
         const version = checkHeader(db);
         if (version === 1) db.exec(retiredSchema);
         if (version < 3) db.exec(folderSchema);
-        if (version < 4) db.exec(retiredScoreSchema + ' PRAGMA user_version=' + SCHEMA_VERSION);
+        if (version < 4) db.exec(retiredScoreSchema);
+        // 형식 5는 기존 문서 본문을 다시 쓰지 않고 서식 보관소만 더한다. 실패하면 트랜잭션이 되돌려 형식 번호도 그대로 남는다.
+        db.exec(presetSchema + ' PRAGMA user_version=' + SCHEMA_VERSION);
       });
       db.exec(importSchema);
       this.#write(() => this.#distinguishSongTitles());
@@ -299,6 +338,16 @@ export class Store {
     return {bytes:row.bytes, mime:row.mime};
   }
 
+  formats() {
+    const row = this.#db.prepare('SELECT document,digest FROM format_presets WHERE slot=1').get();
+    return row ? checkPresets(verifiedDocument(row)) : {items:[],defaultId:null};
+  }
+
+  saveFormats(data) {
+    const document = JSON.stringify(checkPresets(data));
+    this.#db.prepare('INSERT OR REPLACE INTO format_presets(slot,document,digest) VALUES(1,?,?)').run(document,sha(document));
+  }
+
   list() {
     const songs = this.#db.prepare('SELECT * FROM songs ORDER BY rowid').all().map(row => ({
       id:row.id, title:row.title, tags:JSON.parse(row.tags), favorite:Boolean(row.favorite),
@@ -331,7 +380,9 @@ export class Store {
       const {pages, status, ...summary} = JSON.parse(row.document);
       return summary;
     });
-    return {songs, services};
+    // 영구 삭제한 곡·버전의 연결은 목록에서 사라지므로, 악보집이 이를 '등록 전'과 구별하도록 퇴역한 버전 ID를 함께 보낸다.
+    const retiredVersionIds = this.#db.prepare('SELECT id FROM retired_versions ORDER BY rowid').all().map(row => row.id);
+    return {songs, services, retiredVersionIds};
   }
 
   version(id) {
@@ -426,12 +477,14 @@ export class Store {
   }
 
   #consumeImport(entry) {
-    this.#db.prepare('DELETE FROM pending_imports WHERE token=? AND asset_id=?').run(entry.versionId,entry.assetId);
+    // 악보집에만 저장한 수록곡에는 버전 ID가 없어 버전 이름으로 잡아 둔 보류가 없다.
+    const versionId=entry.versionId??'';
+    if(entry.versionId!=null)this.#db.prepare('DELETE FROM pending_imports WHERE token=? AND asset_id=?').run(versionId,entry.assetId);
     // 버전을 지정하지 않던 호출은 신규 버전의 첫 저장에서 가져오기를 확정한다.
     this.#db.prepare(`DELETE FROM pending_imports WHERE token=?
       AND NOT EXISTS(SELECT 1 FROM versions WHERE id=?)
       AND NOT EXISTS(SELECT 1 FROM retired_versions WHERE id=?)`)
-      .run('asset:'+entry.assetId,entry.versionId,entry.versionId);
+      .run('asset:'+entry.assetId,versionId,versionId);
   }
 
   #replacedAssets(serviceId,doc) {
@@ -523,6 +576,11 @@ export class Store {
   }
 
   #publish(doc, entry, mode, targetSong) {
+    if (entry.bookOnly) {
+      // 악보집에만 저장한 곡은 자동 저장과 가져오기에서 건드리지 않고, 등록은 saveLibrary가 #register로 처리한다.
+      if (mode==='auto') return;
+      throw new Error('현재 연결된 최신 버전만 업데이트할 수 있습니다. 새 버전으로 저장해 주세요.');
+    }
     const owner=this.#owner(entry.versionId);
     if (owner) checkOwner(entry,owner);
     if (mode==='auto' && owner?.active) return;
@@ -538,7 +596,7 @@ export class Store {
       if (!owner?.active || song?.id!==entry.songId || head?.id!==entry.versionId) {
         throw new Error('현재 연결된 최신 버전만 업데이트할 수 있습니다. 새 버전으로 저장해 주세요.');
       }
-      entry.keyExplicit=true;
+      pinKey(entry);
       const source=this.#db.prepare('SELECT original_key FROM sources WHERE song_id=? AND asset_id=?').get(entry.songId,entry.assetId);
       if (sameVersion(readVersion(head),entry,pages,source?.original_key)) return;
       entry.versionId=randomUUID();
@@ -550,7 +608,8 @@ export class Store {
       const occupied=owner || this.#db.prepare('SELECT 1 FROM songs WHERE id=? UNION ALL SELECT 1 FROM retired_versions WHERE song_id=? LIMIT 1')
         .get(entry.songId,entry.songId);
       song={id:occupied ? randomUUID() : entry.songId, title:entry.title.trim()};
-      this.#db.prepare("INSERT INTO songs(id,title,tags) VALUES(?,?,'[]')").run(song.id,song.title);
+      // 곡명으로 자동 연결하는 가져오기 경로는 이전처럼 곡 태그를 비워 두고, 사용자가 고른 등록만 수록곡 태그를 옮긴다.
+      this.#db.prepare('INSERT INTO songs(id,title,tags) VALUES(?,?,?)').run(song.id,song.title,mode==='auto' ? '[]' : songTags(entry));
     }
     if (mode==='new' || owner || entry.songId!==song.id) {
       // 응답 전에 중단되어 같은 사본을 다시 보내도 이미 등록된 연결을 돌려준다.
@@ -564,32 +623,106 @@ export class Store {
       entry.versionId=versionId;
       entry.arrangementId=previous?.arrangement_id ?? randomUUID();
       entry.songId=song.id;
-      if (mode==='new') entry.keyExplicit=true;
+      if (mode==='new') pinKey(entry);
       if (previous) {
         checkOwner(entry,previous);
         return;
       }
     }
-    const source=this.#db.prepare('SELECT deleted FROM sources WHERE song_id=? AND asset_id=?').get(song.id,entry.assetId);
-    if (source?.deleted) {
-      // 원본 바이트의 연결은 다시 쓰되 이전 버전은 휴지통에서 개별 복원할 수 있게 남긴다.
-      this.#db.prepare('UPDATE arrangements SET deleted=1 WHERE song_id=? AND asset_id=?').run(song.id,entry.assetId);
-      this.#db.prepare('UPDATE sources SET deleted=0 WHERE song_id=? AND asset_id=?').run(song.id,entry.assetId);
-    } else if (!source) {
-      this.#db.prepare('INSERT INTO sources(song_id,asset_id,original_key) VALUES(?,?,?)').run(song.id,entry.assetId,entry.originalKey??'');
-    }
+    this.#linkSource(song.id,entry);
     this.#insertArrangement(entry);
     this.#insertVersion(entry,pages);
   }
 
-  saveService(doc) {
+  #linkSource(songId, entry) {
+    const source=this.#db.prepare('SELECT deleted FROM sources WHERE song_id=? AND asset_id=?').get(songId,entry.assetId);
+    if (source?.deleted) {
+      // 원본 바이트의 연결은 다시 쓰되 이전 버전은 휴지통에서 개별 복원할 수 있게 남긴다.
+      this.#db.prepare('UPDATE arrangements SET deleted=1 WHERE song_id=? AND asset_id=?').run(songId,entry.assetId);
+      this.#db.prepare('UPDATE sources SET deleted=0 WHERE song_id=? AND asset_id=?').run(songId,entry.assetId);
+    } else if (!source) {
+      this.#db.prepare('INSERT INTO sources(song_id,asset_id,original_key) VALUES(?,?,?)').run(songId,entry.assetId,entry.originalKey??'');
+    }
+  }
+
+  // 저장 창에서 확정한 선택대로 아직 곡에 연결되지 않은 수록곡 하나를 처리한다. 이미 연결된 곡은 건드리지 않는다.
+  #applyChoice(doc, entry, choice, created) {
+    const owner=entry.bookOnly ? null : this.#owner(entry.versionId);
+    if (owner) checkOwner(entry,owner);
+    if (owner?.active) return;
+    if (entry.bookOnly && (!choice || choice.mode==='bookOnly' || choice.mode==='keep')) return;
+    if (choice?.mode==='keep') {
+      // 한 번도 등록하지 않은 곡은 지킬 연결이 없다. 끊긴 연결은 휴지통·퇴역 기록이 남아 있으므로 그대로 둔다.
+      if (!owner) throw reconfirm('「'+(entry.title??'')+'」은 라이브러리에 연결되어 있지 않습니다.');
+      return;
+    }
+    if (!choice) throw reconfirm('「'+(entry.title??'')+'」의 저장 방식을 선택해 주세요.');
+    if (choice.mode==='bookOnly') {
+      for (const key of ['songId','arrangementId','versionId']) delete entry[key];
+      entry.bookOnly=true;
+      return;
+    }
+    this.#register(doc,entry,choice,created);
+  }
+
+  #register(doc, entry, choice, created) {
+    const pages=extractPages(doc,entry.id);
+    // 연결 ID는 수록곡의 미결정 상태에서만 정한다. 응답이 유실된 뒤 같은 사본으로 다시 저장해도 같은 등록으로 합쳐진다.
+    let versionId=sha(JSON.stringify([doc.id,entry.id,entry.versionId??null,entry.assetId,'register']));
+    let previous=this.#owner(versionId);
+    while (previous && !previous.active) {
+      versionId=sha(versionId);
+      previous=this.#owner(versionId);
+    }
+    let song;
+    if (previous) {
+      if (previous.asset_id!==entry.assetId) throw reconfirm('이미 등록된 곡의 원본이 다릅니다.');
+      song=this.#db.prepare('SELECT id,title FROM songs WHERE id=?').get(previous.song_id);
+    } else if (choice.mode==='version') {
+      song=this.#db.prepare('SELECT id,title FROM songs WHERE id=? AND deleted=0').get(choice.songId);
+      if (!song) throw reconfirm('새 버전을 저장할 곡을 찾을 수 없습니다. 곡이 삭제되었거나 바뀌었습니다.');
+    } else {
+      const title=(choice.title??entry.title??'').trim();
+      if (!title) throw new Error('곡명을 입력해 주세요.');
+      const key=normalizeTitle(title);
+      song=this.#activeSongs().find(item=>normalizeTitle(item.title)===key);
+      // 같은 저장의 앞선 새 곡과는 합치지만, 이미 있던 곡과 겹치면 사용자가 다시 고르게 한다.
+      // 곡 메뉴의 등록(title)은 곡명 입력 칸에서 이미 대상을 보여 주므로 같은 이름의 곡에 새 버전으로 붙인다.
+      if (song && choice.mode==='new' && !created.has(song.id)) throw reconfirm('「'+title+'」과 같은 이름의 곡이 있습니다. 다른 이름이나 기존 곡을 선택해 주세요.');
+      if (!song) {
+        song={id:randomUUID(),title};
+        this.#db.prepare('INSERT INTO songs(id,title,tags) VALUES(?,?,?)').run(song.id,song.title,songTags(entry));
+        created.add(song.id);
+      }
+    }
+    entry.title=song.title;
+    if (typeof choice.label==='string') entry.label=choice.label.trim();
+    checkVersionFields(entry);
+    delete entry.bookOnly;
+    pinKey(entry);
+    Object.assign(entry,{songId:song.id,versionId,
+      arrangementId:previous?.arrangement_id??randomUUID()});
+    if (previous) return;
+    this.#linkSource(song.id,entry);
+    this.#insertArrangement(entry);
+    this.#insertVersion(entry,pages);
+  }
+
+  // choices를 주면 아직 곡에 연결되지 않은 수록곡을 모두 그 선택대로 처리한다. 주지 않으면 이전처럼 곡명으로 자동 연결한다.
+  saveService(doc, choices) {
     checkDocument(doc);
+    if (choices !== undefined) checkChoices(doc,choices);
     const saved=structuredClone(doc);
     return this.#write(() => {
       checkFolderReference(this.#db,doc);
       checkAssets(this.#db,doc);
       const removed=this.#replacedAssets(doc.id,doc);
-      for (const entry of saved.entries) this.#publish(saved,entry,'auto');
+      const created=new Set();
+      for (const entry of saved.entries) {
+        if (choices===undefined) this.#publish(saved,entry,'auto');
+        else this.#applyChoice(saved,entry,choices[entry.id],created);
+      }
+      refreshFormatValues(saved);
       const document = JSON.stringify(saved);
       this.#db.prepare('INSERT INTO services VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET document=excluded.document,digest=excluded.digest')
         .run(doc.id, document, sha(document));
@@ -621,6 +754,7 @@ export class Store {
       if(!row)throw new Error('악보집을 찾을 수 없습니다.');
       const service=verifiedDocument(row);
       service.title=trimmed;
+      refreshFormatValues(service);
       const document=JSON.stringify(service);
       this.#db.prepare('UPDATE services SET document=?,digest=? WHERE id=?').run(document,sha(document),id);
       return trimmed;
@@ -636,16 +770,24 @@ export class Store {
     });
   }
 
-  saveLibrary(doc, entryId, mode, {saveDraft=false}={}) {
-    if (!['new','update'].includes(mode)) throw new Error('버전 저장 방식을 확인해 주세요.');
+  // songId를 주면 곡명 대신 그 곡에 새 버전으로 붙인다(mode 'new'만). 곡이 삭제되었거나 사라졌으면 대상을 바꾸지 않고 재확인을 요청한다.
+  saveLibrary(doc, entryId, mode, {saveDraft=false, songId}={}) {
+    if (!['new','update'].includes(mode) || (songId != null && (mode !== 'new' || typeof songId !== 'string'))) {
+      throw new Error('버전 저장 방식을 확인해 주세요.');
+    }
     checkDocument(doc);
     const changed=structuredClone(doc);
     const entry=changed.entries.find(item=>item.id===entryId);
     if (!entry) throw new Error('선택한 곡을 찾을 수 없습니다.');
     return this.#write(() => {
       checkAssets(this.#db,changed);
+      const song=songId==null ? undefined : this.#db.prepare('SELECT id,title FROM songs WHERE id=? AND deleted=0').get(songId);
+      if (songId!=null && !song) throw reconfirm('새 버전을 저장할 곡을 찾을 수 없습니다. 곡이 삭제되었거나 바뀌었습니다.');
       this.#consumeImport(entry);
-      this.#publish(changed,entry,mode);
+      if (song) entry.title=song.title;
+      if(entry.bookOnly&&mode==='new')this.#register(changed,entry,song?{mode:'version',songId:song.id}:{mode:'title'},new Set());
+      else this.#publish(changed,entry,mode,song);
+      refreshFormatValues(changed);
       if(saveDraft)this.#storeDraft(changed);
       return changed;
     });

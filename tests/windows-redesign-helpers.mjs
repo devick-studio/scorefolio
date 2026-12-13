@@ -1,4 +1,9 @@
 const button=(win,name)=>win.getByRole('button',{name,exact:true});
+export async function confirmSongSave(win){
+  const save=win.locator('.save-choices button[type=submit]');
+  await save.or(win.locator('#status').filter({hasText:'악보집 저장됨'})).first().waitFor();
+  if(await save.isVisible())await save.click();
+}
 export async function command(win,menu,name){
   const launcher=win.locator('#app-menu').getByRole('button',{name:menu,exact:true});
   if(await launcher.getAttribute('aria-expanded')!=='true')await launcher.click();

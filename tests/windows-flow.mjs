@@ -1,4 +1,4 @@
-import {command,importSong,outline,inspector} from './windows-redesign-helpers.mjs';
+import {confirmSongSave,command,importSong,outline,inspector} from './windows-redesign-helpers.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -162,7 +162,7 @@ try {
   await win.getByLabel('이 페이지 송폼').fill('A×2 → C');
   await btn('곡 전체에 적용').click();await btn('2페이지 · A×2 → C').click();
   await win.getByLabel('이 페이지 송폼').fill('C [목소리로]');
-  await btn('송폼·키 편집').click();
+  await btn('악보집 서식 편집').click();
   const formStyle=win.getByRole('group',{name:'송폼 서식',exact:true});
   const keyStyle=win.getByRole('group',{name:'키 서식',exact:true});
   const swatches=group=>group.getByRole('group',{name:'빠른 색상',exact:true});
@@ -221,6 +221,10 @@ try {
   await btn('편집 닫기').click();
   await win.evaluate(()=>{
     document.querySelector('#save').click();
+  });
+  await confirmSongSave(win);
+  await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('악보집 저장됨'));
+  await win.evaluate(()=>{
     document.querySelector('#entries button').dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}));
   });
   await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('악보집 저장됨'));
@@ -232,6 +236,7 @@ try {
   assert.deepEqual(styledDraft.pages.map(page=>[page.headerStyles.form.size,page.headerStyles.key.size]),[[28,16],[30,16]]);
   assert.deepEqual(styledDraft.pages.map(page=>page.headerStyles.form.color),[blueInk,'#703050']);
   await btn('악보집 저장').click();
+  await confirmSongSave(win);
   await win.waitForFunction(()=>document.getElementById('status').textContent.startsWith('악보집 저장됨'));
   await btn('악보집 목록으로').click();
   await btn('주일 통합예배 열기').click();
@@ -290,7 +295,8 @@ try {
   await btn('악보 미리보기').click();await btn('다음 페이지').click();await btn('닫기').click();
   await btn('악보집').click();await btn('악보집 목록으로').click();await btn('주일 통합예배 더보기').click();await btn('악보집 복제').click();
   await win.getByLabel('악보집 이름',{exact:true}).fill('다음 예배');
-  await btn('악보집 저장').click();await win.waitForFunction(()=>document.getElementById('status').textContent.includes('악보집 저장됨'));
+  await btn('악보집 저장').click();
+  await confirmSongSave(win);await win.waitForFunction(()=>document.getElementById('status').textContent.includes('악보집 저장됨'));
   await command(win,'도구','조옮김 계산기');await win.getByLabel('코드 진행').fill('C G/B Am F');
   assert.equal(await win.getByLabel('계산 결과').inputValue(),'D A/C♯ Bm G');
   await win.getByRole('dialog',{name:'조옮김 계산기',exact:true}).getByRole('button',{name:'닫기',exact:true}).click();
@@ -359,7 +365,7 @@ try {
   await reopened.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(920,640));
   await win.waitForFunction(()=>innerWidth<=920);
   await inspector(win);
-  await win.getByRole('button',{name:'송폼·키 편집',exact:true}).click();
+  await win.getByRole('button',{name:'악보집 서식 편집',exact:true}).click();
   const form=win.getByRole('group',{name:'송폼 서식',exact:true});
   const key=win.getByRole('group',{name:'키 서식',exact:true});
   assert.equal(await form.getByRole('button',{name:'자두색',exact:true}).isVisible(),true);
@@ -383,7 +389,7 @@ try {
   await win.locator('#pages').click({button:'right'});
   await win.getByRole('menuitem',{name:'새 페이지 추가',exact:true}).click();
   await inspector(win);
-  await btn('송폼·키 편집').click();
+  await btn('악보집 서식 편집').click();
   assert.equal(await form.getByRole('button',{name:'자두색',exact:true}).isVisible(),true);
   assert.equal(await form.getByRole('button',{name:'진한 빨강',exact:true}).isVisible(),true);
   assert.equal(await key.getByRole('button',{name:'자두색',exact:true}).count(),0);

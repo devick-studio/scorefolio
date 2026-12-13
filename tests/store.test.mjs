@@ -242,7 +242,7 @@ test('빈 폴더의 정리된 이름과 생성 순서를 조회하고 삭제한�
   assert.equal(first.name,"연습 '자료'");
   assert.notEqual(first.id,second.id);
   assert.deepEqual(store.listFolders(),[first,second]);
-  assert.deepEqual(store.list(),{songs:[],services:[]});
+  assert.deepEqual(store.list(),{songs:[],services:[],retiredVersionIds:[]});
   assert.throws(()=>store.createFolder('   '),/폴더 이름/);
   assert.throws(()=>store.createFolder("연습 '자료' "),/같은 이름/);
   store.deleteFolder(first.id);
@@ -264,7 +264,7 @@ test('잘못된 분류로 저장하면 이전 초안과 곡 목록을 그대로 
     assert.throws(()=>store.saveDraft(invalid),message);
     assert.throws(()=>store.saveService(invalid),message);
   }
-  assert.deepEqual(store.list(),{songs:[],services:[]});
+  assert.deepEqual(store.list(),{songs:[],services:[],retiredVersionIds:[]});
   assert.deepEqual(store.loadDraft(),book);
   assert.deepEqual(store.saveService(book),book);
   assert.deepEqual(store.service(book.id),book);
@@ -380,7 +380,7 @@ test('초안은 원본을 포함해 복구되며 같은 콘티 재저장은 첫 
   const reader = new Store(file);
   try {
     assert.deepEqual(reader.loadDraft(),doc);
-    assert.deepEqual(reader.list(), {songs:[],services:[]});
+    assert.deepEqual(reader.list(), {songs:[],services:[],retiredVersionIds:[]});
     assert.deepEqual(reader.asset(assetId).bytes,bytes);
   } finally { reader.close(); }
   assert.deepEqual(store.saveService(doc),doc);
@@ -418,7 +418,7 @@ test('중간 저장 실패는 등록을 롤백하고 초안을 유지한다', t 
   const invalid = structuredClone(doc);
   invalid.entries.push({...doc.entries[0],id:'e2',songId:'s2',arrangementId:'a2',versionId:'v2',assetId:'없는 원본'});
   assert.throws(()=>store.saveService(invalid));
-  assert.deepEqual(store.list(),{services:[], songs:[]});
+  assert.deepEqual(store.list(),{services:[], songs:[], retiredVersionIds:[]});
   assert.deepEqual(store.loadDraft(),doc);
   store.saveService(doc);
   assert.equal(store.list().songs.length,1);
@@ -738,7 +738,7 @@ test('확정 직전과 응답 직전의 실제 프로세스 강제 종료 후에
     assert.equal(readFileSync(marker,'utf8'),phase);
     if(phase==='before'){
       assert.deepEqual(store.loadDraft(),doc);
-      assert.deepEqual(store.list(),{songs:[],services:[]});
+      assert.deepEqual(store.list(),{songs:[],services:[],retiredVersionIds:[]});
     }
   }
   assert.equal(store.loadDraft(),null);
@@ -794,7 +794,7 @@ test('저장할 수 없는 마킹의 종류와 좌표, 점 목록 및 스타일�
     invalid.pages[0].items.push({id:'mark',...mark});
     assert.throws(()=>store.saveService(invalid),JSON.stringify(mark));
   }
-  assert.deepEqual(store.list(),{services:[],songs:[]});
+  assert.deepEqual(store.list(),{services:[],songs:[],retiredVersionIds:[]});
 });
 
 test('파트 도장의 표기·모양·연결은 편곡 추출 및 백업 복원 후에도 유지된다', t=>{
@@ -938,7 +938,7 @@ test('이전 형식의 백업 복원 및 열기는 편곡·이력을 보존한 �
   const backup=join(dir,'v1.sqlite'),target=join(dir,'restored.sqlite');
   store.backup(backup);
   const db=new DatabaseSync(backup);
-  db.exec('DROP TABLE IF EXISTS pending_imports; DROP TABLE IF EXISTS retired_versions; DROP TABLE IF EXISTS book_folders; DROP TABLE IF EXISTS retired_score_assets; PRAGMA user_version=1');
+  db.exec('DROP TABLE IF EXISTS pending_imports; DROP TABLE IF EXISTS retired_versions; DROP TABLE IF EXISTS book_folders; DROP TABLE IF EXISTS retired_score_assets; DROP TABLE IF EXISTS format_presets; PRAGMA user_version=1');
   db.close();
   Store.restoreTo(backup,target);
   const restored=new Store(target);
@@ -963,7 +963,7 @@ test('버전 2 라이브러리는 저장 문서와 초안의 JSON과 해시를 �
   const documents=sqlite=>['services','draft'].map(table=>sqlite.prepare(`SELECT document,digest FROM ${table}`).get());
   let previous;
   try {
-    db.exec('DROP TABLE IF EXISTS book_folders; DROP TABLE IF EXISTS retired_score_assets; PRAGMA user_version=2');
+    db.exec('DROP TABLE IF EXISTS book_folders; DROP TABLE IF EXISTS retired_score_assets; DROP TABLE IF EXISTS format_presets; PRAGMA user_version=2');
     previous=documents(db);
   } finally { db.close(); }
 
@@ -977,7 +977,7 @@ test('버전 2 라이브러리는 저장 문서와 초안의 JSON과 해시를 �
   } finally { restored.close(); }
   const upgraded=new DatabaseSync(target,{readOnly:true});
   try {
-    assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version,4);
+    assert.equal(upgraded.prepare('PRAGMA user_version').get().user_version,5);
     assert.deepEqual(documents(upgraded),previous);
   } finally { upgraded.close(); }
 });
@@ -987,12 +987,12 @@ test('저장 문서가 없는 이전 백업을 복원해 빈 폴더를 만들 �
   const backup=join(dir,'empty-v2.sqlite'),target=join(dir,'empty-restored.sqlite');
   store.backup(backup);
   const db=new DatabaseSync(backup);
-  try { db.exec('DROP TABLE IF EXISTS book_folders; DROP TABLE IF EXISTS retired_score_assets; PRAGMA user_version=2'); }
+  try { db.exec('DROP TABLE IF EXISTS book_folders; DROP TABLE IF EXISTS retired_score_assets; DROP TABLE IF EXISTS format_presets; PRAGMA user_version=2'); }
   finally { db.close(); }
   Store.restoreTo(backup,target);
   const restored=new Store(target);
   try {
-    assert.deepEqual(restored.list(),{songs:[],services:[]});
+    assert.deepEqual(restored.list(),{songs:[],services:[],retiredVersionIds:[]});
     assert.deepEqual(restored.listFolders(),[]);
     const folder=restored.createFolder('새 폴더');
     assert.deepEqual(restored.listFolders(),[folder]);
@@ -1008,7 +1008,7 @@ test('버전 3 백업의 기존 곡과 폴더를 복원하고 구형 문서의 �
   store.backup(backup);
   const db=new DatabaseSync(backup);
   try {
-    db.exec('DROP TABLE IF EXISTS retired_score_assets; PRAGMA user_version=3');
+    db.exec('DROP TABLE IF EXISTS retired_score_assets; DROP TABLE IF EXISTS format_presets; PRAGMA user_version=3');
     Store.restoreTo(backup,restoredPath);
     const restored=new Store(restoredPath);
     try {
@@ -1347,12 +1347,12 @@ test('0.1.0에서 남은 회수 후보 표시 없는 고아 원본도 재시작 
   assert.deepEqual(store.asset(assetId).bytes,png);
 });
 
-test('새 라이브러리의 구조는 형식 4의 기대 객체 목록과 같다',t=>{
+test('새 라이브러리의 구조는 형식 5의 기대 객체 목록과 같다',t=>{
   const {file}=setup(t);
   const reader=new DatabaseSync(file,{readOnly:true});
   try {
     const actual=reader.prepare('SELECT type,name FROM sqlite_schema').all().map(row=>row.type+':'+row.name);
-    const {required,optional}=libraryObjects(4);
+    const {required,optional}=libraryObjects(5);
     assert.deepEqual(actual.toSorted(),[...required,...optional].toSorted());
   } finally {reader.close();}
 });
@@ -1449,7 +1449,7 @@ test('문서 필드 타입을 검증한다',t=>{
   const entry=structuredClone(doc);
   entry.entries[0].title={};
   assert.throws(()=>store.saveService(entry),/버전 정보를 확인해 주세요/);
-  assert.deepEqual(store.list(),{songs:[],services:[]});
+  assert.deepEqual(store.list(),{songs:[],services:[],retiredVersionIds:[]});
   assert.equal(store.loadDraft(),null);
   const undated={...doc,date:''};
   assert.deepEqual(store.saveService(undated),undated);
@@ -1462,8 +1462,8 @@ test('구버전 라이브러리를 열면 이관 전 사본을 남긴다',t=>{
   mkdirSync(folder);
   store.backup(legacy);
   const db=new DatabaseSync(legacy);
-  try {db.exec('DROP TABLE retired_score_assets; PRAGMA user_version=3');} finally {db.close();}
-  const copies=()=>readdirSync(folder).filter(name=>/^라이브러리\.pre-v4-.+\.sqlite$/.test(name));
+  try {db.exec('DROP TABLE retired_score_assets; DROP TABLE format_presets; PRAGMA user_version=3');} finally {db.close();}
+  const copies=()=>readdirSync(folder).filter(name=>/^라이브러리\.pre-v5-.+\.sqlite$/.test(name));
   new Store(legacy).close();
   assert.equal(copies().length,1);
   const saved=new DatabaseSync(join(folder,copies()[0]),{readOnly:true});
@@ -1593,11 +1593,11 @@ test('더 새 스키마 버전의 라이브러리는 업데이트 안내 문구�
   const file = join(dir, 'library.sqlite');
   new Store(file).close();
   const raw = new DatabaseSync(file);
-  raw.exec('PRAGMA user_version=5');
+  raw.exec('PRAGMA user_version=6');
   raw.close();
   assert.throws(() => new Store(file), {message: newerLibraryMessage});
   const check = new DatabaseSync(file, {readOnly: true});
-  try { assert.equal(check.prepare('PRAGMA user_version').get().user_version, 5); } finally { check.close(); }
+  try { assert.equal(check.prepare('PRAGMA user_version').get().user_version, 6); } finally { check.close(); }
 });
 
 test('ScoreFolio가 아닌 DB는 지금 문구를 유지한다', t => {
