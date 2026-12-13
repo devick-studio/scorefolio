@@ -82,6 +82,8 @@ test('곡 클릭은 표지를 제외한 모든 장을 선택하고 빈 곡은 �
   await button('2. 빈 곡').click();
   assert.deepEqual(await selected(),[]);
   assert.equal(await win.locator('#pages [aria-current=page]').count(),0);
+  await win.locator('.score-editor__viewport').press('Shift+F10');
+  await win.getByRole('menuitem',{name:'새 페이지 추가',exact:true}).waitFor();
 }));
 
 test('장 우클릭은 선택과 대상 장을 유지하고 앞뒤 삽입과 합치기를 제공한다',()=>withBook(async ({win,button,menu,cover,a,b,blank,page,selected,order,current})=>{
@@ -118,6 +120,37 @@ test('장 우클릭은 선택과 대상 장을 유지하고 앞뒤 삽입과 합
   await win.locator('.score-editor__art [data-id] image').first().click({button:'right'});
   await menu('선택한 2페이지 제거').waitFor();
   assert.deepEqual(await selected(),[a,b]);
+}));
+
+test('캔버스에서 빈 곳과 악보 객체의 우클릭·키보드 메뉴를 구분한다',()=>withBook(async ({win,button,selected,page,a,b})=>{
+  const canvas=win.locator('.score-editor__art');
+  const score=canvas.locator('[data-id] image').first();
+  const pages=win.getByRole('menu',{name:'페이지 작업',exact:true});
+  const order=win.getByRole('menu',{name:'순서',exact:true});
+  await button('1. 첫 곡').click();
+  await canvas.click({button:'right',position:{x:5,y:5}});
+  await pages.waitFor();
+  assert.equal(await order.isVisible(),false);
+  await win.keyboard.press('Escape');
+  await win.keyboard.press('Shift+F10');
+  await pages.waitFor();
+  await win.keyboard.press('Escape');
+  await score.click();
+  await score.click({button:'right'});
+  await order.waitFor();
+  assert.equal(await pages.isVisible(),false);
+  await win.keyboard.press('Escape');
+  await win.keyboard.press('Shift+F10');
+  await order.waitFor();
+  assert.equal(await pages.isVisible(),false);
+  assert.deepEqual(await selected(),[a,b]);
+  await win.keyboard.press('Escape');
+  await outline(win,'페이지');
+  await page(b).click();
+  await score.click({button:'right'});
+  await order.waitFor();
+  assert.equal(await pages.isVisible(),false);
+  assert.deepEqual(await selected(),[b]);
 }));
 
 test('여러 장을 곡 목록 빈 영역과 기존 곡 행으로 드롭하고 실행 취소·다시 실행한다',()=>withBook(async ({win,button,first,second,cover,a,b,blank,page,selected,order,draft})=>{

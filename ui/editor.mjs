@@ -229,7 +229,7 @@ function buildEditor(host) {
 }
 
 export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,revealOptions,activateOptions,viewHost,onDraftPage=()=>{},onStatus=()=>{},
-  formatIds,onFormatSelect,onFormatChange,onHeaderEdit,onHeaderLayout,onHeaderExit,onHeaderHistory}) {
+  formatIds,onFormatSelect,onFormatChange,onHeaderEdit,onHeaderLayout,onHeaderExit,onHeaderHistory,onPageContext}) {
   const {root,paper,content,art,overlay,marginGuide}=buildEditor(host);
   // 여백에 따라 늘어난 논리 페이지(bookPageLayout). 종이(paper)는 실제 A4이고 내용(content)이 이 논리 페이지다.
   let marginMm=0,pageLayout=bookPageLayout(0);
@@ -1871,7 +1871,11 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (!contextAvailable() || !paper.contains(event.target)) return;
     const point=getPoint(event);
     const item=hit(event.target,event) ?? insideSelected(point);
-    if (!item) return;
+    if (!item) {
+      if (!event.target.closest('.score-editor__handle')) onPageContext?.(event,viewport);
+      return;
+    }
+    if (item.kind==='score' && !selectedIds.size && onPageContext?.(event,viewport,true)) return;
     if (!selectedIds.has(item.id)) select(item);
     openContext(event.clientX,event.clientY);
   });
@@ -2063,8 +2067,17 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     paste();
   }
   function keydown(event) {
-    if (!page || event.defaultPrevented || event.isComposing || event.keyCode===229 ||
+    if (!page && (event.target!==viewport || !onPageContext)) return;
+    if (event.defaultPrevented || event.isComposing || event.keyCode===229 ||
         isInput(event.target)) return;
+    if (event.key==='ContextMenu' || (event.key==='F10' && event.shiftKey && !event.ctrlKey && !event.altKey)) {
+      if (event.target===viewport && !selectedIds.size && (!page || contextAvailable())) onPageContext?.(event,viewport);
+      else openContextAtSelection();
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (!page) return;
     const key=event.key.toLowerCase();
     if (event.code==='Space' && !event.ctrlKey && !event.altKey && !event.metaKey && symbolMenu.hidden &&
         (event.target===viewport || (event.target.closest('button') && !event.currentTarget.contains(event.target.closest('dialog'))))) {
@@ -2072,12 +2085,6 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       syncPanCursor();
       // 버튼의 Space 입력은 캔버스 드래그를 시작하기 전까지 기본 키보드 동작을 따른다.
       if (event.target===viewport) event.preventDefault();
-      return;
-    }
-    if (event.key==='ContextMenu' || (event.key==='F10' && event.shiftKey && !event.ctrlKey && !event.altKey)) {
-      openContextAtSelection();
-      event.preventDefault();
-      event.stopPropagation();
       return;
     }
     if (headerMode) {

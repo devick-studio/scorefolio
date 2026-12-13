@@ -87,6 +87,7 @@ function pageChanged(page){
 }
 const formats=createFormatControls(api);
 const editor=mountEditor($('editor'),{getAsset,onStatus:status,onChange:pageChanged,
+  onPageContext:pageList.openCanvasContext,
   optionsHost:$('editor-options'),viewHost:$('editor-view-controls'),
   revealOptions:()=>layout.showProperties(),activateOptions:()=>layout.showProperties('page',{open:false}),
   onDraftPage:pageChanged,canPasteScore:id=>id==null||doc?.entries.some(entry=>entry.id===id),
@@ -1491,7 +1492,6 @@ function enableWorkspace(){
   }});
   const workspace=$('workspace'),songZone=$('song-import-zone'),pagesZone=$('pages'),
     pageZone=$('editor').querySelector('.score-editor__viewport');
-  pageList.bindCanvas(pageZone);
   const pageHint=$('page-drop-hint'),pagesHint=$('pages-drop-hint');
   const canImportFiles=()=>editingService&&!$('modal').open;
   const ownsFileInput=node=>node.closest?.('input,textarea,select,[contenteditable=true],[popover]');

@@ -242,15 +242,12 @@ export function mountPageList(host,{sequence,getAsset,onSelect,onAction,onContex
     const index=sequence.doc.pages.findIndex(p=>p.id===position.pageId);
     onAction(()=>sequence.move(index+Number(position.after)));
   }));
-  function bindCanvas(viewport) {
-    viewport.addEventListener('contextmenu',handle(event=>{
-      if(event.defaultPrevented||event.target.closest('.score-editor__handle,input,textarea,[contenteditable=true]'))return;
-      openContext(event,undefined,viewport);
-    }));
-    viewport.addEventListener('keydown',handle(event=>{
-      if(event.target!==viewport||event.defaultPrevented||event.isComposing)return;
-      if(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10'))openContext(event,undefined,viewport);
-    }));
+  function openCanvasContext(event,viewport,overScore=false) {
+    // 여러 장을 선택한 상태에서 악보를 따로 선택하지 않았다면 페이지 선택을 우선한다.
+    if(overScore && sequence.selected.size<2)return false;
+    try {openContext(event,undefined,viewport);}
+    catch(error){onError(error.message,true);}
+    return true;
   }
-  return {draw,refreshPage,revealCurrent,focus,fileDropPosition,markDrop,bindCanvas};
+  return {draw,refreshPage,revealCurrent,focus,fileDropPosition,markDrop,openCanvasContext};
 }
