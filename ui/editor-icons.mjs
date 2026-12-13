@@ -1,4 +1,5 @@
 const paths={
+  crop:'<path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h2m5 0h7a2 2 0 0 1 2 2v7m0 5v2" stroke-width="2.3"/>',
   select:'<path d="M5 3.5 18.5 13l-6.2 1.1-2.7 5.7L5 3.5Z"/>',
   text:'<path d="M5 7V4.5h14V7m-7-2.5v15m-3 0h6"/>',
   part:'<rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><path d="m8 16 4-8 4 8m-6.7-2.5h5.4"/>',

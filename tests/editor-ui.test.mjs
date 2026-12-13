@@ -1322,7 +1322,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await win.keyboard.press('Escape');
       await drag(220,220,280,242);
       assert.deepEqual([(await current()).items.at(-1).color,(await current()).items.at(-1).opacity],['#ff90bc',0.4]);
-      await viewport.press('t');
+      await viewport.press('p');
       if (await swatch('검정').getAttribute('aria-pressed')!=='true') await swatch('검정').click();
       const black=await markOf(swatch('검정'));
       assert.equal(black.ink,'rgb(255, 255, 255)');
@@ -1372,12 +1372,19 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal(await plumChip.evaluate(node=>document.activeElement===node),true);
       assert.equal(await plumChip.getAttribute('aria-pressed'),'true');
       await plumChip.click();
+      await picker.getByRole('button',{name:'이 칸 초기화',exact:true}).click();
+      await viewport.press('Escape');
+      await viewport.press('t');
+      assert.equal(await palette.count(),0);
+      await button('글자 색: 검정').click();
+      await button('자두색').click();
+      await button('글자 색: 자두색').click();
       await afterLayout();
       const outside=await at(220,500);
       assert.ok(await win.evaluate(({x,y})=>!!document.elementFromPoint(x,y)?.closest('.score-editor__paper'),outside));
       await win.mouse.click(outside.x,outside.y);
       assert.equal(await field.isVisible(),true,'색상표 밖을 한 번 클릭하면 캔버스에도 바로 전달됩니다.');
-      await picker.waitFor({state:'hidden'});
+      await win.getByRole('dialog',{name:'글자 색 고르기'}).waitFor({state:'hidden'});
       await field.fill('색상 확인');
       await field.press('Control+Enter');
       assert.equal((await current()).items.at(-1).color,'#703050');
@@ -1394,9 +1401,8 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       assert.equal(await swatch('분홍').getAttribute('aria-pressed'),'true');
       await swatch('노랑').click();
       await viewport.press('t');
-      await plumChip.click();
-      await picker.getByRole('button',{name:'이 칸 초기화',exact:true}).click();
-      if (await swatch('검정').getAttribute('aria-pressed')!=='true') await swatch('검정').click();
+      await button('글자 색: 자두색').click();
+      await button('검정').click();
       await viewport.press('m');
       await swatch('흰색').click();
       await viewport.press('s');
@@ -1802,6 +1808,8 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await viewport.press('b');
       assert.equal(await button('파트 도장').getAttribute('aria-pressed'),'true');
       assert.equal(await stampText(200,100),'B');
+      assert.deepEqual((await current()).items.map(mark=>mark.text),['C','B']);
+      assert.equal(await button('삭제').isDisabled(),true,'배치 직후 도장은 편집 대상으로 남지 않는다');
       // 순서 표기에 없는 V는 표기를 바꾸지도 선택 도구로 바꾸지도 않는다.
       await viewport.press('v');
       assert.equal(await button('파트 도장').getAttribute('aria-pressed'),'true');
@@ -1950,8 +1958,11 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
     await t.test('Shift를 누르고 선택한 악보의 핸들에 올리면 자르기 커서가 보인다',async()=>{
       const handle=win.locator('.score-editor__handle[data-handle="se"]');
       assert.equal(await handle.evaluate(node=>getComputedStyle(node).cursor),'nwse-resize');
+      assert.equal(await button('자르기').locator('svg').count(),1);
       await win.keyboard.down('Shift');
       assert.match(await handle.evaluate(node=>getComputedStyle(node).cursor),/url\(/);
+      assert.notEqual(await handle.evaluate(node=>getComputedStyle(node).cursor),
+        await win.locator('[data-handle="n"]').evaluate(node=>getComputedStyle(node).cursor));
       await win.keyboard.up('Shift');
       assert.equal(await handle.evaluate(node=>getComputedStyle(node).cursor),'nwse-resize');
     });
@@ -2373,7 +2384,14 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await quickSize.press('Tab');
       assert.equal((await current()).items[0].size,28);
       const before=(await current()).items[0].color;
-      await quick.getByRole('group',{name:'빠른 색상',exact:true}).getByRole('button').nth(2).click();
+      const ink=quick.getByRole('button',{name:/^글자 색:/});
+      assert.equal(await ink.count(),1);
+      await ink.click();
+      const colors=win.getByRole('dialog',{name:'글자 색 고르기'});
+      assert.equal(await colors.locator('.color-palette__grid button').count(),48);
+      assert.equal(await colors.getByRole('button',{name:'없음'}).count(),0);
+      await colors.getByRole('button',{name:'빨강',exact:true}).click();
+      assert.equal(await properties.getByRole('button',{name:'글자 색: 빨강'}).count(),1);
       assert.notEqual((await current()).items[0].color,before);
       await win.evaluate(()=>{editor.destroy();document.querySelector('#editor-options').remove();});
     });
@@ -2644,7 +2662,7 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
         await dialog(target).getByRole('button',{name,exact:true}).click();
       };
       assert.equal(await win.getByRole('combobox',{name:/상자/}).count(),0,'드롭다운은 없다');
-      assert.equal(await bar.locator('.color-palette--box > button').count(),2,'상자 색은 버튼 하나씩이고 고정 색 칩은 없다');
+      assert.equal(await bar.locator('[data-group=box] .color-palette--box > button').count(),2,'상자 색은 버튼 하나씩이고 고정 색 칩은 없다');
       assert.equal(await canvas.locator('[data-id="one"] rect').count(),0,'기본은 투명이라 상자를 그리지 않는다');
       await canvas.locator('[data-id="one"] text').click();
       assert.equal(await trigger('상자 채우기','없음').getAttribute('class').then(c=>c.includes('color-palette__swatch--none')),true,'색이 없으면 사선 표시다');

@@ -19,7 +19,7 @@ const names=new Map(catalog.map(([name,value])=>[value,name]));
 const textColors=['#111111','#374151','#991b1b','#1e3a8a','#14532d','#581c87'];
 const inkColors=['#111111','#d1222e','#1d4ed8','#16803c','#6d28d9','#a84c14'];
 const defaults={
-  text:textColors,part:textColors,headerForm:textColors,headerKey:textColors,
+  part:textColors,headerForm:textColors,headerKey:textColors,
   pen:inkColors,symbol:inkColors,
   highlight:['#fff000','#ffaf52','#b7ed64','#ff90bc','#85d5ff','#c4a5ff'],
   mask:['#ffffff','#fff8e8','#eeeeee'],
@@ -262,11 +262,12 @@ export function createColorPalette(onChange) {
 }
 
 export const boxColorTargets=Object.freeze({
+  color:{label:'글자',short:'글자 색'},
   boxStroke:{label:'상자 테두리',short:'테두리'},
   boxFill:{label:'상자 채우기',short:'채우기'},
 });
 
-// 상자 테두리·채우기 색 버튼이다. 현재 색을 보여 주는 버튼 하나가 전체 색상표 팝오버(+없음)를 연다.
+// 글자와 상자 색에 같은 색상표를 쓰되 글자 색은 투명하게 만들 수 없다.
 // onChange(value)는 빈 문자열이면 없음이다. update(value)는 값이 섞였으면 undefined를 받는다.
 export function createBoxColor(property,onChange) {
   const {label,short}=boxColorTargets[property];
@@ -276,7 +277,7 @@ export function createBoxColor(property,onChange) {
   const picker=createCatalogPopover(label+' 색 고르기',value=>pick(value));
   const {popover}=picker;
   const none=makeButton('없음',()=>pick(''));
-  picker.footer.append(none);
+  if (property!=='color') picker.footer.append(none);
   const button=swatch(event=>{
     event.preventDefault();
     if (picker.isOpen()) picker.close();

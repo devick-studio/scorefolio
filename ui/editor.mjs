@@ -81,6 +81,14 @@ function bounds(a,b) {
   return {x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w:Math.abs(b.x-a.x),h:Math.abs(b.y-a.y)};
 }
 
+function cropCursor(key,angle=0) {
+  const corner=key.length===2;
+  const degrees=angle+['n','ne','e','se','s','sw','w','nw'].indexOf(key)*45-(corner?45:0);
+  const path=corner?'M2 12h10v10':'M2 12h20';
+  const image=`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><g fill="none" transform="rotate(${degrees} 12 12)"><path stroke="white" stroke-width="6" d="${path}"/><path stroke="black" stroke-width="3.5" d="${path}"/></g></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(image)}") 12 12, crosshair`;
+}
+
 function iconButton(key,label,attributes) {
   const [hint,shortcut]=shortcuts[key] ?? [toolShortcuts[key],toolShortcuts[key]];
   return `<button class="score-editor__icon-button" aria-label="${label}" ${attributes}
@@ -133,7 +141,7 @@ function buildEditor(host) {
       <div class="score-editor__line" data-line="shape">
         <div class="score-editor__scope" data-options="score">
           <div class="score-editor__group">
-            <button data-act="crop" aria-pressed="false" aria-keyshortcuts="${toolShortcuts.crop}" title="자르기 (${toolShortcuts.crop})">자르기</button>
+            <button data-act="crop" aria-pressed="false" aria-keyshortcuts="${toolShortcuts.crop}" title="자르기 (${toolShortcuts.crop})">${editorIcon('crop')}자르기</button>
             <label title="모서리 크기 조절의 비율을 유지합니다."><input data-opt="proportional" type="checkbox" checked> 비율 유지</label>
           </div>
           <div class="score-editor__group score-editor__rotate">
@@ -272,8 +280,17 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   }
   const detachedRegions=[optionsBar,viewControls].filter(region=>!root.contains(region));
   const keyRegions=[root,...detachedRegions];
-  const palette=createColorPalette(color=>editStyle('color',color));
-  fontGroup.after(palette.element);
+  function colorControls() {
+    const change=color=>editStyle('color',color);
+    const palette=createColorPalette(change),ink=createBoxColor('color',change);
+    return {elements:[palette.element,ink.element],update(kind,value){
+      ink.element.hidden=kind!=='text';
+      if (kind==='text') ink.update(value || undefined);
+      palette.update(kind==='text'?null:kind,value);
+    }};
+  }
+  const palette=colorControls();
+  fontGroup.after(...palette.elements);
   // 상자 색은 현재 색 버튼과 전체 색상표 팝오버다. 속성 패널·빠른 속성 막대·노래 편집기 막대가 같은 편집 경로(editBox)를 쓴다.
   const boxStroke=createBoxColor('boxStroke',value=>editBox('boxStroke',value));
   const boxFill=createBoxColor('boxFill',value=>editBox('boxFill',value));
@@ -554,7 +571,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     bar.className='score-editor__bar score-editor__quick';
     bar.setAttribute('role','group');
     bar.setAttribute('aria-label','빠른 속성');
-    const colors=createColorPalette(color=>editStyle('color',color));
+    const colors=colorControls();
     const copy=node=>{
       const clone=node.cloneNode(true);
       for (const element of [clone,...clone.querySelectorAll('[data-opt]')]) element.removeAttribute('data-opt');
@@ -566,7 +583,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const box=document.createElement('div');
     box.append(strokes.element,fills.element);
     // 패널과 같은 묶음 순서의 한 줄이다. 높이를 고정해 선택에 따라 캔버스 높이가 바뀌지 않게 하고, 모자란 폭은 CSS container query가 낮은 우선순위 묶음부터 숨긴다.
-    bar.append(font,styles,notation,...choices,colors.element,size,aligns,valigns,box);
+    bar.append(font,styles,notation,...choices,...colors.elements,size,aligns,valigns,box);
     toolbar.after(bar);
     const forward=(from,to)=>from.addEventListener('change',()=>{
       to.value=from.value;
@@ -668,7 +685,10 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         const handle=svg('circle',{class:'score-editor__handle score-editor__handle--'+handleCursor(key,parent?.angle ?? 0),
           cx:p.x,cy:p.y,r:4.8/zoom,'data-handle':key});
         // Shift를 누르면 악보 핸들은 자르기·복원이므로 자르기 커서를 보인다.
-        if (item.kind==='score') handle.dataset.crop='';
+        if (item.kind==='score') {
+          handle.dataset.crop='';
+          handle.style.setProperty('--crop-cursor',cropCursor(key,item.angle));
+        }
         rootNode.append(handle);
       }
     }
@@ -1392,6 +1412,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       drag.pointerId=event.pointerId;
       paper.setPointerCapture(event.pointerId);
       if (drag.type==='crop' || drag.type==='crop-handle') paper.dataset.cropping='';
+      if (drag.type==='crop-handle') paper.style.setProperty('--crop-cursor',cropCursor(drag.handle,drag.item.angle));
       if (drag.type==='draw') updateDrag(event);
     }
     event.preventDefault();
@@ -1487,6 +1508,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const {pointerId,type}=drag;
     drag=null;
     delete paper.dataset.cropping;
+    paper.style.removeProperty('--crop-cursor');
     if (paper.hasPointerCapture(pointerId)) paper.releasePointerCapture(pointerId);
     if (type==='move') syncControls();
     redrawOverlay();
@@ -1533,7 +1555,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       return;
     }
     if (!preview || (type==='place' && !event) || (preview.kind==='mask' && !(preview.w>0 && preview.h>0))) return;
-    selectedIds=new Set([preview.id]);
+    // 찍은 도장을 도구 전환 뒤에도 편집 대상으로 남기지 않는다.
+    selectedIds=new Set(type==='place'?[]:[preview.id]);
     if (type!=='draw' && type!=='place') mode='select';
     let message;
     if (type==='crop' || type==='crop-handle') {
