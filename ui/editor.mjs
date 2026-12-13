@@ -5,6 +5,7 @@ import {
 import { A4, MIN_HEADER_WIDTH, bookPageLayout, clampHeaderLayout, fontName, isBoxText, itemCrop, itemMatrix, markingScale, markStyle, sourceCrop, toScoreSpace, validPartText } from '../domain/geometry.mjs';
 import { pageAfterEditingItems } from '../domain/document.mjs';
 import { measureMarkText, pageHeaderBox, pagePlacementArea, renderPage, textLayout } from './scene.mjs';
+import { drawGuides, magnetControls, magnetPoint, moveBoxes } from './magnet.mjs';
 import { editorIcon } from './editor-icons.mjs';
 import { enableArrowInput } from './arrow-input.mjs';
 import { formatState, normalizeFormats, setFormat } from '../domain/rich-text.mjs';
@@ -236,6 +237,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
   const empty=root.querySelector('.score-editor__empty');
   const note=root.querySelector('[data-note]');
   const toolbar=root.querySelector('.score-editor__bar--tools');
+  const magnetSettings=magnetControls(toolbar,iconButton);
   const zoomLabel=root.querySelector('.score-editor__zoom');
   const optionsBar=root.querySelector('.score-editor__bar--options');
   const viewControls=zoomLabel.parentElement;
@@ -737,6 +739,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     }
     if (headerMode) {
       drawHeaderBox();
+      drawGuides(drag,overlay,svg,pageLayout,zoom);
       return;
     }
     if (drag?.rect) {
@@ -762,6 +765,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
         const target=fixedParent?node.firstElementChild:node;
         translateRendered(target,fixedParent,item);
       }
+      drawGuides(drag,overlay,svg,pageLayout,zoom);
       return;
     }
     if (drag?.preview) {
@@ -809,7 +813,7 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     const steps={arrowleft:[-1,0],arrowright:[1,0],arrowup:[0,-1],arrowdown:[0,1]};
     if (event.ctrlKey && key==='z') onHeaderHistory?.(event.shiftKey?'redo':'undo');
     else if (event.ctrlKey && key==='y') onHeaderHistory?.('redo');
-    else if (key==='escape') onHeaderExit?.();
+    else if (key==='escape') drag?cancelDrag():onHeaderExit?.();
     else if (steps[key] && !event.ctrlKey && !event.altKey && !event.metaKey) {
       const [dx,dy]=steps[key].map(value=>value*(event.shiftKey?10:1));
       const {x,y,w}=pageHeaderBox(page,pageLayout.height);
@@ -1425,13 +1429,23 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
       if (drag.clientX===clientX && drag.clientY===clientY && (!drag.moveTo || drag.movePlan)) return;
       Object.assign(drag,{clientX,clientY});
     }
-    updateDragPreview(getPoint(event),event.shiftKey);
+    updateDragPreview(getPoint(event),event.shiftKey,event.altKey);
   }
 
-  function updateDragPreview(p,straight) {
+  function updateDragPreview(p,straight,alt) {
+    const axisPoint=straight?constrainAxis(drag.from,p):p;
+    const scale=zoom*pageLayout.scale;
+    const options={scale,alt,settings:magnetSettings(),locked:straight?(axisPoint.y===drag.from.y?'y':'x'):undefined};
     if (drag.type==='header-move' || drag.type==='header-resize') {
       drag.to=p;
-      drag.header=headerDragLayout(drag,straight && drag.type==='header-move'?constrainAxis(drag.from,p):p);
+      if(drag.type==='header-move'){
+        const {x,y,w,h}=pageHeaderBox(page,pageLayout.height);
+        drag.box={left:x,top:y,right:x+w,bottom:y+h};
+        drag.others=[];
+        const moved=Math.hypot(p.x-drag.from.x,p.y-drag.from.y)*scale>=3;
+        if(!moved)drag.snap=null;
+        drag.header=headerDragLayout(drag,moved?magnetPoint(drag,axisPoint,pageLayout,options):drag.from);
+      }else drag.header=headerDragLayout(drag,p);
       redrawOverlay();
       return;
     }
@@ -1443,8 +1457,9 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
     if (type==='move') {
       if (distance>=3) {
         drag.movePlan ??= prepareSelectionMove(page.items,selectedIds,from,measureMarkText,pageLayout.height);
-        drag.moveTo=drag.movePlan?.constrain(straight?constrainAxis(from,p):p) ?? from;
-      } else drag.moveTo=undefined;
+        if(!drag.box)Object.assign(drag,moveBoxes(page.items,selectedIds,measureMarkText));
+        drag.moveTo=drag.movePlan?magnetPoint(drag,drag.movePlan.constrain(axisPoint),pageLayout,options):from;
+      } else drag.moveTo=drag.snap=undefined;
     } else if (type==='marquee') {
       if (distance>=3) {
         drag.rect={left:Math.min(from.x,p.x),top:Math.min(from.y,p.y),right:Math.max(from.x,p.x),bottom:Math.max(from.y,p.y)};
@@ -1498,8 +1513,8 @@ export function mountEditor(host,{getAsset,onChange,canPasteScore,optionsHost,re
 
   function updateStrokeModifier(event) {
     // 끄는 도중 Shift를 누르거나 떼도 직선·축 고정을 바로 바꾼다.
-    if (event.key==='Shift' && drag?.to && ((drag.type==='draw' && (isStroke(drag.item.kind) || drag.item.kind==='line')) || drag.type==='move' || drag.type==='header-move')) {
-      updateDragPreview(drag.to,event.shiftKey);
+    if (['Shift','Alt'].includes(event.key) && drag?.to && ((drag.type==='draw' && (isStroke(drag.item.kind) || drag.item.kind==='line')) || drag.type==='move' || drag.type==='header-move')) {
+      updateDragPreview(drag.to,event.shiftKey,event.altKey);
     }
   }
 

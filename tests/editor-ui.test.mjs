@@ -103,6 +103,33 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await win.waitForFunction(size=>Math.abs(innerWidth-size.width)<30 && Math.abs(innerHeight-size.height)<30,{width,height});
     };
 
+    await t.test('마그넷은 드래그에만 작동하고 Alt와 Esc로 풀리며 놓으면 안내선이 사라진다',async()=>{
+      const sample={...initial,items:[{id:'moving',kind:'mask',x:100,y:210,w:40,h:40,parentId:null}]};
+      await show(sample);
+      const guides=win.locator('.score-editor__guide');
+      await beginDrag(120,230,294,230);
+      assert.ok(await guides.count()>0);
+      await win.keyboard.down('Alt');
+      assert.equal(await guides.count(),0);
+      await win.keyboard.up('Alt');
+      assert.ok(await guides.count()>0);
+      await win.keyboard.press('Escape');
+      await win.mouse.up();
+      assert.equal(await guides.count(),0);
+      assert.deepEqual(await current(),sample);
+      await drag(120,230,294,230);
+      assert.ok(Math.abs((await current()).items[0].x-277.64)<0.01);
+      assert.equal(await guides.count(),0);
+      await button('자동 맞춤').click();
+      await show(sample);
+      await beginDrag(120,230,294,230);
+      assert.ok(await guides.count()>0);
+      await win.mouse.up();
+      assert.ok((await current()).items[0].x<276);
+      await button('자동 맞춤').click();
+      await show(initial);
+    });
+
     await t.test('창 너비와 확대 모드에 관계없이 선택 전환은 페이지와 스크롤 위치를 유지한다',async()=>{
       const items=[...initial.items,{id:'stamp',kind:'part',text:'A',x:320,y:260,parentId:null},
         {id:'cover',kind:'mask',x:260,y:290,w:50,h:20,parentId:null}];
@@ -1768,7 +1795,9 @@ test('Windows 편집기에서 입력·원본 연결·실행 취소·악보 변�
       await canvas.locator('[data-id="note"] text').click();
       const before=(await current()).items[0];
       await win.keyboard.down('Shift');
+      await win.keyboard.down('Alt');
       await drag(212,208,292,218);
+      await win.keyboard.up('Alt');
       await win.keyboard.up('Shift');
       const after=(await current()).items[0];
       assert.ok(Math.abs(after.x-before.x-80)<1.5 && after.y===before.y,JSON.stringify({before,after}));
