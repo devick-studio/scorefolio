@@ -65,3 +65,9 @@ Windows 11 10.0.26300 x64, Node.js 26.13.0, Electron 개발 빌드. 기준 7613f
 - 임시 프로필에서 `timeout 300 node tests/windows-이름.mjs`로 순차 실행했다. format, parts, header-layout, flow, gui, close-guard, library, version-switch, medley, import-choices, page-import, pages, songbooks, service-details가 통과했다. 독립 Windows QA도 작업 중 format, parts, header-layout, flow를 통과했다. 초기 환경 조회는 권한 제한이 있어 개별 테스트 명령만 사용했다.
 - 별도 `windows-page-actions.mjs`는 13개 중 11개 통과했다. 빈 캔버스 우클릭에서 페이지 관리와 기존 곡으로 이동 메뉴를 찾지 못하는 두 항목은 7613fb4를 별도 폴더에 추출해 같은 조건에서 재현했다. 편집기에서 빈 곳을 우클릭해도 이벤트를 먼저 소비한다. 이번 요청에 포함되지 않아 기존 문제로 남긴다.
 - 새 기능의 모든 테마·배율 조합을 수동으로 대조하지는 않았다. 설치 패키지와 업그레이드 배포 검증은 이번 개발 빌드 범위에서 제외했다.
+
+## 2026-12-13 캔버스 우클릭 후속 수정
+
+- 7a2985d에서 페이지 관리와 기존 곡으로 이동 메뉴가 열리지 않는 두 실패를 재현했다. 편집기가 빈 종이의 이벤트까지 먼저 처리해 페이지 목록이 메뉴를 열지 못했다.
+- 88152ad에서 편집기가 우클릭 대상과 선택 상태를 보고 메뉴를 한 번만 연다. 여러 장을 선택하면 악보 위에서도 페이지 선택을 유지하며, 직접 선택한 객체의 순서 메뉴는 그대로 쓴다. 독립 리뷰 후 페이지가 없을 때의 단축키 처리 범위와 메뉴 오류 표시를 보완했다.
+- Windows 11 개발 빌드에서 `timeout 300 node tests/windows-page-actions.mjs`를 실행해 기존 두 실패와 새 우클릭·Shift+F10 회귀 검사 포함 14개 모두 통과했다. 독립 Windows QA도 14개 통과했다. `npm test` 516개 통과, 실패·건너뜀 0개. `npm run lint`와 `git diff --check` 통과.
